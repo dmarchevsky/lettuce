@@ -175,6 +175,9 @@ import { drainActiveTurns } from "./shutdown.ts";
 import { hostSkillFs, upstreamSkillFs } from "./skills/fs.ts";
 import { InvalidSkillScopeError, SkillCatalog } from "./skills/service.ts";
 import { listSystemCron, withTopLevelOwners } from "./system-cron.ts";
+import { UpdateChecker } from "./updates/check.ts";
+import { registerUpdatesRoutes } from "./updates/routes.ts";
+import { UpdateSettingsStore } from "./updates/settings.ts";
 import { remoteAppServerNotice, UpstreamConnection } from "./upstream/connection.ts";
 import { readUiVersion } from "./version.ts";
 import { ddgCaller } from "./web-tools/ddg.ts";
@@ -1717,6 +1720,17 @@ registerImagesRoutes(app, {
   read: codexIo.read,
   resyncMods,
 });
+
+// Settings → About's update check: one GitHub request, lazily, reported and never
+// applied — the upgrade itself is `scripts/update-prod.sh` on the host.
+const updateSettings = new UpdateSettingsStore(config.updateSettingsFile, (error) =>
+  log(`Update check: settings persist failed: ${errorMessage(error)}`),
+);
+const updateChecker = new UpdateChecker({
+  runningVersion: uiVersion,
+  log: (message) => log(message),
+});
+registerUpdatesRoutes(app, { checker: updateChecker, settings: updateSettings, log });
 
 // Settings → Providers & models: the providers the operator added and what they
 // declared about each model. Both live in one store and both drive the providers

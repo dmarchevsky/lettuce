@@ -145,6 +145,12 @@ export interface BffConfig {
    */
   imagesSettingsFile: string;
   /**
+   * The Settings → About update check's switch (`updates/settings.ts`), on the
+   * `bff-data` volume with the BFF's other small settings: it holds nothing
+   * secret, but it is the BFF's own preference, not something an agent edits.
+   */
+  updateSettingsFile: string;
+  /**
    * The http/sse MCP servers' bearer tokens and custom headers (`mcp/credentials.ts`),
    * 0600 on `bff-data` for the same reason as `imagesSettingsFile`: the shared
    * MCP list sits on letta-home, where any agent shell could read a token.
@@ -701,6 +707,8 @@ export function loadConfig(): BffConfig {
     modelCapsFile: process.env.MODEL_CAPS_FILE?.trim() || "/app/data/vision-models.json",
     imagesSettingsFile:
       process.env.IMAGES_SETTINGS_FILE?.trim() || "/app/data/image-generation/settings.json",
+    updateSettingsFile:
+      process.env.UPDATE_SETTINGS_FILE?.trim() || "/app/data/update-settings.json",
     mcpCredentialsFile:
       process.env.MCP_CREDENTIALS_FILE?.trim() || "/app/data/mcp/credentials.json",
     webTools: {
