@@ -3321,6 +3321,20 @@ try {
       aboutText,
     );
 
+    // The update row's SHAPE, never its answer: which state is true depends on what
+    // GitHub has published since this image was built, and on the operator's switch.
+    // What must hold is that the row and its one switch render, in words the app
+    // owns — and that no state leaks as a raw enum value.
+    check(
+      "about reports the update check in words",
+      /Update\s+(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
+        aboutText,
+      ) &&
+        /Ask GitHub for a newer release/.test(aboutText) &&
+        !/state["']?\s*[:=]/.test(aboutText),
+      aboutText,
+    );
+
     await openSection("Providers & models");
 
     // Providers: the operator's own named providers, each with a type chip and

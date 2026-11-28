@@ -276,6 +276,30 @@ the app-server's own handshake, the sidecars from the tag compose pulled.
 | `DDG_MCP_VERSION` | `0.7.0` | `duckduckgo-mcp-server` release |
 | `CLOUDFLARED_VERSION` | `2026.10.4` | the tunnel container |
 
+## Update checks
+
+Settings → About can report whether a newer release is published. It is a
+notification and nothing more: the container never downloads, never restarts, and
+cannot recreate the stack it is running in — upgrading is
+[`scripts/update-prod.sh`](#production-any-compose-deploy-manager) on the host.
+
+When it is on (the default), opening About asks GitHub's `releases/latest` for
+this repository at most once every six hours, and `Check now` may force one more
+ask every thirty seconds. The request carries no credential and nothing
+identifying beyond the host's address and a `lettuce-update-check` user agent; the
+answer is cached in the BFF's memory, so a host that never opens About never asks. The row reads `v0.52.0-letta_0.34.9 available` (a link to that
+release's page), `up to date`, `couldn't check`, or `development build` for a
+checkout with no release tag to compare. Turning the switch off removes the row
+and stops the requests, across restarts.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `UPDATE_SETTINGS_FILE` | `/app/data/update-settings.json` | Where the switch is stored, on the `bff-data` volume. Off is remembered, so a host whose operator said no is never asked again |
+
+Comparing the tags is ours, not GitHub's: our release tags (`v0.51.1-letta_0.34.70`)
+are not valid semver, and the running version carries build metadata
+(`v0.51.1-letta_0.34.70+e41026bd`), which says who built it, not how new it is.
+
 ## Claude Code workers
 
 With the `claude` profile on, Settings → Claude Code decides what agents' Claude
@@ -671,10 +695,11 @@ run compose from a git worktree and the stack comes up healthy against a
 *different*, usually empty, state directory. Always set it absolutely.
 
 The only named volume left is `bff-data` (web-push device endpoints, pinned
-and archived agent lists, per-agent tool access, the avatar choices, and the
-faces under `avatars/`, uploaded or drawn). Losing it means re-subscribing
-devices, re-pinning agents and asking anyone who chose a face to choose it
-again; nothing else is lost.
+and archived agent lists, per-agent tool access, the avatar choices, the faces
+under `avatars/` uploaded or drawn, and the update check's switch). Losing it
+means re-subscribing devices, re-pinning agents, asking anyone who chose a face to
+choose it again, and re-turning the update check if it was off; nothing else is
+lost.
 
 Migrating an install still on the old named volumes:
 
