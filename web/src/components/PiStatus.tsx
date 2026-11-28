@@ -1,5 +1,6 @@
 import { copyText } from "../lib/clipboard.ts";
-import { ago, type PiCheck, type PiCheckState } from "../lib/pi.ts";
+import type { PiCheck, PiCheckState } from "../lib/pi.ts";
+import { ago } from "../lib/timestamps.ts";
 import { toast } from "./Toast.tsx";
 
 /**

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AboutSection } from "../components/AboutSection.tsx";
 import { AccessSection } from "../components/AccessSection.tsx";
 import { ClaudeSection } from "../components/ClaudeSection.tsx";
 import { CodexSection } from "../components/CodexSection.tsx";
@@ -15,7 +16,7 @@ import { WebToolsSection } from "../components/WebToolsSection.tsx";
 import type { FeatureFlags } from "../lib/features.ts";
 import type { Component } from "../lib/protocol.ts";
 import { type GlobalSection, globalSectionInfo, visibleGroups } from "../lib/settings-sections.ts";
-import { type Access, identityLabel, SIGNIN_LABELS, type Signin } from "../lib/signin.ts";
+import type { Access, Signin } from "../lib/signin.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { useWide } from "../state/use-wide.ts";
 
@@ -149,51 +150,5 @@ export function SettingsPane({
       {wide && info ? <h3 className="settings-content-title">{info.label}</h3> : null}
       {content[section]()}
     </div>
-  );
-}
-
-function AboutSection({
-  user,
-  signin,
-  version,
-  components,
-}: {
-  user: Props["user"];
-  signin: Signin;
-  version?: string;
-  components?: Component[];
-}) {
-  const rows: [string, ReactNode][] = [
-    ["Signed in as", identityLabel(user?.email ?? null) ?? "—"],
-    ["Sign-in", SIGNIN_LABELS[signin]],
-    ["lettuce", version ?? "—"],
-  ];
-  return (
-    <>
-      <ul className="list">
-        {rows.map(([label, value]) => (
-          <li key={label} className="row-between pad">
-            <span className="muted">{label}</span>
-            <span>{value}</span>
-          </li>
-        ))}
-      </ul>
-      {/* What this deployment runs. The BFF decides which rows exist — it knows
-          which profile tokens are on and what the app-server image really has —
-          so this renders the list as given. */}
-      {components && components.length > 0 ? (
-        <>
-          <p className="section-note">Components</p>
-          <ul className="list">
-            {components.map((component) => (
-              <li key={component.name} className="row-between pad">
-                <span className="muted">{component.name}</span>
-                <span>{component.version}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </>
   );
 }

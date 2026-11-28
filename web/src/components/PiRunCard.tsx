@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PiRunFacts, PiRunFile } from "../lib/pi.ts";
 import {
-  ago,
   fetchPiRunFacts,
   listPiRunFiles,
   piRunFileUrl,
@@ -9,6 +8,7 @@ import {
   stopPiRun,
 } from "../lib/pi.ts";
 import { msSinceLastPiFrame, stalenessWatchdogMs, usePiLiveRuns } from "../lib/pi-live.ts";
+import { ago } from "../lib/timestamps.ts";
 import { formatElapsed } from "../lib/working.ts";
 
 const TONES: Record<PiRunFacts["state"], string> = {

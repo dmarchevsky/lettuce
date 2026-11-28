@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listDate } from "../lib/conversation-groups.ts";
-import { ago, fetchPiRuns, groupPiRuns, type PiRunSummary, STATUS_LABELS } from "../lib/pi.ts";
+import { fetchPiRuns, groupPiRuns, type PiRunSummary, STATUS_LABELS } from "../lib/pi.ts";
 import { msSinceLastPiFrame, stalenessWatchdogMs, usePiLiveRuns } from "../lib/pi-live.ts";
 import { type AgentNames, type RunsListProps, scopedEmptyLabel } from "../lib/runs-scope.ts";
-import { formatEntryTimeFull } from "../lib/timestamps.ts";
+import { ago, formatEntryTimeFull } from "../lib/timestamps.ts";
 
 /** The status chip's tone: finished reads as done; detached and failed warn. */
 const STATUS_TONES: Record<PiRunSummary["status"], string> = {
