@@ -3304,7 +3304,7 @@ try {
     // the shape, not a literal: the value is whatever the running image carries,
     // and a stale image is deploy-check's problem, not this one's.
     await openSection("About");
-    let aboutText = await page.locator(".settings-pane").innerText();
+    const aboutText = await page.locator(".settings-pane").innerText();
     check(
       "about shows the lettuce release tag",
       /lettuce\s+v\d+\.\d+\.\d+-letta_\d+\.\d+\.\d+/.test(aboutText),
@@ -3321,30 +3321,55 @@ try {
       aboutText,
     );
 
-    // The update row's SHAPE, never its answer: which state is true depends on what
-    // GitHub has published since this image was built, and on the operator's switch.
-    // What must hold is that the row and its one switch render, in words the app
-    // owns — and that no state leaks as a raw enum value.
-    // The row answers asynchronously and a fresh container has never asked, so
-    // `checking…` is a real thing to catch here: wait for it to settle rather than
-    // racing the request, then assert the settled word.
-    const updateDeadline = Date.now() + 20_000;
-    let updateText = "";
-    for (;;) {
-      updateText = aboutText.slice(aboutText.indexOf("Update"));
-      if (!/^Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
-      await page.waitForTimeout(500);
-      aboutText = await page.locator(".settings-pane").innerText();
+    // The update row, asserted against the state the BFF actually reports rather
+    // than a guess: which word is true depends on what GitHub published since this
+    // image was built, and the row only exists while the operator's switch is on.
+    // So the check reads the switch, forces it on for the duration, and puts it
+    // back — otherwise a machine where the check is disabled fails for being off.
+    const updateAsk = async (path: string, init?: RequestInit) =>
+      await page.evaluate(
+        ([p, i]) => fetch(p, i).then((r) => r.json() as Promise<Record<string, unknown>>),
+        [path, init ?? {}] as [string, RequestInit | undefined],
+      );
+    const before = await updateAsk("/api/updates");
+    if (before.enabled !== true) {
+      await updateAsk("/api/updates/settings", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ checkEnabled: true }),
+      });
     }
-    check(
-      "about reports the update check in words",
-      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
-        updateText,
-      ) &&
-        /Ask GitHub for a newer release/.test(aboutText) &&
-        !/state["']?\s*[:=]/.test(aboutText),
-      updateText,
-    );
+    await page.waitForTimeout(400);
+    const settled = await updateAsk("/api/updates");
+    const updateText = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
+    if (settled.state === "off") {
+      check("about hides the update row when the switch is off", false, updateText);
+    } else {
+      // `checking…` is what a container that has never asked shows, so wait it out.
+      const deadline = Date.now() + 20_000;
+      let text = updateText;
+      for (;;) {
+        if (!/Update\s*checking/.test(text) || Date.now() > deadline) break;
+        await page.waitForTimeout(500);
+        text = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
+      }
+      check(
+        "about reports the update check in words",
+        /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
+          text,
+        ) &&
+          /Ask GitHub for a newer release/.test(text) &&
+          !/state["']?\s*[:=]/.test(text),
+        text,
+      );
+    }
+    if (before.enabled !== true) {
+      await updateAsk("/api/updates/settings", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ checkEnabled: false }),
+      });
+    }
 
     await openSection("Providers & models");
 
