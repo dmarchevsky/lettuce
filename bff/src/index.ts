@@ -1723,9 +1723,7 @@ registerImagesRoutes(app, {
 
 // Settings → About's update check: one GitHub request, lazily, reported and never
 // applied — the upgrade itself is `scripts/update-prod.sh` on the host.
-const updateSettings = new UpdateSettingsStore(config.updateSettingsFile, (error) =>
-  log(`Update check: settings persist failed: ${errorMessage(error)}`),
-);
+const updateSettings = new UpdateSettingsStore(config.updateSettingsFile);
 const updateChecker = new UpdateChecker({
   runningVersion: uiVersion,
   log: (message) => log(message),

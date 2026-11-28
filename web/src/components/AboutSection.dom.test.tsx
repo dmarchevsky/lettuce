@@ -12,6 +12,7 @@ import { ToastLayer } from "./Toast.tsx";
 
 const BASE = {
   enabled: true,
+  asked: true,
   running: "v0.51.1-letta_0.34.70+e41026bd",
   tag: "v0.51.1-letta_0.34.70",
   latest: null,
@@ -39,6 +40,7 @@ const STATES = {
     checked_at: twoHoursAgo,
     error: "GitHub answered 503",
   },
+  unknown: { ...BASE, state: "unknown", checked_at: twoHoursAgo },
   development: { ...BASE, state: "development", tag: null },
   off: { ...BASE, state: "off", enabled: false },
 } satisfies Record<string, UpdateStatus>;
@@ -129,6 +131,48 @@ test("the newest release, and one that could not be asked, are different words",
   // The previous answer is kept rather than blanked, but the word says it is stale.
   expect(failed.note()).toBe("checked 2 h ago");
   failed.handle.unmount();
+});
+
+test("an answer neither side can order reads as not checked, not as up to date", async () => {
+  const f = await setup({ status: "unknown" });
+  expect(f.update()).toBe("couldn't check");
+  f.handle.unmount();
+});
+
+test("the first read shows that something is happening rather than a hole", async () => {
+  // A fetch that has not answered yet: the cold cache is the case a visitor sees
+  // as a missing row for up to ten seconds.
+  const previous = globalThis.fetch;
+  let release: ((value: Response) => void) | null = null;
+  globalThis.fetch = (() =>
+    new Promise<Response>((resolve) => (release = resolve))) as unknown as typeof globalThis.fetch;
+  const handle = await mount(
+    <AboutSection user={{ email: "owner@example.com" }} signin="password" version={BASE.running} />,
+  );
+  await settle();
+  const row = () =>
+    handle
+      .all(".list > li")
+      .find((li) => (li.querySelector("span")?.textContent ?? "").trim() === "Update")
+      ?.lastElementChild?.textContent?.trim() ?? null;
+  expect(row()).toBe("checking…");
+
+  await settle(() => release?.(Response.json({ ...STATES.current, asked: true })));
+  expect(row()).toBe("up to date");
+  globalThis.fetch = previous;
+  handle.unmount();
+});
+
+test("a press the throttle answered from the cache says GitHub was not asked", async () => {
+  const f = await setup({ status: "current" });
+  // The forced answer comes back with `asked: false`, which is how the button
+  // learns it spent no request.
+  globalThis.fetch = (async () =>
+    Response.json({ ...STATES.current, asked: false })) as unknown as typeof globalThis.fetch;
+  await click(f.checkButton()!);
+  await settle();
+  expect(f.handle.find(".toast")?.textContent ?? "").toContain("GitHub was asked");
+  f.handle.unmount();
 });
 
 test("a build with no release tag says so and offers nothing to press", async () => {

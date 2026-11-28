@@ -50,23 +50,26 @@ describe("release tags", () => {
   });
 });
 
+const RUNNING = "v0.51.1-letta_0.34.70+e41026bd";
+
+/** A `fetch` that answers what it is told and counts how often it was asked. */
+function stub(reply: () => unknown, clock: { now: number }, status = 200) {
+  const calls: number[] = [];
+  const fetchImpl = (async () => {
+    calls.push(clock.now);
+    const body = reply();
+    if (body instanceof Error) throw body;
+    return Response.json(body, { status });
+  }) as unknown as typeof fetch;
+  return { fetchImpl, calls };
+}
+
+const release = (tag: string) => ({
+  tag_name: tag,
+  html_url: `https://github.com/dmarchevsky/lettuce/releases/tag/${tag}`,
+});
+
 describe("the checker", () => {
-  const RUNNING = "v0.51.1-letta_0.34.70+e41026bd";
-
-  /** A `fetch` that answers what it is told and counts how often it was asked. */
-  function stub(reply: () => unknown, clock: { now: number }, status = 200) {
-    const calls: number[] = [];
-    const fetchImpl = (async () => {
-      calls.push(clock.now);
-      const body = reply();
-      if (body instanceof Error) throw body;
-      return Response.json(body, { status });
-    }) as unknown as typeof fetch;
-    return { fetchImpl, calls };
-  }
-
-  const release = (tag: string) => ({ tag_name: tag, html_url: `https://gh/${tag}` });
-
   test("a newer release is `available`, with its page", async () => {
     const clock = { now: 1_000 };
     const checker = new UpdateChecker({
@@ -77,7 +80,9 @@ describe("the checker", () => {
     const status = await checker.status({ enabled: true });
     expect(status.state).toBe("available");
     expect(status.latest).toBe("v0.52.0-letta_0.34.70");
-    expect(status.url).toBe("https://gh/v0.52.0-letta_0.34.70");
+    expect(status.url).toBe(
+      "https://github.com/dmarchevsky/lettuce/releases/tag/v0.52.0-letta_0.34.70",
+    );
     expect(status.tag).toBe("v0.51.1-letta_0.34.70");
     expect(status.checked_at).toBe(new Date(1_000).toISOString());
   });
@@ -176,7 +181,7 @@ describe("the checker", () => {
     const checker = new UpdateChecker({
       runningVersion: RUNNING,
       now: () => clock.now,
-      ttlMs: 1,
+      ttlMs: 60_000,
       manualMinIntervalMs: 0,
       fetchImpl: (async () =>
         mode === "throw"
@@ -190,14 +195,15 @@ describe("the checker", () => {
     await checker.status({ enabled: true });
 
     mode = "503";
-    clock.now += 10_000;
+    clock.now += 61_000;
     const failed = await checker.status({ enabled: true });
     expect(failed.state).toBe("unreachable");
     expect(failed.error).toContain("503");
     expect(failed.latest).toBe("v0.52.0-letta_0.34.70");
 
     mode = "throw";
-    clock.now += 10_000;
+    // Past the failure's own clock (fifteen minutes), not merely past a minute.
+    clock.now += 16 * 60_000;
     const gone = await checker.status({ enabled: true });
     expect(gone.state).toBe("unreachable");
     expect(gone.error).toContain("ENOTFOUND");
@@ -211,6 +217,105 @@ describe("the checker", () => {
       now: () => clock.now,
     });
     expect((await checker.status({ enabled: true })).state).toBe("unknown");
+  });
+});
+
+describe("the ask itself", () => {
+  test("the only thing it ever asks is GitHub's own releases endpoint", async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const clock = { now: 1_000 };
+    const checker = new UpdateChecker({
+      runningVersion: RUNNING,
+      now: () => clock.now,
+      fetchImpl: (async (input: unknown, init?: { headers?: Record<string, string> }) => {
+        seen.push({ url: String(input), headers: init?.headers ?? {} });
+        return Response.json(release("v0.51.1-letta_0.34.70"));
+      }) as unknown as typeof fetch,
+    });
+    await checker.status({ enabled: true });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe("https://api.github.com/repos/dmarchevsky/lettuce/releases/latest");
+    expect(seen[0]?.headers["user-agent"]).toBe("lettuce-update-check");
+    expect(seen[0]?.headers.accept).toBe("application/vnd.github+json");
+  });
+
+  test("a release page from anywhere but GitHub is dropped, not linked", async () => {
+    const clock = { now: 1_000 };
+    const checker = new UpdateChecker({
+      runningVersion: RUNNING,
+      now: () => clock.now,
+      fetchImpl: (async () =>
+        Response.json({
+          tag_name: "v0.99.0-letta_0.34.70",
+          html_url: "https://somewhere-else.example/release",
+        })) as unknown as typeof fetch,
+    });
+    const status = await checker.status({ enabled: true });
+    expect(status.state).toBe("available");
+    expect(status.url).toBeNull();
+  });
+
+  test("a request that never answers is abandoned, not waited on", async () => {
+    const clock = { now: 1_000 };
+    const checker = new UpdateChecker({
+      runningVersion: RUNNING,
+      now: () => clock.now,
+      timeoutMs: 20,
+      fetchImpl: (async (_url: unknown, init?: { signal?: AbortSignal }) =>
+        await new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("timed out")));
+        })) as unknown as typeof fetch,
+    });
+    const status = await checker.status({ enabled: true });
+    expect(status.state).toBe("unreachable");
+    expect(status.error).toContain("timed out");
+  });
+
+  test("a failed answer is retried soon, not held for the whole TTL", async () => {
+    const clock = { now: 1_000 };
+    let fail = true;
+    const { fetchImpl } = stub(
+      () => (fail ? release("v0.51.1-letta_0.34.70") : release("v0.52.0-letta_0.34.70")),
+      clock,
+    );
+    const calls: number[] = [];
+    const checker = new UpdateChecker({
+      runningVersion: RUNNING,
+      now: () => clock.now,
+      ttlMs: 60 * 60_000,
+      manualMinIntervalMs: 0,
+      fetchImpl: (async (...args: Parameters<typeof fetchImpl>) => {
+        calls.push(clock.now);
+        return (fetchImpl as typeof fetch)(...args);
+      }) as typeof fetch,
+    });
+    expect((await checker.status({ enabled: true })).state).toBe("current");
+
+    fail = false;
+    clock.now += 61 * 60_000;
+    expect((await checker.status({ enabled: true })).state).toBe("available");
+
+    // Now make it fail, and a read an hour later asks again rather than repeating
+    // the failure for the six hours a good answer would have been held.
+    fail = true;
+    clock.now += 61 * 60_000;
+    expect((await checker.status({ enabled: true })).state).toBe("current");
+    const before = calls.length;
+    clock.now += 60 * 60_000;
+    await checker.status({ enabled: true });
+    expect(calls.length).toBeGreaterThan(before);
+  });
+
+  test("a cached answer says it was not asked, so a press can tell the difference", async () => {
+    const clock = { now: 1_000 };
+    const checker = new UpdateChecker({
+      runningVersion: RUNNING,
+      fetchImpl: stub(() => release("v0.52.0-letta_0.34.70"), clock).fetchImpl,
+      now: () => clock.now,
+      ttlMs: 60_000,
+    });
+    expect((await checker.status({ enabled: true })).asked).toBe(true);
+    expect((await checker.status({ enabled: true })).asked).toBe(false);
   });
 });
 

@@ -36,6 +36,7 @@ interface Props {
  */
 export function AboutSection({ user, signin, version, components }: Props) {
   const [updates, setUpdates] = useState<UpdateStatus | null>(null);
+  const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
@@ -47,6 +48,9 @@ export function AboutSection({ user, signin, version, components }: Props) {
       .catch(() => {
         // No answer is an answer: the row simply does not appear. About is reached
         // to read a version, and a dead update route must not blank the pane.
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
       });
     return () => {
       alive = false;
@@ -56,7 +60,11 @@ export function AboutSection({ user, signin, version, components }: Props) {
   const recheck = useCallback(async () => {
     setChecking(true);
     try {
-      setUpdates(await checkForUpdatesNow());
+      const answer = await checkForUpdatesNow();
+      setUpdates(answer);
+      // The throttle can answer a press from the cache; saying so is the only way
+      // the button tells the truth about whether GitHub was asked.
+      if (!answer.asked) toast(`GitHub was asked ${ago(answer.checked_at ?? "")}.`);
     } catch (error) {
       toast(
         `Could not ask GitHub: ${error instanceof Error ? error.message : String(error)}`,
@@ -83,7 +91,13 @@ export function AboutSection({ user, signin, version, components }: Props) {
     ["Sign-in", SIGNIN_LABELS[signin]],
     ["lettuce", version ?? "—"],
   ];
-  const shown = updatingRow(updates, checking);
+  // Until the first answer arrives there is nothing to show, so the row says what
+  // is happening rather than leaving a hole for the length of a slow request.
+  const shown =
+    updatingRow(updates, checking) ??
+    (loading
+      ? { row: "checking…" as ReactNode, note: "asking GitHub now", checkable: false }
+      : null);
   if (shown) rows.push(["Update", shown.row]);
 
   return (

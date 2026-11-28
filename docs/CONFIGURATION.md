@@ -285,16 +285,20 @@ cannot recreate the stack it is running in — upgrading is
 
 When it is on (the default), opening About asks GitHub's `releases/latest` for
 this repository at most once every six hours, and `Check now` may force one more
-ask every thirty seconds. The request carries no credential and nothing
-identifying beyond the host's address and a `lettuce-update-check` user agent; the
-answer is cached in the BFF's memory, so a host that never opens About never asks. The row reads `v0.52.0-letta_0.34.9 available` (a link to that
+ask every five minutes — the anonymous quota is sixty requests an hour per
+address, so a forced re-check is deliberately slow. A failed ask is held for
+fifteen minutes rather than six hours, so one dead minute does not pin the row at
+`couldn't check` until the next working day. The request carries no credential and
+nothing identifying beyond the host's address and a `lettuce-update-check` user
+agent, and the answer is cached in the BFF's memory, so a host that never opens
+About never asks. The row reads `v0.52.0-letta_0.34.9 available` (a link to that
 release's page), `up to date`, `couldn't check`, or `development build` for a
-checkout with no release tag to compare. Turning the switch off removes the row
-and stops the requests, across restarts.
+checkout with no release tag to compare. Turning the switch off removes the row and
+stops the requests, across restarts.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `UPDATE_SETTINGS_FILE` | `/app/data/update-settings.json` | Where the switch is stored, on the `bff-data` volume. Off is remembered, so a host whose operator said no is never asked again |
+| `UPDATE_SETTINGS_FILE` | `/app/data/update-settings.json` | Where the switch is stored, on the `bff-data` volume. A write that fails answers as a failed save rather than as if it had been stored, so an off switch on screen is an off switch on disk |
 
 Comparing the tags is ours, not GitHub's: our release tags (`v0.51.1-letta_0.34.70`)
 are not valid semver, and the running version carries build metadata

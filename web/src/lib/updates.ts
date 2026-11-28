@@ -26,6 +26,8 @@ export interface UpdateStatus {
   /** ISO timestamp of the last attempt, successful or not. */
   checked_at: string | null;
   error: string | null;
+  /** Whether this answer came from asking GitHub now, or from the cache. */
+  asked: boolean;
 }
 
 async function ok(response: Response): Promise<Response> {

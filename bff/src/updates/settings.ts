@@ -54,10 +54,7 @@ export function applyUpdateSettingsUpdate(current: UpdateSettings, body: unknown
 export class UpdateSettingsStore {
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(
-    private readonly file: string,
-    private readonly onWriteError: (error: unknown) => void = () => {},
-  ) {}
+  constructor(private readonly file: string) {}
 
   /** Whether the check runs at all — read by the routes on every request. */
   async checkEnabled(): Promise<boolean> {
@@ -77,14 +74,8 @@ export class UpdateSettingsStore {
   async save(body: unknown): Promise<UpdateSettings> {
     const run = this.queue.then(async () => {
       const next = applyUpdateSettingsUpdate(await this.load(), body);
-      try {
-        await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-        await writeFile(this.file, `${JSON.stringify(next, null, 2)}\n`);
-      } catch (error) {
-        // The switch is remembered or it is not; a failed write must still come back
-        // as the saved value the caller asked for, and the log says why it is not.
-        this.onWriteError(error);
-      }
+      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+      await writeFile(this.file, `${JSON.stringify(next, null, 2)}\n`);
       return next;
     });
     this.queue = run.then(

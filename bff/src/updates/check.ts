@@ -30,10 +30,18 @@ const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)-letta_(\d+)\.(\d+)\.(\d+)$/;
 
 /** How stale a cached answer may be before a read refills it. Release cadence is days. */
 export const UPDATE_TTL_MS = 6 * 60 * 60_000;
-/** How often `Check now` may actually reach GitHub, so a tapping hand cannot spend the quota. */
-export const MANUAL_MIN_INTERVAL_MS = 30_000;
+/**
+ * How often `Check now` may actually reach GitHub. Five minutes, not seconds: the
+ * anonymous quota is sixty requests an hour per address, and a forced floor of
+ * thirty seconds would let one tapping hand spend two hours' worth of it. At this
+ * floor even a held button is twelve asks an hour, and the TTL's own refill is four
+ * a day.
+ */
+export const MANUAL_MIN_INTERVAL_MS = 5 * 60_000;
+/** How long a failed ask is held before a read tries again. A hiccup is not a six-hour verdict. */
+export const FAILURE_TTL_MS = 15 * 60_000;
 /** GitHub answers in well under a second; a hung request must not hang the pane. */
-const FETCH_TIMEOUT_MS = 10_000;
+export const FETCH_TIMEOUT_MS = 10_000;
 
 export type UpdateState =
   /** A newer release is published. */
@@ -65,6 +73,8 @@ export interface UpdateStatus {
   checked_at: string | null;
   /** Why the last attempt failed, in the words for the operator. */
   error: string | null;
+  /** Whether this answer came from asking GitHub now, or from the cache. */
+  asked: boolean;
 }
 
 /** The tag split into the numbers a comparison needs. */
@@ -115,6 +125,8 @@ export interface UpdateCheckDeps {
   now?: () => number;
   ttlMs?: number;
   manualMinIntervalMs?: number;
+  /** A GitHub request longer than this is abandoned. */
+  timeoutMs?: number;
   log?: (message: string) => void;
 }
 
@@ -124,6 +136,8 @@ interface Cached {
   url: string | null;
   checkedAt: number | null;
   error: string | null;
+  /** How long this answer stays acceptable. A failure is short: see `FAILURE_TTL_MS`. */
+  ttlMs: number;
 }
 
 export class UpdateChecker {
@@ -134,12 +148,14 @@ export class UpdateChecker {
   private readonly now: () => number;
   private readonly ttlMs: number;
   private readonly manualMinIntervalMs: number;
+  private readonly timeoutMs: number;
 
   constructor(private readonly deps: UpdateCheckDeps) {
     this.fetchImpl = deps.fetchImpl ?? fetch;
     this.now = deps.now ?? (() => Date.now());
     this.ttlMs = deps.ttlMs ?? UPDATE_TTL_MS;
     this.manualMinIntervalMs = deps.manualMinIntervalMs ?? MANUAL_MIN_INTERVAL_MS;
+    this.timeoutMs = deps.timeoutMs ?? FETCH_TIMEOUT_MS;
   }
 
   /**
@@ -151,7 +167,7 @@ export class UpdateChecker {
     const { enabled, force = false } = options;
     const tag = stripBuildMetadata(this.deps.runningVersion);
     const knownTag = parseReleaseTag(tag) ? tag : null;
-    const answer = (state: UpdateState, cached?: Cached): UpdateStatus => ({
+    const answer = (state: UpdateState, asked: boolean, cached?: Cached): UpdateStatus => ({
       state,
       enabled,
       running: this.deps.runningVersion,
@@ -160,24 +176,26 @@ export class UpdateChecker {
       url: cached?.url ?? null,
       checked_at: cached?.checkedAt ? new Date(cached.checkedAt).toISOString() : null,
       error: cached?.error ?? null,
+      asked,
     });
 
-    if (!enabled) return answer("off");
-    if (!knownTag) return answer("development");
+    if (!enabled) return answer("off", false);
+    if (!knownTag) return answer("development", false);
 
     const at = this.now();
     const age = this.cache ? at - (this.cache.checkedAt ?? 0) : Number.POSITIVE_INFINITY;
     // A forced read beats the TTL, but never the manual throttle: the throttle is
-    // what keeps a tapping hand from spending the anonymous quota.
-    if (this.cache && (force ? age < this.manualMinIntervalMs : age < this.ttlMs))
-      return answer(this.cache.state, this.cache);
+    // what keeps a tapping hand from spending the anonymous quota. A failed ask
+    // refills on its own shorter clock, so one dead minute is not a six-hour verdict.
+    const held = force ? this.manualMinIntervalMs : (this.cache?.ttlMs ?? this.ttlMs);
+    if (this.cache && age < held) return answer(this.cache.state, false, this.cache);
 
     this.pending ??= this.check(tag).finally(() => {
       this.pending = null;
     });
     const fresh = await this.pending;
     this.cache = fresh;
-    return answer(fresh.state, fresh);
+    return answer(fresh.state, true, fresh);
   }
 
   /** Ask GitHub, and keep the previous answer's release when the ask fails. */
@@ -189,6 +207,7 @@ export class UpdateChecker {
       url: previous?.url ?? null,
       checkedAt: this.now(),
       error,
+      ttlMs: FAILURE_TTL_MS,
     });
     try {
       const response = await this.fetchImpl(LATEST_URL, {
@@ -197,7 +216,7 @@ export class UpdateChecker {
           // GitHub requires a UA and this is the one line that says who is asking.
           "user-agent": "lettuce-update-check",
         },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (!response.ok) {
         this.deps.log?.(`update check: GitHub answered ${response.status}`);
@@ -205,15 +224,34 @@ export class UpdateChecker {
       }
       const body = (await response.json()) as { tag_name?: unknown; html_url?: unknown };
       const latest = typeof body.tag_name === "string" ? body.tag_name : null;
-      const url = typeof body.html_url === "string" ? body.html_url : null;
+      // The page comes back over the wire, so it is only trusted as far as its own
+      // host: anything else is dropped rather than rendered as an href.
+      const url =
+        typeof body.html_url === "string" && body.html_url.startsWith("https://github.com/")
+          ? body.html_url
+          : null;
       if (!latest) {
         this.deps.log?.("update check: the answer named no release");
-        return { state: "unknown", latest: null, url: null, checkedAt: this.now(), error: null };
+        return {
+          state: "unknown",
+          latest: null,
+          url: null,
+          checkedAt: this.now(),
+          error: null,
+          ttlMs: FAILURE_TTL_MS,
+        };
       }
       const order = compareReleaseTags(tag, latest);
       if (order === null) {
         this.deps.log?.(`update check: cannot compare ${tag} with ${latest}`);
-        return { state: "unknown", latest, url, checkedAt: this.now(), error: null };
+        return {
+          state: "unknown",
+          latest,
+          url,
+          checkedAt: this.now(),
+          error: null,
+          ttlMs: FAILURE_TTL_MS,
+        };
       }
       this.deps.log?.(`update check: ${tag} vs ${latest} → ${order < 0 ? "behind" : "current"}`);
       return {
@@ -222,6 +260,7 @@ export class UpdateChecker {
         url,
         checkedAt: this.now(),
         error: null,
+        ttlMs: this.ttlMs,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
