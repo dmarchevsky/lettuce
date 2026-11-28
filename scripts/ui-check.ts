@@ -3344,12 +3344,14 @@ try {
       await openSection("Providers & models");
       await openSection("About");
     }
+    // Read raw newlines, not a joined one-liner: the assertion below asks that a
+    // state word follow the row's label, and a printed separator is not whitespace.
     const updateDeadline = Date.now() + 20_000;
-    let updateText = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
+    let updateText = await page.locator(".settings-pane").innerText();
     for (;;) {
       if (!/Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
       await page.waitForTimeout(500);
-      updateText = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
+      updateText = await page.locator(".settings-pane").innerText();
     }
     check(
       "about reports the update check in words",
