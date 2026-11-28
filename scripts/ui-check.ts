@@ -3326,49 +3326,42 @@ try {
     // image was built, and the row only exists while the operator's switch is on.
     // So the check reads the switch, forces it on for the duration, and puts it
     // back — otherwise a machine where the check is disabled fails for being off.
-    const updateAsk = async (path: string, init?: RequestInit) =>
-      await page.evaluate(
-        ([p, i]) => fetch(p, i).then((r) => r.json() as Promise<Record<string, unknown>>),
-        [path, init ?? {}] as [string, RequestInit | undefined],
+    const updateAsk = async (path: string, body?: string) =>
+      page.evaluate(
+        ([p, b]) =>
+          fetch(p, {
+            method: b ? "PUT" : "GET",
+            headers: b ? { "content-type": "application/json" } : {},
+            body: b,
+          }).then((r) => r.json() as Promise<Record<string, unknown>>),
+        [path, body] as [string, string | undefined],
       );
-    const before = await updateAsk("/api/updates");
-    if (before.enabled !== true) {
-      await updateAsk("/api/updates/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ checkEnabled: true }),
-      });
+    const switchWas = await updateAsk("/api/updates");
+    if (switchWas.enabled !== true) {
+      await updateAsk("/api/updates/settings", JSON.stringify({ checkEnabled: true }));
+      // The pane reads the answer once on mount, so re-open it to make it ask
+      // again rather than staring at the row the off switch removed.
+      await openSection("Providers & models");
+      await openSection("About");
     }
-    await page.waitForTimeout(400);
-    const settled = await updateAsk("/api/updates");
-    const updateText = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
-    if (settled.state === "off") {
-      check("about hides the update row when the switch is off", false, updateText);
-    } else {
-      // `checking…` is what a container that has never asked shows, so wait it out.
-      const deadline = Date.now() + 20_000;
-      let text = updateText;
-      for (;;) {
-        if (!/Update\s*checking/.test(text) || Date.now() > deadline) break;
-        await page.waitForTimeout(500);
-        text = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
-      }
-      check(
-        "about reports the update check in words",
-        /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
-          text,
-        ) &&
-          /Ask GitHub for a newer release/.test(text) &&
-          !/state["']?\s*[:=]/.test(text),
-        text,
-      );
+    const updateDeadline = Date.now() + 20_000;
+    let updateText = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
+    for (;;) {
+      if (!/Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
+      await page.waitForTimeout(500);
+      updateText = (await page.locator(".settings-pane").innerText()).replace(/\n+/g, " | ");
     }
-    if (before.enabled !== true) {
-      await updateAsk("/api/updates/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ checkEnabled: false }),
-      });
+    check(
+      "about reports the update check in words",
+      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
+        updateText,
+      ) &&
+        /Ask GitHub for a newer release/.test(updateText) &&
+        !/state["']?\s*[:=]/.test(updateText),
+      updateText,
+    );
+    if (switchWas.enabled !== true) {
+      await updateAsk("/api/updates/settings", JSON.stringify({ checkEnabled: false }));
     }
 
     await openSection("Providers & models");
