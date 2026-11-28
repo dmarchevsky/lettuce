@@ -3326,19 +3326,19 @@ try {
     // image was built, and the row only exists while the operator's switch is on.
     // So the check reads the switch, forces it on for the duration, and puts it
     // back — otherwise a machine where the check is disabled fails for being off.
-    const updateAsk = async (path: string, body?: string) =>
+    const updateAsk = (body?: string) =>
       page.evaluate(
-        ([p, b]) =>
-          fetch(p, {
+        (b) =>
+          fetch(b ? "/api/updates/settings" : "/api/updates", {
             method: b ? "PUT" : "GET",
             headers: b ? { "content-type": "application/json" } : {},
             body: b,
           }).then((r) => r.json() as Promise<Record<string, unknown>>),
-        [path, body] as [string, string | undefined],
+        body,
       );
-    const switchWas = await updateAsk("/api/updates");
+    const switchWas = await updateAsk();
     if (switchWas.enabled !== true) {
-      await updateAsk("/api/updates/settings", JSON.stringify({ checkEnabled: true }));
+      await updateAsk(JSON.stringify({ checkEnabled: true }));
       // The pane reads the answer once on mount, so re-open it to make it ask
       // again rather than staring at the row the off switch removed.
       await openSection("Providers & models");
@@ -3363,7 +3363,7 @@ try {
       updateText,
     );
     if (switchWas.enabled !== true) {
-      await updateAsk("/api/updates/settings", JSON.stringify({ checkEnabled: false }));
+      await updateAsk(JSON.stringify({ checkEnabled: false }));
     }
 
     await openSection("Providers & models");
