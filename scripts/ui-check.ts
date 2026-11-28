@@ -3304,7 +3304,7 @@ try {
     // the shape, not a literal: the value is whatever the running image carries,
     // and a stale image is deploy-check's problem, not this one's.
     await openSection("About");
-    const aboutText = await page.locator(".settings-pane").innerText();
+    let aboutText = await page.locator(".settings-pane").innerText();
     check(
       "about shows the lettuce release tag",
       /lettuce\s+v\d+\.\d+\.\d+-letta_\d+\.\d+\.\d+/.test(aboutText),
@@ -3325,14 +3325,25 @@ try {
     // GitHub has published since this image was built, and on the operator's switch.
     // What must hold is that the row and its one switch render, in words the app
     // owns — and that no state leaks as a raw enum value.
+    // The row answers asynchronously and a fresh container has never asked, so
+    // `checking…` is a real thing to catch here: wait for it to settle rather than
+    // racing the request, then assert the settled word.
+    const updateDeadline = Date.now() + 20_000;
+    let updateText = "";
+    for (;;) {
+      updateText = aboutText.slice(aboutText.indexOf("Update"));
+      if (!/^Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
+      await page.waitForTimeout(500);
+      aboutText = await page.locator(".settings-pane").innerText();
+    }
     check(
       "about reports the update check in words",
-      /Update\s+(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
-        aboutText,
+      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
+        updateText,
       ) &&
         /Ask GitHub for a newer release/.test(aboutText) &&
         !/state["']?\s*[:=]/.test(aboutText),
-      aboutText,
+      updateText,
     );
 
     await openSection("Providers & models");
