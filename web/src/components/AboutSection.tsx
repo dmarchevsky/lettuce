@@ -64,7 +64,13 @@ export function AboutSection({ user, signin, version, components }: Props) {
       setUpdates(answer);
       // The throttle can answer a press from the cache; saying so is the only way
       // the button tells the truth about whether GitHub was asked.
-      if (!answer.asked) toast(`GitHub was asked ${ago(answer.checked_at ?? "")}.`);
+      if (!answer.asked) {
+        toast(
+          answer.checked_at
+            ? `Already asked ${ago(answer.checked_at)}. Give it a few minutes.`
+            : "Nothing has been asked yet to re-ask.",
+        );
+      }
     } catch (error) {
       toast(
         `Could not ask GitHub: ${error instanceof Error ? error.message : String(error)}`,
@@ -136,16 +142,25 @@ export function AboutSection({ user, signin, version, components }: Props) {
         </>
       ) : null}
 
-      <p className="section-note">Update check</p>
-      <div className="pad-x">
-        <ToggleRow
-          title="Ask GitHub for a newer release"
-          description="One request every six hours at most; nothing is downloaded. Off, the row above is gone."
-          checked={updates ? updates.enabled : true}
-          disabled={checking}
-          onChange={(next) => void toggle(next)}
-        />
-      </div>
+      {/* Both the row and its switch speak for a setting, so neither renders without
+          an answer to speak from: a BFF that will not answer shows the fact sheet and
+          says nothing about updates, rather than claiming a switch is on. */}
+      {updates ? (
+        <>
+          <p className="section-note">Update check</p>
+          <div className="pad-x">
+            <ToggleRow
+              title="Ask GitHub for a newer release"
+              description="One request every six hours at most; nothing is downloaded. Off, the row above is gone."
+              checked={updates.enabled}
+              disabled={checking}
+              onChange={(next) => void toggle(next)}
+            />
+          </div>
+        </>
+      ) : loading ? (
+        <p className="section-note">Update check</p>
+      ) : null}
     </>
   );
 }

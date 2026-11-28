@@ -171,7 +171,7 @@ test("a press the throttle answered from the cache says GitHub was not asked", a
     Response.json({ ...STATES.current, asked: false })) as unknown as typeof globalThis.fetch;
   await click(f.checkButton()!);
   await settle();
-  expect(f.handle.find(".toast")?.textContent ?? "").toContain("GitHub was asked");
+  expect(f.handle.find(".toast")?.textContent ?? "").toContain("Already asked");
   f.handle.unmount();
 });
 
@@ -213,9 +213,12 @@ test("the switch sends the field the BFF accepts, and the row follows it", async
   f.handle.unmount();
 });
 
-test("a BFF that will not answer still renders the fact sheet", async () => {
+test("a BFF that will not answer still renders the fact sheet, and says nothing about updates", async () => {
   const f = await setup({ failing: true });
   expect(f.update()).toBeNull();
+  // No answer means no knowledge, so the switch stays out too rather than claiming
+  // a setting nobody read.
+  expect(f.toggle()).toBeNull();
   expect(f.handle.text(".list")).toContain("lettuce");
   f.handle.unmount();
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -188,7 +188,7 @@ describe("the checker", () => {
           ? (() => {
               throw new Error("getaddrinfo ENOTFOUND api.github.com");
             })()
-          : Response.json(mode === "ok" ? release("v0.52.0-letta_0.34.70") : {}, {
+          : Response.json(mode === "ok" ? release("v0.51.1-letta_0.34.70") : {}, {
               status: mode === "503" ? 503 : 200,
             })) as unknown as typeof fetch,
     });
@@ -197,9 +197,10 @@ describe("the checker", () => {
     mode = "503";
     clock.now += 61_000;
     const failed = await checker.status({ enabled: true });
+    // The last answer said `up to date`, which a failure must not keep claiming.
     expect(failed.state).toBe("unreachable");
     expect(failed.error).toContain("503");
-    expect(failed.latest).toBe("v0.52.0-letta_0.34.70");
+    expect(failed.latest).toBe("v0.51.1-letta_0.34.70");
 
     mode = "throw";
     // Past the failure's own clock (fifteen minutes), not merely past a minute.
@@ -306,6 +307,29 @@ describe("the ask itself", () => {
     expect(calls.length).toBeGreaterThan(before);
   });
 
+  test("a failed re-check does not un-say a release it already found", async () => {
+    const clock = { now: 1_000 };
+    let fail = false;
+    const checker = new UpdateChecker({
+      runningVersion: RUNNING,
+      now: () => clock.now,
+      ttlMs: 60_000,
+      fetchImpl: (async () => {
+        if (fail) throw new Error("no route to host");
+        return Response.json(release("v0.52.0-letta_0.34.70"));
+      }) as unknown as typeof fetch,
+    });
+    expect((await checker.status({ enabled: true })).state).toBe("available");
+    fail = true;
+    clock.now += 61_000;
+    const after = await checker.status({ enabled: true });
+    // A release cannot become unavailable without this build being replaced, so the
+    // older answer still says something true; the age line says how old it is.
+    expect(after.state).toBe("available");
+    expect(after.latest).toBe("v0.52.0-letta_0.34.70");
+    expect(after.error).toContain("no route to host");
+  });
+
   test("a cached answer says it was not asked, so a press can tell the difference", async () => {
     const clock = { now: 1_000 };
     const checker = new UpdateChecker({
@@ -387,6 +411,19 @@ describe("the routes", () => {
     registerUpdatesRoutes(hono, { checker, settings });
     return { hono, calls, settings, clock };
   }
+
+  test("a switch that cannot be written is refused, not remembered as saved", async () => {
+    // The settings path is a directory, so every write to it fails.
+    mkdirSync(join(dir, "update-settings.json"));
+    const { hono } = app({ release: "v0.51.1-letta_0.34.70" });
+    const response = await ask(hono, "/api/updates/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ checkEnabled: false }),
+    });
+    expect(response.status).toBe(500);
+    expect(response.body).toBe("Could not save the update settings");
+  });
 
   /** Ask the app and read the body back: JSON when it answered with a status, text when it refused. */
   async function ask(hono: Hono<RouteEnv>, path: string, init?: RequestInit) {

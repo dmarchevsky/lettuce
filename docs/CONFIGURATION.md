@@ -288,7 +288,9 @@ this repository at most once every six hours, and `Check now` may force one more
 ask every five minutes — the anonymous quota is sixty requests an hour per
 address, so a forced re-check is deliberately slow. A failed ask is held for
 fifteen minutes rather than six hours, so one dead minute does not pin the row at
-`couldn't check` until the next working day. The request carries no credential and
+`couldn't check` until the next working day — and if the last good answer had found a
+newer release, a failed ask keeps saying so (the age line is what tells you it is
+stale), because a release cannot become unavailable without this build being replaced. The request carries no credential and
 nothing identifying beyond the host's address and a `lettuce-update-check` user
 agent, and the answer is cached in the BFF's memory, so a host that never opens
 About never asks. The row reads `v0.52.0-letta_0.34.9 available` (a link to that

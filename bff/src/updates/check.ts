@@ -198,11 +198,15 @@ export class UpdateChecker {
     return answer(fresh.state, true, fresh);
   }
 
-  /** Ask GitHub, and keep the previous answer's release when the ask fails. */
+  /** Ask GitHub, and keep what the last answer established when this one fails. */
   private async check(tag: string): Promise<Cached> {
     const previous = this.cache;
-    const keep = (state: UpdateState, error: string | null): Cached => ({
-      state,
+    // A failed ask keeps the previous release, and keeps the word that goes with it
+    // when that word was `available`: a release cannot become unavailable without
+    // this build being replaced, so an older ask still says something true, while
+    // an older "up to date" would be a false all-clear.
+    const keep = (failure: UpdateState, error: string | null): Cached => ({
+      state: previous?.state === "available" ? "available" : failure,
       latest: previous?.latest ?? null,
       url: previous?.url ?? null,
       checkedAt: this.now(),
