@@ -392,9 +392,10 @@ pre-release — so the two agree only once this release is cut.
 which inside `.dev-flow/<slug>/worktree/` resolves under `.dev-flow/<slug>/` and silently clones a second
 copy: `LETTA_CODE_DIR=<main checkout's parent>/letta-code bun run sync-upstream v<x.y.z>`.
 
-**A version bump is a full redeploy.** `docker compose -f docker/compose.yml up -d --build` —
-rebuilds the app-server image on the new base, pulls the new channel-gateway image and
-rebuilds bff. This is the documented exception to "Only `bff` is rebuilt to prove an artifact" in
+**A version bump is a full redeploy, and the operator types it.** `docker compose -f docker/compose.yml
+up -d --build` — rebuilds the app-server image on the new base, pulls the new channel-gateway image and
+rebuilds bff. A bare `up` is denied to an agent, so this is a hand the agent gives the operator, not a
+command it runs. This is the documented exception to "Only `bff` is rebuilt to prove an artifact" in
 `AGENTS.md` → "Stop before publishing"; that note governs ordinary UI and BFF changes, this one
 governs version bumps. Recreating `app-server` drops the BFF's permanent upstream connection, so any
 in-flight turn is lost and the cron scheduler and Telegram gateway restart on the BFF's reconnect.

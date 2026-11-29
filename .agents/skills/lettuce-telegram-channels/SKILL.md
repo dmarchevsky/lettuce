@@ -26,9 +26,10 @@ network, and it removes the capability token entirely.
 **Never recreate `app-server` on its own.** Its network namespace is the one the other two
 services live in, so `docker compose up -d app-server` recreates it and leaves `bff` and
 `channel-gateway` `Exited (1)` — the whole UI goes down, and `docker ps` without `-a` shows a
-healthy app-server and no sign of why. Always run `docker compose -f docker/compose.yml up -d`
-unscoped; it restarts the dependents in the right order. (Rebuilding only `bff` is still fine —
-nothing shares *its* namespace.)
+healthy app-server and no sign of why. So a bare `up` is never yours to type: the playbook denies it,
+and it is the operator's to run by hand (unscoped, so it restarts the dependents in the right order)
+or `flow verify`'s to run as a gate. Yours is the scoped rebuild — `docker compose -f docker/compose.yml
+up -d --no-deps bff`; nothing shares `bff`'s namespace, so rebuilding it alone stays fine.
 
 **The `channel_*` protocol commands stay unreachable, and Settings works around that on
 purpose.** The app-server only dispatches them when `runtime.serviceCommandHandler` is set
