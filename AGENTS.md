@@ -19,7 +19,8 @@ narratives in `docs/upstream-notes.md`, pointed at as `docs/upstream-notes.md#<a
 3. **All durable state is under `LETTA_STATE_DIR`**, set absolutely in `docker/.env`, so a compose
    command from anywhere hits the same state.
 4. **Never recreate `app-server` on its own** — its network namespace holds `bff` and
-   `channel-gateway`. Always `docker compose -f docker/compose.yml up -d` unscoped.
+   `channel-gateway`. An agent redeploys `up -d --no-deps bff` (the playbook denies a bare `up`);
+   the full unscoped `up -d` is the operator's to type.
 5. **Never push `main` or a tag without asking, every time.** A feature-branch push is routine; a
    `main`/tag push *is* the release, and only dev-flow's `release` stage may write it. A flow's
    A Release? answer is that ask, and so is a yolo answered **at** the release checkpoint — a standing
@@ -47,7 +48,7 @@ narratives in `docs/upstream-notes.md`, pointed at as `docs/upstream-notes.md#<a
   letta-code/         plain clone of letta-ai/letta-code at the pinned release tag — read-only.
                       A sibling of `lettuce/` because that is what `scripts/sync-upstream.sh`
                       assumes: `${LETTA_CODE_DIR:-<repo parent>/letta-code}`. A fresh machine has
-                      no clone; the script clones it.
+                      no clone; the script makes one.
   <state dir>         LETTA_STATE_DIR from docker/.env — see "All durable state lives under one
                       host root"
 ```
@@ -122,17 +123,16 @@ process services start on *first client attach* (`listener/lifecycle.ts` →
 `startConnectedListenerRuntime`), so with no client ever connected, crons never fire.
 
 **`web/dist` is baked into the bff image, never mounted** — the image builds the SPA in its
-`web-build` stage and copies it in. So `docker compose up -d` alone serves a months-old UI and a
-local `bun run build` changes nothing the container sees: the release stage publishes the image and `bun run
+`web-build` stage and copies it in. So `up -d` alone serves a months-old UI and a local
+`bun run build` changes nothing the container sees: the release stage publishes the image and `bun run
 deploy-check` compares the served `assets/index-*.js` with the local one.
 
 **A prod deploy pulls published images; the deploy host builds nothing.** Every release publishes
 the five images we build to GHCR under the release tag (`.github/workflows/publish.yml`; public
 packages, so a host needs no registry credentials), and `docker/compose.yml`'s `LETTA_IMAGE_TAG`
 default — the release literal, moved with `VERSION` in the same release-prep commit and asserted by
-`check-release-hygiene` — names them. The namespace default is **empty** on purpose: an un-namespaced
-name cannot be pulled, so a dev checkout always builds from source, and `build:` stays on every
-service as that fallback.
+`check-release-hygiene` — names them. The namespace default is **empty**: an un-namespaced name cannot
+be pulled, so a dev checkout always builds from source, and `build:` stays as that fallback.
 
 ### All durable state lives under one host root
 
@@ -147,8 +147,8 @@ $LETTA_STATE_DIR/
   tools/          -> /opt/agent-tools  what agents install, via image ENV
 ```
 
-It defaults to `../..` from the compose file, which is **a trap in a worktree** — `../..` from
-`.dev-flow/<slug>/worktree/docker/` resolves to `.dev-flow/<slug>`. Prod sets an absolute path in `docker/.env`
+It defaults to `../..` from the compose file, which is **a trap in a worktree** — from
+`.dev-flow/<slug>/worktree/docker/` it resolves to `.dev-flow/<slug>`. Prod sets an absolute path in `docker/.env`
 (hard rule 3), and container work happens from the main checkout.
 
 Three named volumes remain: `bff-data` (web-push endpoints and the pin/archive lists, rebuilt by
@@ -194,8 +194,8 @@ comma-delimited entry
 
 ## Where the details live
 
-Task-scoped mechanics live in `.agents/skills/` (pi reads them from `.pi/skills/` too), so they are out
-of context until needed. Each `description` names the files and the traps; read the skill first.
+Task-scoped mechanics live in `.agents/skills/` (pi reads them from `.pi/skills/` too), so they sit
+out of context until needed. Each `description` names the files and the traps; read the skill first.
 
 | You are touching | Read the skill |
 |---|---|
@@ -217,8 +217,7 @@ of context until needed. Each `description` names the files and the traps; read 
 
 ## Facts that are easy to get wrong
 
-Cross-cutting protocol and product facts that apply to almost every task. Anything area-specific
-lives in a skill — the table above says which.
+Cross-cutting protocol and product facts. Anything area-specific lives in a skill — the table says which.
 
 - **Browsers cannot reach the app-server directly.** Auth is `Authorization: Bearer` only —
   unsettable on a browser WebSocket — and unauthenticated upgrades carrying `Origin` are rejected
@@ -305,8 +304,8 @@ tag format, the changelog voice, the bump labels and the docs-sync duty.
 ## Upstream sync
 
 `bun run sync-upstream v<version>` moves the upstream checkout to a **published release tag** (never
-`main` — nothing to pin), reports protocol and behavioural drift, re-pins every version site and
-typechecks. Behavioural drift is what bites; the file list, version literal sites, stale-pin trap and
+`main`), reports protocol and behavioural drift, re-pins every version site and typechecks.
+Behavioural drift is what bites; the file list, version sites, stale-pin trap and
 full-redeploy rule are in **`lettuce-upstream-sync`** — read it before running the command.
 
 ## Definition of done
@@ -358,7 +357,7 @@ Call out an `app-server` recreate before shipping one: an unscoped `compose up` 
 change recreates it and kills every in-flight turn with no drain (the drain covers only `bff`), and a cron
 or Telegram turn does not show in the BFF log.
 
-Only `bff` is rebuilt to prove an artifact — the only service carrying our code. Recreate `app-server` or
+Only `bff` is rebuilt to prove an artifact — the only service with our code. Recreate `app-server` or
 `channel-gateway` only when `LETTA_CODE_VERSION` or their compose config changes, and a search or
 Google sidecar only when its own pin or `docker/<name>/` changes. `bun run lint` fails on Biome
 **errors** only; `biome.jsonc` explains which few warnings are load-bearing.
@@ -381,7 +380,7 @@ Google sidecar only when its own pin or `docker/<name>/` changes. `bun run lint`
 | `bun run sync-upstream v<x.y.z>` | Move the upstream checkout to a release, report drift, re-pin |
 | `flow` / `/flow` | The stage gates: `start`, `use`, `status`, `check`, `approve`, `verify`, `release` (`--no-version`), `release-done`, `finish` |
 | `bun run migrate-state` | Older installs only: copy the old `letta-home`/`letta-data` named volumes onto the host |
-| `docker compose -f docker/compose.yml up -d` | App-server + BFF; sidecars and `channel-gateway` only with their profiles |
+| `docker compose -f docker/compose.yml up -d` | Operator's: the stack, sidecars and `channel-gateway` with their profiles. An agent redeploys `up -d --no-deps bff` |
 | `git push origin v<x>` | The release-stage tag push, at the merge that just landed on `main`; **ask for confirmation first, every time** |
 
 The obvious ones are not listed: `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `build-info`,

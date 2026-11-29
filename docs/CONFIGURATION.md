@@ -222,7 +222,7 @@ default is UTC; this stack defaults to **Pacific**.
 Every image in the stack ships `tzdata`, so the value takes effect everywhere.
 Changing it recreates the containers it is set on — including `app-server`,
 which drops the BFF's upstream connection, so run
-`docker compose -f docker/compose.yml up -d` unscoped.
+`docker compose -f docker/compose.yml up -d` unscoped (by hand — an agent's playbook denies a bare `up`).
 
 ## Session and tuning
 
@@ -546,7 +546,7 @@ unless it comes from the app's own origin, so a page on an agent's port cannot
 act on the app through your browser even while the cookie is shared.
 
 Changing either recreates `app-server`: run
-`docker compose -f docker/compose.yml up -d` unscoped.
+`docker compose -f docker/compose.yml up -d` unscoped (by hand — an agent's playbook denies a bare `up`).
 
 ## Tools agents install
 
@@ -589,7 +589,7 @@ feature exist, the Settings switch and the bot live on top of it.
 Turn the profile on by adding `telegram` to `COMPOSE_PROFILES` in
 `docker/.env` (or the deploy manager's stack variables), keeping whatever is
 already there — e.g. `COMPOSE_PROFILES=cloudflared,telegram` — then
-`docker compose -f docker/compose.yml up -d`. To turn it off again, remove
+`docker compose -f docker/compose.yml up -d` by hand. To turn it off again, remove
 the profile **and** stop the container: `up -d` merely stops managing a
 running one:
 
