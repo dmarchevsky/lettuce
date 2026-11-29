@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  ago,
   fetchPiRun,
   fetchPiRunFacts,
   fetchPiSessionRuns,
@@ -13,7 +12,7 @@ import {
   STATUS_LABELS,
 } from "../lib/pi.ts";
 import { msSinceLastPiFrame, stalenessWatchdogMs, usePiLiveRuns } from "../lib/pi-live.ts";
-import { formatEntryTime, formatEntryTimeFull } from "../lib/timestamps.ts";
+import { ago, formatEntryTime, formatEntryTimeFull } from "../lib/timestamps.ts";
 import { PiRunStepRow } from "./PiRunSteps.tsx";
 
 interface Props {

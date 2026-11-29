@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.51.4-letta_0.34.70] - 2026-11-28
+
+### Added
+- **Settings → About now says when a newer release is out** — one row, a link to that release's notes, and a switch to stop asking.
+
 ## [v0.51.3-letta_0.34.70] - 2026-11-28
 
 ### Fixed

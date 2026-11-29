@@ -3321,6 +3321,51 @@ try {
       aboutText,
     );
 
+    // The update row, asserted against the state the BFF actually reports rather
+    // than a guess: which word is true depends on what GitHub published since this
+    // image was built, and the row only exists while the operator's switch is on.
+    // So the check reads the switch, forces it on for the duration, and puts it
+    // back — otherwise a machine where the check is disabled fails for being off.
+    const updateAsk = (body?: string) =>
+      page.evaluate(
+        (b) =>
+          fetch(b ? "/api/updates/settings" : "/api/updates", {
+            method: b ? "PUT" : "GET",
+            headers: b ? { "content-type": "application/json" } : {},
+            body: b,
+          }).then((r) => r.json() as Promise<Record<string, unknown>>),
+        body,
+      );
+    const switchWas = await updateAsk();
+    if (switchWas.enabled !== true) {
+      await updateAsk(JSON.stringify({ checkEnabled: true }));
+      // The pane reads the answer once on mount, so re-open it to make it ask
+      // again rather than staring at the row the off switch removed.
+      await openSection("Providers & models");
+      await openSection("About");
+    }
+    // Read raw newlines, not a joined one-liner: the assertion below asks that a
+    // state word follow the row's label, and a printed separator is not whitespace.
+    const updateDeadline = Date.now() + 20_000;
+    let updateText = await page.locator(".settings-pane").innerText();
+    for (;;) {
+      if (!/Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
+      await page.waitForTimeout(500);
+      updateText = await page.locator(".settings-pane").innerText();
+    }
+    check(
+      "about reports the update check in words",
+      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
+        updateText,
+      ) &&
+        /Ask GitHub for a newer release/.test(updateText) &&
+        !/state["']?\s*[:=]/.test(updateText),
+      updateText,
+    );
+    if (switchWas.enabled !== true) {
+      await updateAsk(JSON.stringify({ checkEnabled: false }));
+    }
+
     await openSection("Providers & models");
 
     // Providers: the operator's own named providers, each with a type chip and
