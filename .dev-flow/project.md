@@ -13,7 +13,7 @@ worktreeDir = .dev-flow/{slug}/worktree
 
 ```flow-guard
 confirm \bdocker\s+(?:container\s+)?(?:restart|stop|kill|rm)\b[^\n]*(?:lettuce|app-server|channel-gateway) :: a bare docker command on a compose container tears the namespace holding bff and channel-gateway
-confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b(?!.*--no-deps)                                    :: an unscoped `up` recreates app-server and every turn in flight — scope it (`up -d --no-deps bff`), or route it through flow verify
+deny    \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b(?!.*--no-deps)                                    :: an unscoped `up` can recreate app-server and kill every turn in flight — redeploy bff with `docker compose -f docker/compose.yml up -d --no-deps bff`, or route it through `flow verify`; a full `up` is the operator's to run by hand
 confirm \bdocker\b[^\n]*\bcompose\b(?:(?!\bexec\b)[^\n])*?\b(?:rm|down|stop|kill)\b        :: stops running containers — a command `exec`ed INSIDE the owning container is exempt (removing root-owned residue there is the sanctioned cleanup shape), so keep the word `exec` out of the rest of the command
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\brestart\b                                              :: drops the permanent upstream connection and any turn in flight
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b[^\n]*(?:^|\s)app-server(?=\s|$)                    :: that service shares a network namespace with two others
@@ -36,9 +36,12 @@ the confirm rule, so a body that quotes a command goes in a file and comes in wi
 The lifecycle confirms are not only about `compose`. A bare `docker restart lettuce-app-server-1` tears down
 the same namespace that holds `bff` and `channel-gateway`, so `bff` loses its upstream route and every turn in
 flight with no drain, and an unscoped `up -d` from a worktree silently recreates `app-server` on the shared
-stack — which is why both confirm. They are a seatbelt, not a seal (a variable or a script that stops things for
-you walks past them), so the rule that actually governs is the implement one: *never unscoped by hand*. Scope to
-`--no-deps bff`, or route it through `flow verify`, which owns the question of who is being displaced.
+stack. The bare restart asks the operator; the unscoped `up` is denied outright, because a safe form always
+exists and asking only taught the agent nothing — an approved ask returns no reason, so one session repeated
+`up -d bff` twelve times, a popup each, and none of them would have touched `app-server`. Both are a seatbelt,
+not a seal (a variable or a script that stops things for you walks past them), so the rule that actually governs
+is the implement one: *never unscoped by hand*. Scope to `--no-deps bff`, or route it through `flow verify`,
+which owns the question of who is being displaced.
 
 A force push needs no rule of its own: dev-flow asks the operator before any `git push --force` /
 `--force-with-lease`, and their word is the `DEV_FLOW_ALLOW_REWRITE=1` prefix. A pushed branch is still
