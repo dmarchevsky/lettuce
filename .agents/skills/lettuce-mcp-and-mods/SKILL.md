@@ -50,6 +50,14 @@ Loaded from `AGENTS.md`. Mods are thin and the BFF does the work; MCP is one sha
     named rather than lost silently. Browsers reach none of these files: `/api/mcp` reads and writes the list (an
     entry is a command line agent shells exec), and `settings.json` is no longer a readable
     exception.
+  - **Driving that fixture: run it, wait for it, then read its log before blaming the wire.**
+    `bun scripts/mcp-image-server.ts --port <free> > /tmp/mcp-fixture.log 2>&1 &` on the host (a port of its
+    own — the stack's are taken), then wait for the listener instead of sleeping: a GET to it answers 405
+    `POST only`, which is "up", while `(nohup … &); sleep 2; pkill` races the listener and exits 143 with
+    nothing listening. A failed call reading `Unable to connect` or `socket connection was closed
+    unexpectedly` is the fixture, not the network — the process is not up, or its handler threw (`failed:`
+    plus a stack in that log). Two sessions spent four calls each blaming the transport before anyone read
+    the log the fixture prints.
   - **An http/sse server's bearer token and custom headers are not in that list — they are on
     `bff-data`** (`bff/src/mcp/credentials.ts`, `MCP_CREDENTIALS_FILE`, 0600), because every agent
     shell mounts letta-home read-write as uid 0 and could read (or be talked into sending away) a
