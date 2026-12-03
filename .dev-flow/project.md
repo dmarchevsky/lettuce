@@ -74,6 +74,33 @@ playbook itself is the one `-f` add that is right (`.dev-flow/` is ignored, `pro
 `git add -f .dev-flow/project.md` on its own line — a plain `git add` exits 1 and silently drops the
 `&& git commit` chained after it.
 
+```flow-jira
+site = dmarchevsky.atlassian.net
+cloudId = dcb9e8c8-b86a-4826-a000-acea77076734
+project = LET
+issueTypes = Task, Story, Feature, Bug
+status.Task.plan = Plan, To Do
+status.Task.implement = Implement
+status.Task.pre-release = Verify
+status.Task.release = Release
+status.Task.done = Done
+status.Story.plan = Plan, To Do
+status.Story.implement = Implement
+status.Story.pre-release = Verify
+status.Story.release = Release
+status.Story.done = Done
+status.Feature.plan = Plan, To Do
+status.Feature.implement = Implement
+status.Feature.pre-release = Verify
+status.Feature.release = Release
+status.Feature.done = Done
+status.Bug.plan = Plan, To Do
+status.Bug.implement = Implement
+status.Bug.pre-release = Verify
+status.Bug.release = Release
+status.Bug.done = Done
+```
+
 ## plan
 
 - [ ] (ui) mockups of every changed surface, rendered at 390 and 1280 by `bun scripts/mockup.ts` and embedded in plan.md
