@@ -9,7 +9,10 @@
 #   scripts/setup.sh --check         review an existing docker/.env; changes nothing
 #   scripts/setup.sh --out <path>    write the generated env somewhere else
 #   scripts/setup.sh -y              skip the confirmations (scripted runs)
-#   scripts/setup.sh --non-interactive   take every default; never prompt
+#   scripts/setup.sh --non-interactive   take every default; never prompt (alias:
+#                                    --defaults). Answers with no default (the
+#                                    tunnel hostname) must come from a SETUP_*
+#                                    preset, or the run refuses instead of guessing.
 #
 #   SETUP_TARGET=local|net|tunnel  SETUP_SIGNIN=…  SETUP_STATE_DIR=…  SETUP_TZ=…
 #   SETUP_FEATURES=search,google   SETUP_IMAGES=pull|build  SETUP_YES=1
@@ -51,13 +54,12 @@ while [ $# -gt 0 ]; do
     --out) [ $# -ge 2 ] || { echo "--out needs a path" >&2; exit 1; }; OUT_FILE=$2; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
     -y|--yes) ASSUME_YES=1; shift ;;
-    --non-interactive) NONINTER=1; shift ;;
+    --non-interactive|--defaults) NONINTER=1; shift ;;
     --no-color) ui_no_color; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
-[ "$ASSUME_YES" = 1 ] && NONINTER=0 # -y still shows the review; it just does not stop
 if [ "$NONINTER" = 1 ]; then
   ui_tty() { return 1; }
 fi
@@ -112,8 +114,10 @@ detect_lan_ip() {
 }
 
 is_loopback_bind() {
+  # The exact spellings isLoopbackBind in bff/src/config.ts accepts — 127.0.0.2 is
+  # routable and boot refuses it, [::1] is loopback and boot takes it.
   case "$1" in
-    127.* | localhost | ::1) return 0 ;;
+    127.0.0.1 | localhost | "::1" | "[::1]") return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -207,17 +211,16 @@ confirm_or_yes() { # confirm_or_yes <label> [default] — with -y the DEFAULT is
 }
 
 # A validation failure inside a re-ask loop: with a human there, warn and ask
-# again; with a preset (nobody is there), die instead of spinning on the same
-# rejected value forever. $1 is the SETUP_* variable name, $2 its value.
+# again; with a preset or a scripted run (nobody is there), die instead of
+# spinning on the same rejected value forever. $1 is the SETUP_* variable name.
 preset_or_warn() {
-  if [ -n "${!1:-}" ]; then ui_die "$1='$2' — $3"; else ui_warn "$3"; fi
+  if [ -n "${!1:-}" ] || [ "$NONINTER" = 1 ]; then ui_die "$1='$2' — $3"; else ui_warn "$3"; fi
 }
 
 # ── The values being decided ─────────────────────────────────────────────────
 declare -A VAL=()
 setv() { [ -n "${2:-}" ] && VAL[$1]=$2; return 0; }
 getv() { printf '%s' "${VAL[$1]:-}"; }
-has_profile() { case " ${VAL[COMPOSE_PROFILES]:-} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # ── Validation: the same refusals bff/src/config.ts makes at boot ────────────
 PROBLEMS=0
@@ -235,16 +238,63 @@ validate_config() { # reads the associative array named $1 (CUR or VAL)
   esac
   bind=${__V[BFF_BIND]:-127.0.0.1}
 
+  # Enums: an unrecognised value is a typo, not a default — boot refuses it
+  # (readEnvOneOf) and so does this check.
+  local raw
+  raw=${__V[ACCESS]:-}
+  [ -z "$raw" ] || case " $raw " in *" lan "* | *" cloudflared "*) : ;; *) problem "ACCESS='$raw' is not one of: lan, cloudflared." ;; esac
+  raw=${__V[SIGNIN]:-}
+  [ -z "$raw" ] || case " $raw " in *" none "* | *" password "* | *" cf-access "* | *" google "*) : ;; *) problem "SIGNIN='$raw' is not one of: none, password, cf-access, google." ;; esac
+
+  # Variables the split replaced; boot refuses them by name (assertNoRemovedAuthVariables).
+  local __rv __rep
+  for __rv in DEV_BYPASS_EMAIL DEV_BYPASS_ALLOW_REMOTE GOOGLE_ALLOW_DEV_BYPASS; do
+    [ -z "${__V[$__rv]:-}" ] && continue
+    case "$__rv" in
+      DEV_BYPASS_EMAIL) __rep="SIGNIN=none (machine-local) or SIGNIN=password (anything on a network)" ;;
+      DEV_BYPASS_ALLOW_REMOTE) __rep="BFF_BIND, which stays 127.0.0.1 unless you widen it" ;;
+      GOOGLE_ALLOW_DEV_BYPASS) __rep="GOOGLE_ALLOW_INSECURE_SIGNIN" ;;
+    esac
+    problem "$__rv is a removed auth variable — boot refuses it. Replace it with $__rep."
+  done
+
   [ -z "${__V[LETTA_CODE_VERSION]:-}" ] || \
     problem "LETTA_CODE_VERSION is set here; it outranks the pinned release and freezes the stack on an old one. Remove the line."
   [ -z "${__V[LETTA_IMAGE_TAG]:-}" ] || \
     problem "LETTA_IMAGE_TAG is set here; it outranks the checkout and pins the old release. Remove the line."
-  [ -z "${__V[LETTA_MODE]:-}" ] || \
-    problem "LETTA_MODE is a removed auth variable — its presence is a boot error. Replace it with ACCESS and SIGNIN."
 
   local secret=${__V[SESSION_SECRET]:-}
   if [ "${#secret}" -lt 32 ]; then
     problem "SESSION_SECRET is missing or shorter than 32 characters (the server refuses to boot on it)."
+  elif printf '%s' "$secret" | grep -qE '^(.)\1*$'; then
+    problem "SESSION_SECRET is one character repeated, which carries no entropy. Generate one with: openssl rand -hex 32"
+  else
+    local __u __unit
+    for __u in 1 2 3 4; do
+      if [ $((${#secret} % __u)) -eq 0 ]; then
+        __unit=${secret:0:$__u}
+        if [ "$(printf '%*s' $((${#secret} / __u)) | tr ' ' "$__unit" 2>/dev/null || true)" = "$secret" ] && [ "$__u" -lt "${#secret}" ]; then
+          problem "SESSION_SECRET is a $__u-character pattern repeated to fill the minimum length — almost no entropy. Generate one with: openssl rand -hex 32"
+          break
+        fi
+      fi
+    done
+  fi
+
+  [ -n "${__V[PUBLIC_ORIGIN]:-}" ] || problem "PUBLIC_ORIGIN is missing — the server requires it (cookie Secure flag, CSP and OAuth redirects derive from it)."
+
+  local users=${__V[ALLOWED_USERS]:-}
+  if [ -n "$users" ]; then
+    local __e bad=""
+    for __e in ${users//,/ }; do
+      case "$__e" in *@*) : ;; *) bad="$bad $__e" ;; esac
+    done
+    [ -z "$bad" ] || problem "ALLOWED_USERS contains entries that are not email addresses:$bad"
+  fi
+
+  local sdir=${__V[LETTA_STATE_DIR]:-}
+  if [ -n "$sdir" ] && [ "${sdir:0:1}" != "/" ]; then
+    caution "LETTA_STATE_DIR is relative — compose resolves it next to compose.yml, which is a trap in a worktree. Set it absolutely."
   fi
 
   if [ "$access" = "cloudflared" ]; then
@@ -371,6 +421,11 @@ ui_section 2 6 "Where does your data live?"
 ui_hint "Everything durable — conversations, agent memory, workspaces, the tools agents"
 ui_hint "install — goes under one directory you can back up with a copy. Absolute path."
 STATE_DIR=""
+STATE_DIR_CREATED=""
+WRITTEN=0
+# A wizard that was refused or aborted should not leave a half-committed state
+# directory behind; a run that wrote the file obviously keeps it.
+trap '[ -n "$STATE_DIR_CREATED" ] && [ "$WRITTEN" != 1 ] && rmdir --ignore-fail-on-non-empty "$STATE_DIR_CREATED" 2>/dev/null || true' EXIT
 while :; do
   ask_p STATE_DIR STATE_DIR "Data directory" "${CUR[LETTA_STATE_DIR]:-$HOME/lettuce-state}"
   STATE_DIR=${STATE_DIR/#\~/$HOME}
@@ -379,7 +434,10 @@ while :; do
     *) preset_or_warn SETUP_STATE_DIR "$STATE_DIR" "absolute paths only (a relative one lands somewhere different for every working directory — the classic state-loss trap)"; continue ;;
   esac
   if [ -e "$STATE_DIR" ] && [ ! -d "$STATE_DIR" ]; then preset_or_warn SETUP_STATE_DIR "$STATE_DIR" "exists but is not a directory"; continue; fi
-  if [ ! -d "$STATE_DIR" ] && ! mkdir -p "$STATE_DIR" 2>/dev/null; then preset_or_warn SETUP_STATE_DIR "$STATE_DIR" "cannot be created"; continue; fi
+  if [ ! -d "$STATE_DIR" ]; then
+    mkdir -p "$STATE_DIR" 2>/dev/null || { preset_or_warn SETUP_STATE_DIR "$STATE_DIR" "cannot be created"; continue; }
+    STATE_DIR_CREATED=$STATE_DIR
+  fi
   if ! touch "$STATE_DIR/.lettuce-write-test" 2>/dev/null; then preset_or_warn SETUP_STATE_DIR "$STATE_DIR" "is not writable"; continue; fi
   rm -f "$STATE_DIR/.lettuce-write-test"
   break
@@ -391,14 +449,21 @@ case "$PORT" in (*[!0-9]* | "") ui_die "port must be a number";; esac
 if [ "$TARGET" = tunnel ]; then
   while :; do
     ask_p TUNNEL_HOST TUNNEL_HOST "What hostname will people open through the tunnel?" "${CUR[PUBLIC_ORIGIN]:-}"
-    TUNNEL_HOST=${TUNNEL_HOST#https://}
+    # Accept a pasted URL too — strip scheme, path and port to the bare host.
+    TUNNEL_HOST=${TUNNEL_HOST#*://}
     TUNNEL_HOST=${TUNNEL_HOST%%/*}
+    TUNNEL_HOST=${TUNNEL_HOST%%:*}
     [ -n "$TUNNEL_HOST" ] && break
     preset_or_warn SETUP_TUNNEL_HOST "$TUNNEL_HOST" "the tunnel needs the hostname you will actually open (it decides the cookie and CSP rules)"
   done
   DEFAULT_ORIGIN="https://$TUNNEL_HOST"
 fi
 ask_p ORIGIN ORIGIN "The exact URL you will type in the browser" "${CUR[PUBLIC_ORIGIN]:-$DEFAULT_ORIGIN}"
+
+# The bind is its own question because a re-run must not silently move it: an
+# existing 0.0.0.0 stays 0.0.0.0 unless the operator changes it here.
+ask_p BIND BIND "Host bind address (127.0.0.1 = this machine only; 0.0.0.0 = anyone on the network)" "${CUR[BFF_BIND]:-$BIND}"
+[ -n "$BIND" ] || ui_die "BFF_BIND cannot be empty"
 
 # ── 3/6 Who has to sign in? ──────────────────────────────────────────────────
 ui_section 3 6 "Who has to sign in?"
@@ -422,16 +487,22 @@ case "$TARGET" in
 esac
 [ "$SIGNIN" != none ] || ui_warn "SIGNIN=none means whoever reaches the port IS the owner — their agent has your shell, files and integrations."
 
+# The tunnel token belongs to the route, not the sign-in method: a tunneled
+# instance needs it whether Access, Google or a password sits in front.
+CF_TOKEN=${CUR[CLOUDFLARE_TUNNEL_TOKEN]:-}
+if [ "$TARGET" = tunnel ]; then
+  secret_p CF_TOKEN CF_TUNNEL_TOKEN "Cloudflare Tunnel token (Zero Trust → Networks → Tunnels)" "${CUR[CLOUDFLARE_TUNNEL_TOKEN]:-}"
+  [ -n "$CF_TOKEN" ] || ui_die "ACCESS=cloudflared needs CLOUDFLARE_TUNNEL_TOKEN — the tunnel container has nothing to authenticate with without it."
+  setv CLOUDFLARE_TUNNEL_TOKEN "$CF_TOKEN"
+fi
+
 case "$SIGNIN" in
   cf-access)
-    secret_p CF_TOKEN CF_TUNNEL_TOKEN "Cloudflare Tunnel token (Zero Trust → Networks → Tunnels)" "${CUR[CLOUDFLARE_TUNNEL_TOKEN]:-}"
     ask_p CF_TEAM CF_TEAM "Access team domain (the 'acme' in acme.cloudflareaccess.com)" "${CUR[CF_ACCESS_TEAM_DOMAIN]:-}"
     ask_p CF_AUD CF_AUD "Access application Audience (the big text tag on the app's Overview)" "${CUR[CF_ACCESS_AUD]:-}"
     ask_p USERS ALLOWED_USERS "Who is allowed in (comma-separated emails)" "${CUR[ALLOWED_USERS]:-}"
-    [ -n "$CF_TOKEN" ] || ui_die "the tunnel profile needs CLOUDFLARE_TUNNEL_TOKEN — a token in the profile with no tunnel is a route you think you have and do not."
     [ -n "$CF_TEAM" ] && [ -n "$CF_AUD" ] || ui_die "cf-access needs the team domain and the Audience from the Zero Trust dashboard."
     [ -n "$USERS" ] || ui_die "cf-access requires ALLOWED_USERS."
-    setv CLOUDFLARE_TUNNEL_TOKEN "$CF_TOKEN"
     setv CF_ACCESS_TEAM_DOMAIN "$CF_TEAM"
     setv CF_ACCESS_AUD "$CF_AUD"
     setv ALLOWED_USERS "$USERS"
@@ -493,7 +564,11 @@ setv TZ "$TZV"
 
 # ── 6/6 Extras ────────────────────────────────────────────────────────────────
 ui_section 6 6 "A few optional extras"
-choose_p IMAGES IMAGES "How should the Docker images arrive?" 1 \
+# A re-run on a host that has been building from source stays building; a fresh
+# host gets the published images it wants by default.
+IMAGES_DEFAULT=1
+if [ -f "$ENV_FILE" ] && [ -z "${CUR[LETTA_IMAGE_NS]:-}" ]; then IMAGES_DEFAULT=2; fi
+choose_p IMAGES IMAGES "How should the Docker images arrive?" "$IMAGES_DEFAULT" \
   "Pull the published images (ghcr.io/dmarchevsky)|pull" \
   "Build them from this checkout (what a dev box wants)|build"
 if [ "$IMAGES" = pull ]; then
@@ -542,6 +617,22 @@ setv BFF_BIND "$BIND"
 setv BFF_PORT "$PORT"
 
 # ── Review, confirm, write ───────────────────────────────────────────────────
+# Anything the existing file sets that this wizard never asked about is carried
+# over verbatim — a re-run edits configuration, it does not forget it. The few
+# names that are actively harmful are dropped, and the review says so.
+CARRY=()
+DROPPED=()
+for __k in "${!CUR[@]}"; do
+  [ -n "${VAL[$__k]:-}" ] && continue
+  case "$__k" in
+    LETTA_IMAGE_TAG | LETTA_CODE_VERSION | LETTA_MODE | DEV_BYPASS_EMAIL | DEV_BYPASS_ALLOW_REMOTE | GOOGLE_ALLOW_DEV_BYPASS)
+      DROPPED+=("$__k") ;;
+    *) CARRY+=("$__k") ;;
+  esac
+done
+if [ "${#CARRY[@]}" -gt 0 ]; then mapfile -t CARRY < <(printf '%s\n' "${CARRY[@]}" | sort); fi
+if [ "${#DROPPED[@]}" -gt 0 ]; then mapfile -t DROPPED < <(printf '%s\n' "${DROPPED[@]}" | sort); fi
+
 ui_say "Review"
 ui_kv "open at" "$(getv PUBLIC_ORIGIN)"
 ui_kv "access" "$(getv ACCESS)"
@@ -562,6 +653,12 @@ fi
 [ -n "$(getv GOOGLE_CLIENT_SECRET)" ] && ui_kv "google secret" "$(mask_value "$(getv GOOGLE_CLIENT_SECRET)")"
 [ -n "$(getv AGENT_APP_HOST)" ] && ui_kv "agent apps at" "$(getv AGENT_APP_HOST)"
 ui_kv "session secret" "$(mask_value "$(getv SESSION_SECRET)")"
+if [ "${#CARRY[@]}" -gt 0 ]; then
+  ui_hint "carried over unchanged from the existing file: ${CARRY[*]}"
+fi
+if [ "${#DROPPED[@]}" -gt 0 ]; then
+  ui_warn "dropped from the existing file (boot refuses or ignores these): ${DROPPED[*]}"
+fi
 [ -f "$ENV_FILE" ] && ui_hint "the existing file is kept as a timestamped backup first"
 
 ui_say "Consistency checks"
@@ -642,6 +739,11 @@ TMPF=$(mktemp "${ENV_FILE}.XXXXXX")
     echo "# Where agent-served web apps (ports 3000-3099, no auth) are opened."
     echo "AGENT_APP_HOST=$(getv AGENT_APP_HOST)"
   fi
+  if [ "${#CARRY[@]}" -gt 0 ]; then
+    echo
+    echo "# ── Carried unchanged from the previous docker/.env ─────────────────────"
+    for __k in "${CARRY[@]}"; do echo "$__k=${CUR[$__k]}"; done
+  fi
   echo
   echo "# Skipped, and where they live when you want them later:"
   echo "#   tuning        SESSION_TTL_SECONDS, FRAME_BUFFER_SIZE, SHUTDOWN_DRAIN_TIMEOUT_SECONDS, RUNTIME_START_CACHE"
@@ -657,6 +759,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 mv "$TMPF" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
+WRITTEN=1
 ui_ok "wrote $ENV_FILE"
 
 # ── Validate with compose and hand off ──────────────────────────────────────

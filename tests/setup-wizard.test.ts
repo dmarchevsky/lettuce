@@ -70,6 +70,17 @@ function runWizard(args: string[], presets: Record<string, string>): Run {
   return { code: r.status ?? -1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 }
 
+function runWizardRaw(args: string[], presets: Record<string, string> = {}): Run {
+  const env: Record<string, string> = { ...process.env } as Record<string, string>;
+  for (const [k, v] of Object.entries(presets)) env[`SETUP_${k}`] = v;
+  const r = spawnSync("/usr/bin/env", ["bash", SETUP, "--no-color", ...args], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000,
+  });
+  return { code: r.status ?? -1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+}
+
 /** Parse the generated file the way compose would: KEY=value lines only. */
 function parseEnv(path: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -251,6 +262,128 @@ test("update.sh carries the wizard's name and help", () => {
   expect(help.status).toBe(0);
   expect(help.stdout.toString()).toContain("scripts/update.sh");
   expect(help.stdout.toString()).not.toContain("update-prod");
+});
+
+test("a menu answered by number does not steal the next question's answer", () => {
+  // Regression: the Enter after the digit stayed in the buffer, the next prompt
+  // read an empty line, took its default, and the operator's real answer landed
+  // one question late. Drive the TTY branch with a forced ui_tty and a byte pipe.
+  const script = `source "${UI_LIB}"; ui_tty() { return 0; }
+     printf '3\nfoo\n' | {
+       ui_choose V "pick" 1 "one|a" "two|b" "three|c"
+       ui_ask W "next" "def"
+       printf '%s|%s\n' "$V" "$W"
+     }`;
+  const r = spawnSync("bash", ["-c", script], { stdio: ["pipe", "pipe", "pipe"], timeout: 20_000 });
+  expect(r.stdout.toString().trim()).toBe("c|foo");
+});
+
+test("a tunnel with google or password sign-in still gets its token", () => {
+  const d = tmp();
+  const out = join(d, "docker/.env");
+  const r = runWizard(["--out", out], {
+    TARGET: "tunnel",
+    STATE_DIR: join(d, "state"),
+    TUNNEL_HOST: "app.example.com",
+    SIGNIN: "google",
+    ALLOWED_USERS: "you@example.com",
+    GOOGLE_CLIENT_ID: "cid",
+    GOOGLE_CLIENT_SECRET: "csecret",
+    CF_TUNNEL_TOKEN: "tok-for-any-signin",
+  });
+  expect(r.code).toBe(0);
+  const env = parseEnv(out);
+  expect(env.CLOUDFLARE_TUNNEL_TOKEN).toBe("tok-for-any-signin");
+  expect(env.SIGNIN).toBe("google");
+  expect(env.ACCESS).toBe("cloudflared");
+});
+
+test("--non-interactive refuses instead of spinning on a value it cannot default", () => {
+  const d = tmp();
+  const started = Date.now();
+  const r = runWizardRaw(["--non-interactive", "--out", join(d, "docker/.env")], {
+    TARGET: "tunnel",
+    STATE_DIR: join(d, "state"),
+  });
+  expect(Date.now() - started).toBeLessThan(30_000);
+  expect(r.code).not.toBe(0);
+  expect(existsSync(join(d, "docker/.env"))).toBe(false);
+});
+
+test("an existing docker/.env is never re-written without --yes", () => {
+  const d = tmp();
+  const out = join(d, "docker/.env");
+  expect(runWizard(["--out", out], { TARGET: "local", STATE_DIR: join(d, "state") }).code).toBe(0);
+  const before = readFileSync(out, "utf8");
+  const gate = runWizardRaw(["--out", out], { TARGET: "local", STATE_DIR: join(d, "state") });
+  expect(gate.code).not.toBe(0);
+  expect(gate.stderr).toContain("--check");
+  expect(readFileSync(out, "utf8")).toBe(before);
+});
+
+test("a re-run carries over what it never asked about, and drops what is poison", () => {
+  const d = tmp();
+  const out = join(d, "docker/.env");
+  expect(runWizard(["--out", out], { TARGET: "local", STATE_DIR: join(d, "state") }).code).toBe(0);
+  const first = parseEnv(out);
+  writeFileSync(
+    out,
+    [
+      ...readFileSync(out, "utf8").split("\n"),
+      "SESSION_TTL_SECONDS=3600",
+      "CF_ACCESS_ISSUER=https://old-team.cloudflareaccess.com",
+      "LETTA_IMAGE_TAG=v0.0.1-letta_0.0.1",
+    ].join("\n"),
+  );
+  expect(runWizard(["--out", out], { TARGET: "local", STATE_DIR: join(d, "state") }).code).toBe(0);
+  const after = parseEnv(out);
+  expect(after.SESSION_TTL_SECONDS).toBe("3600");
+  expect(after.CF_ACCESS_ISSUER).toBe("https://old-team.cloudflareaccess.com");
+  // The poison keys are dropped, not carried, and the run says so.
+  expect(after.LETTA_IMAGE_TAG).toBeUndefined();
+  expect(first.SESSION_SECRET).toBe(after.SESSION_SECRET);
+});
+
+test("--check catches enums, entropy, allowlist format and removed variables", () => {
+  const d = tmp();
+  mkdirSync(join(d, "bad"), { recursive: true });
+  const bad = join(d, "bad/.env");
+  writeFileSync(
+    bad,
+    [
+      "SESSION_SECRET=" + "a".repeat(40),
+      "PUBLIC_ORIGIN=http://localhost:8090",
+      "SIGNIN=passwordd",
+      "ALLOWED_USERS=notanemail",
+      "DEV_BYPASS_EMAIL=sneaky@example.com",
+      "LETTA_STATE_DIR=relative",
+      "COMPOSE_PROFILES=",
+    ].join("\n"),
+  );
+  const check = spawnSync("/usr/bin/env", ["bash", SETUP, "--check", "--no-color", "--out", bad], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  expect(check.status).toBe(1);
+  const text = check.stdout.toString() + check.stderr.toString();
+  expect(text).toContain("SIGNIN='passwordd'");
+  expect(text).toContain("one character repeated");
+  expect(text).toContain("not email addresses");
+  expect(text).toContain("DEV_BYPASS_EMAIL");
+  expect(text).toContain("LETTA_STATE_DIR");
+});
+
+test("a pasted tunnel URL still yields a clean origin", () => {
+  const d = tmp();
+  const out = join(d, "docker/.env");
+  const r = runWizard(["--out", out], {
+    TARGET: "tunnel",
+    STATE_DIR: join(d, "state"),
+    TUNNEL_HOST: "https://app.example.com/some/path",
+    SIGNIN: "password",
+    CF_TUNNEL_TOKEN: "tok123456789",
+  });
+  expect(r.code).toBe(0);
+  expect(parseEnv(out).PUBLIC_ORIGIN).toBe("https://app.example.com");
 });
 
 test("the three shell tools parse", () => {

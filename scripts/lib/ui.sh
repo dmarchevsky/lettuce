@@ -5,10 +5,11 @@
 # product: the same banner, the same numbered sections, the same prompts.
 #
 # Contract with the caller: plain bash (no `set -u` requirement beyond the caller's own
-# `set -euo pipefail`), and every prompt writes its text to STDERR so a value returned
-# by command substitution is the only thing on stdout. Prompt helpers that set a named
-# variable (`ui_ask`, `ui_secret`, `ui_choose`, `ui_multi`) read stdin directly, so a
-# pipe stays a clean answer stream and the whole wizard is drivable from a test.
+# `set -euo pipefail`). Every message and prompt writes to STDERR, so a tool that
+# only ever writes its artifact to a file keeps stdout completely empty — a pipe
+# or a log capture never mixes prose with product. The prompt helpers read stdin
+# directly (never stdout), so a pipe stays a clean answer stream and the whole
+# wizard is drivable from a test.
 #
 # When stdout is not a TTY, colours drop out and the arrow-key menu degrades to plain
 # numbered entry; EOF on stdin means "take the default", which is what makes an
@@ -31,9 +32,10 @@ ui_tty() { [ -t 0 ] && [ -t 2 ]; }
 
 # ── Voice ────────────────────────────────────────────────────────────────────
 ui_banner() {
+  local __t=${1:0:46}
   {
     printf '\n\n┏%s┓\n' "$(printf '━%.0s' $(seq 1 48))"
-    printf '┃ %s%-46s┃\n' "$UI_BOLD" "$1" "$UI_OFF"
+    printf '┃ %s%-46s ┃%s\n' "$UI_BOLD" "$__t" "$UI_OFF"
     printf '┗%s┛\n' "$(printf '━%.0s' $(seq 1 48))"
     if [ $# -gt 1 ] && [ -n "$2" ]; then
       printf '%s%s%s\n' "$UI_DIM" "$2" "$UI_OFF"
@@ -58,12 +60,6 @@ ui_die()  { printf '\n%s✗ %s%s\n' "$UI_RED" "$*" "$UI_OFF" >&2; exit 1; }
 
 # A labelled line for summaries: `ui_kv KEY VALUE`.
 ui_kv() { printf '  %s%-18s%s %s\n' "$UI_DIM" "$1" "$UI_OFF" "$2" >&2; }
-
-ui_pause() {
-  ui_tty || return 0
-  printf '\n%s(hit Enter to continue)%s ' "$UI_DIM" "$UI_OFF" >&2
-  IFS= read -r _ || true
-}
 
 # ── Prompts ──────────────────────────────────────────────────────────────────
 # Each prompt takes the NAME of the variable to fill, so the caller never
@@ -156,7 +152,14 @@ ui_choose() {
         '' | $'\r') break ;;
         [kK]) [ "$__cur" -gt 1 ] && __cur=$((__cur - 1)) ;;
         [jJ]) [ "$__cur" -lt "$__n" ] && __cur=$((__cur + 1)) ;;
-        [1-9]) [ "$__k" -le "$__n" ] && { __cur=$__k; break; } ;;
+        [1-9]) if [ "$__k" -le "$__n" ]; then
+                 __cur=$__k
+                 # The Enter that confirmed the digit is still in the buffer — eat it,
+                 # or the NEXT prompt reads an empty line and the operator's real
+                 # answer lands one question late.
+                 IFS= read -rsn1 __drain || true
+                 break
+               fi ;;
       esac
       # Redraw over the list: cheap and good enough for a 4-line menu.
       printf '\033[%dA\033[J' "$__n" >&2
