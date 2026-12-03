@@ -26,12 +26,29 @@ stays on `main` with a clean tree and only takes merged PRs. Area mechanics live
 read the one AGENTS.md's table names before planning. Upstream `letta-code/` is read-only and is never
 patched. A plan document rides its own feature's branch and PR, never a PR of its own.
 
+**A pushed PR whose flow is gone still needs a real worktree.** There is no flow shape for follow-up work on a
+branch that is already pushed with no live flow — `flow approve` only cuts a *new* branch from `origin/main`,
+it cannot adopt an existing one. The shape is a worktree where a flow would have made one
+(`.dev-flow/<slug>/worktree`, checked out on the PR's own branch); commit and push there, and **the operator
+types the merge** — no flow means no gate to carry a merge, and hard rule 5 covers merges as much as tags.
+Never author commits in a `/tmp` scratch worktree: `flow status` and `check-worktree` cannot see it, tmp
+cleanup reaps it with the commits still unmerged, and `gh pr merge` by hand while another flow sits at
+pre-release is how the second commit landed without either guard noticing.
+
 **Production deploy is the operator's alone:** the agent publishes — branch, PR, merge on the operator's
 word for that PR, annotated tag — and stops there. It never deploys prod and never asks whether a deploy
 happened.
 
 A `flow-guard` rule matches shell text, not intent: a `gh pr create --body "…docker compose down…"` trips
 the confirm rule, so a body that quotes a command goes in a file and comes in with `--body-file`.
+
+**A new `deny` is not landed until the docs stop typing the shape.** `git grep` the forbidden form across
+`AGENTS.md`, the skills and this playbook — env-prefixed and reordered variants included, since a deny is a
+regex over shell text and `COMPOSE_PROFILES=<…> docker compose … up -d bff` trips it exactly like the bare
+form — and give each hit the sanctioned shape or route it to `flow verify` / the operator. A session's own
+`flow guard` probe prints the doc's line as BLOCK and the docs commit still skips it, because it lives in
+prose and nothing greps for it. `--no-deps` is not always the fix: a profile test needs the sidecar to
+start, and `up -d --no-deps bff` starts neither.
 
 The lifecycle confirms are not only about `compose`. A bare `docker restart lettuce-app-server-1` tears down
 the same namespace that holds `bff` and `channel-gateway`, so `bff` loses its upstream route and every turn in
@@ -41,7 +58,11 @@ exists and asking only taught the agent nothing — an approved ask returns no r
 `up -d bff` twelve times, a popup each, and none of them would have touched `app-server`. Both are a seatbelt,
 not a seal (a variable or a script that stops things for you walks past them), so the rule that actually governs
 is the implement one: *never unscoped by hand*. Scope to `--no-deps bff`, or route it through `flow verify`,
-which owns the question of who is being displaced.
+which owns the question of who is being displaced. **`--no-deps` is mandatory on every hand `up`, including
+after a bump:** once the release-prep commit moves the compose image-tag default with `VERSION`, even
+`up -d bff` *without* `--no-deps` recreates `app-server`, because its image reference moved — the belief
+"`up -d bff` only touches bff" holds right up until the bump commit, then it kills every turn in flight with
+nothing in the output saying so.
 
 A force push needs no rule of its own: dev-flow asks the operator before any `git push --force` /
 `--force-with-lease`, and their word is the `DEV_FLOW_ALLOW_REWRITE=1` prefix. A pushed branch is still
@@ -53,7 +74,11 @@ the plugin runs the remaining gates back to back without asking — the merge an
 AGENTS.md hard rule 5 is satisfied by that answer: a yolo, or a Release? answer, is the ask for
 *that flow's* tag, so the release stage pushes it without a second question — **except** Release? itself,
 which this playbook withholds from a standing yolo (the `release.yolo` knob in `## release` says exactly how
-far it reaches and what still overrides it).
+far it reaches and what still overrides it). **Verified? is withheld the same way and has no knob for it:**
+`yolo = until-release` reaches Release? only, so a plan- or implement-stage yolo is **never** replayed onto
+`flow verify` as `--yolo --confirmed` or `--confirmed`. Ask Verified? in chat exactly like Release? —
+"the container is up and the agent looked" is not the word, and a gate that records `verified (yolo:
+pre-confirmed)` has recorded nothing a human saw (AGENTS.md's Definition of Done is a human word).
 What a yolo does not buy is
 anything outside its own flow (another flow's tag, a prod deploy), and it does not cover a version that
 changed after it was given — if the derived version differs from the one stated when the yolo or
@@ -127,6 +152,17 @@ the file, so the file is the work's memory. Pace the gates the same way: land ea
 before moving on.
 
 A one-line `--patch` plan is not enough when the change **stands in for upstream letta-code behaviour**: name the upstream command path (`file:line`) it short-circuits in the plan line, before Approve?, so the ordering assumption is on disk and checkable before code is written — a patch flow has no plan file, so that line is the only place a wrong assumption can surface. A cache once keyed its fill on `runtime_start_response`, but upstream replays state *before* that response (`src/websocket/listener/commands/runtime-start.ts`): the design could never fill, and the cache and its tests were rewritten after implementation through a second review round. The same applies to **any claim about an upstream change**: the plan must name the local file, route or tool the claim reaches, or mark it **unadjudicated** — a quoted local anchor is the artifact, not prose asking for care. A plan asserted an upstream guard was local-relevant; ~25 implement calls later it turned out the guard wraps only the cloud client's stream path (the local path goes through a different SDK) and the probe's whole premise was gone.
+
+**A source citation is not proof of an ordering or an ownership claim.** Two shapes of plan claim survive a
+read of the source and die on the machine: *who else can mint the same name in a shared directory*, and
+*which of two competing shapes the code actually reads*. One plan reasoned "one process, one scratchpad"
+while `getNextTaskId()` is per-process and `createBackgroundOutputFile` truncates — both in files the plan
+stage had already read — and nested subagents overwrote each other's transcripts; another cited an upstream
+read path for the wrong precedence (top-level outranks nested, not the reverse) and implement paid a wrong
+**Critical** adjudication plus a rebuild. A claim of either shape buys a cheap **discriminating probe** —
+the shortest run whose two candidate answers differ — executed *before* the deploy/verify ask and quoted in
+plan.md (in a `--patch`/`--docs` flow, in the plan line). What makes such a claim confident is that the
+source was read; what makes it true is the probe.
 
 **A plan states the bump *class*, never a literal version tag** — MINOR or PATCH, nothing more. The tag is
 cut at pre-release and a parallel flow can release while this one is open: a plan that guessed the next tag
@@ -324,6 +360,14 @@ like someone else's redeploy ("serving …+58046b8d, this checkout is 01849ccb")
 builds and a full `ui-check` pass, and first concluded another session had redeployed over it, before finding
 its own sha had moved after the build.
 
+**A stale-build refusal is answered with a label, never with a rebuild.** When `smoke` / `ui-check` refuse
+because the served sha is not this checkout's, the rebuild that would make them match is often an
+`app-server` recreate (a merge of `origin/main` moved the upstream pin), which is the operator's kill-every-turn
+event, not yours. Run `bun run smoke --allow-stale-build` **against the build the operator actually clicked**,
+say in the checkpoint *which* build that pass covers (`serving v…+sha`, this checkout `sha`), and write the
+same sentence into the PR body's container-test section, naming the pin delta as not covered here. Chasing the
+match retags the shared stack under another flow's review and buys a run nobody was asked for.
+
 **Verify is two steps, and the first one is the deploy.** `flow verify` (no `--confirmed`) rebases the
 branch onto `origin/main` when it is behind, then runs `dev` itself — `build:bff`, then `up -d` — proves
 `health` and `servedBuild`, and returns `deployed for review`. Its `dev ran (…)` line is the record of that
@@ -365,7 +409,17 @@ again (`ls`, `list_memory`, whatever fits) and quote the listing in the checkpoi
 created under the bind mount is root-owned, so the host cannot delete any of it — not a leftover directory
 (`rmdir` fails) and not a file an agent wrote (`rm` fails with EACCES). Remove it in the owning container
 (`docker compose -f docker/compose.yml exec app-server rm -r …`), never from the host. Never report residue
-as removed.
+as removed. **A probe that *writes* to a real conversation leaves residue too** — arming a mismatch with
+`letta model set --conversation … --model-settings …` seeds the conversation record under
+`$LETTA_STATE_DIR` and nothing creates or deletes a file to notice: name every conversation written, re-read
+the touched fields after the probe and quote them, and report what is still set in the checkpoint. Two
+conversations carried a nested `context_window_limit` a probe had set, and a later flow read them as data.
+
+**Run a host probe here, exactly as pasted, before it goes to the operator.** A command handed over unread is
+a command that has not been run: an attribution probe died twice on shell quoting (`=` padding swallowed by
+the shell, a `$(…)` unquoted) while the data under it was fine, and the operator spent the paste attempts.
+The memfs record path is base64 of the **whole id without padding** — quote what you paste, and paste the
+command you actually ran, not a sketch of it.
 
 **Never ask Verified? of a stack that is not up.** Prove it before the question: every service running
 (`docker ps`, or `docker compose -f docker/compose.yml ps` run from the **main** checkout — a worktree
@@ -459,6 +513,18 @@ type a hand `docker compose build app-server` followed by a second unscoped `up 
 by-hand shape and it displaces the stack twice. If that proof reads the old pin, the rebuild is the full redeploy
 `lettuce-upstream-sync` names (`up -d --build`, which is what retags `app-server` on the new base) — an operator's
 command on the shared stack, named in the handoff, not an extra command of your own.
+
+**A plan step that *requires* an `app-server` restart has no agent-run shape — the ask is the shape, so put it
+in the plan.** This playbook only forbids lifecycle commands, so a session chasing a restart went
+`docker restart lettuce-app-server-1` → `compose restart` (which raced and left `app-server` exited —
+`cannot join network namespace of a non running container`) → an unscoped `up -d` from the main checkout that
+quietly replaced the branch build with main's: three hard-rule-4 traps in a row, each taken because there was
+no ask to make. `compose restart` is never usable on these three services — `bff` and `channel-gateway` join
+`app-server`'s network namespace (`network_mode: "service:app-server"`), so a restart of one comes out of
+order with the others. The one sanctioned shape is **asked of the operator**: `docker compose -f
+docker/compose.yml up -d --force-recreate app-server bff`, run **from the worktree** with the flow's env (from
+main it retags the shared stack with main's bundle). A restart discovered at implement is a plan gap; name the
+coming ask in the plan, where killing every in-flight turn is still a decision.
 
 When the branch edits `scripts/ui-check.ts` itself, the owed item
 is narrower: **the operator runs `bun run ui-check` once** during the container test — a click-through does
@@ -612,7 +678,9 @@ question is needed at all, because `release.ask` defaults to `on-change`: Releas
 everything since Verified? is release prep, docs or tests, and the gate says so in its output. So the agent-side
 rule is: **never replay a plan- or verify-stage yolo onto `flow release` as a pre-answer — run the gate and let
 it decide.** Prose alone did not hold here: the block used to carry only `merge = merge`, so a plan-stage yolo
-merged a version-bump branch under `--yolo` fourteen minutes before the operator said the word. If the gate
+merged a version-bump branch under `--yolo` fourteen minutes before the operator said the word. The shield has
+no `verify.yolo` twin and needs none: the Verified? mirror is the prose in `## global`, and it is the same
+rule — a standing yolo is never replayed onto `flow verify`. If the gate
 comes back `NEEDS-OPERATOR Release?`, ask it in chat and pass **`--confirmed` alone** (never a second `--yolo`);
 a yolo answered **at** the release checkpoint is that word and passes. A fold flow or any unversioned flow never
 reaches the question — it merges unreleased — so the gate runs once with the call already on record.
@@ -675,10 +743,27 @@ not a preference is that `flow finish` is the last gate and it *will* record a r
 on its way to deleting the worktree. So a session that treats finish as the cleanup step can end with a
 release recorded, a worktree gone and `deploy-check` never run.
 
+**Provable tail work is a `flow-check` block, not a `- [ ]` line.** A checklist item under `## release` is
+*work*, done by hand and closed by the doing: the first `flow finish` stops with `release-stage work —`,
+lists them, and the next `flow finish` closes out. Nothing there reads a green run from elsewhere, so a
+session that already ran `build`, `deploy-check`, `ui-check` and `smoke` from `main` still pays the stop and
+then spends eight calls in dev-flow's `src/` hunting for a marking mechanism that does not exist. A
+`flow-check` block is the marking: `flow finish` runs it from the main checkout itself, a red stops finish
+with its output, a green closes. So the deterministic half of the tail lives below, and an item stays a line
+only when a human has to weigh something — which `deploy-check` does, because passing it can mean rebuilding
+the one shared stack someone else may be reviewing.
+
+```flow-check release-from-main
+bun run build
+bun run check-release-hygiene
+```
+
 - [ ] after the merge and from `main`: `bun run build` **first** — `deploy-check` compares the served bundle
       against this host's `web/dist`, and after a release built in a worktree that copy is stale
       (`build:bff` refreshes the image, never the host's copy) — then `bun run deploy-check` green, plus
-      `bun run ui-check` and `bun run smoke` where they apply. A merge that ships nothing an image carries
+      `bun run ui-check` and `bun run smoke` where they apply. **These three stay lines, not blocks: each one
+      needs a rebuild or a redeploy of the shared stack**, which is a judgment about who is under review, not
+      a check. A merge that ships nothing an image carries
       (playbook, docs, CI) still leaves build identity naming an older sha: rebuild `bff`, or record that
       there was nothing to rebuild. On this one-stack machine the honest close is often the **record**: if
       another flow's deploy is under review, or a recreate would kill someone's turn, write down what
