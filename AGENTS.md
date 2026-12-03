@@ -161,17 +161,18 @@ only record of what an agent has learned.
 
 ### Compose profiles are the one feature list
 
-Every optional piece of the stack hangs off `COMPOSE_PROFILES`, which decides what the app offers,
-not what the app-server image holds (that is one shape).
+Every optional piece of the stack hangs off `COMPOSE_PROFILES`, which decides what the app offers, not what
+the image holds (one shape).
 **Sidecars are opt-in: `google-mcp` has `profiles: ["google"]`,
 `searxng` and `ddg-mcp` share `["search"]`, `channel-gateway` has `["telegram"]`
 (`lettuce-telegram-channels`), `cloudflared` has `["cloudflared"]`.** Prod runs
 `COMPOSE_PROFILES=cloudflared,google,search,codex,claude,images`. Nothing `depends_on` a sidecar, and
-without its token the integration is off wholesale whatever the stored Settings switch says —
-dropping the profile is the off switch. Removal is
-`--profile <p> rm -sf …`. To test a profile locally **without editing `docker/.env`**, prefix the
-command — `COMPOSE_PROFILES=<…,pi> docker compose -f docker/compose.yml up -d bff`: shell env beats
-the `.env` file, `LETTA_MODE` carries the string to the BFF, and the next un-prefixed `up` reverts it.
+without its token the integration is off wholesale whatever the Settings switch says — dropping the profile
+is the off switch. Removal is
+`--profile <p> rm -sf …`. To test a profile locally **without editing `docker/.env`**, the run carries a
+`COMPOSE_PROFILES=<…,pi>` prefix — shell env beats the `.env` file, `LETTA_MODE` carries it to the BFF, and
+the next un-prefixed `up` reverts it. It must start a sidecar, so `--no-deps` is no help — it goes through
+`flow verify` or the operator.
 
 Four tokens are **virtual**: no service declares one, none starts a container. `codex` and `claude`
 gate the coding workers at runtime only (both CLIs are in every image); `pi` (Remote Pi) and
@@ -296,9 +297,9 @@ its own PR.**
 
 `VERSION` holds the whole tag string — `v<MAJOR>.<MINOR>.<PATCH>-letta_<LETTA_CODE_VERSION>` — and is the
 only machine-readable record. MINOR is new or changed user-facing functionality, PATCH everything else
-that ships. Every shipping feature cuts its own release, and the flow owns the mechanics of when: the
-`VERSION` bump and the `## [Unreleased]` rename are one commit at `pre-release`, and the gate tags the PR's
-merge commit. `.dev-flow/project.md` holds those steps; **`lettuce-releasing`** holds the
+that ships. Every shipping feature cuts its own release, and the flow owns when: the
+`VERSION` bump and the `## [Unreleased]` rename are one `pre-release` commit, and the gate tags the merge
+commit. `.dev-flow/project.md` holds those steps; **`lettuce-releasing`** holds the
 tag format, the changelog voice, the bump labels and the docs-sync duty.
 
 ## Upstream sync

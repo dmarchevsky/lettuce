@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **The agent playbook and skills absorbed thirteen operator reflections.** The rules that decide
+  what an agent may run and ask now name the sanctioned shape in every case that was previously only
+  forbidden — an `app-server` restart is an ask, `--no-deps` is mandatory even for a scoped `up`
+  after a release bump, and a standing *yolo* never answers the human checkpoint that a change was
+  clicked through. Plus the recipes that were missing: how to prove a plan claim cheaply, what a
+  container probe must report as residue, and how to drive the live UI from a script.
+
 ## [v0.51.4-letta_0.34.70] - 2026-11-28
 
 ### Added
