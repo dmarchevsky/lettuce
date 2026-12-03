@@ -31,7 +31,7 @@ interface Props {
  * The one control here is the update check's switch, and the one thing the pane
  * cannot know on its own is whether a newer release exists, so it asks the BFF
  * (`bff/src/updates/`), which asks GitHub at most every few hours. The answer is
- * reported and never acted on: upgrading is `scripts/update-prod.sh` on the host,
+ * reported and never acted on: upgrading is `scripts/update.sh` on the host,
  * and a container cannot recreate the stack it is running in.
  */
 export function AboutSection({ user, signin, version, components }: Props) {

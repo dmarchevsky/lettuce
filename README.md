@@ -215,8 +215,11 @@ from the container. The app does not ship a model.
 git clone https://github.com/dmarchevsky/lettuce.git
 cd lettuce
 
-cp docker/.env.example docker/.env
-# Then edit docker/.env — at minimum:
+scripts/setup.sh
+# A short wizard: where you will open the app, where your data lives, who has
+# to sign in, what it should be able to do. It generates the session secret,
+# writes docker/.env (gitignored, 0600) and validates it with compose.
+# Prefer to edit by hand? `cp docker/.env.example docker/.env` and set at minimum:
 #   SESSION_SECRET   -> openssl rand -hex 32
 #   LETTA_STATE_DIR  -> an absolute path, e.g. /srv/letta
 #   PUBLIC_ORIGIN    -> the URL you will actually open
