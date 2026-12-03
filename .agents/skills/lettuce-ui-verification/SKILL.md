@@ -18,11 +18,20 @@ feature gate requires rendered mockups in the plan directory and refuses a plan 
 1. **Never invent a mock's shell markup — capture the live surface first.** `captureSurface` (exported
    from `scripts/harness.ts`) lifts the real DOM subtree for a selector into a self-contained shell
    document — live `outerHTML`, the `html`/`body` classes, and a link to the app's own stylesheet — so
-   write it to `plan/mockups/shell.html` and author the mock *from that*: open the pane (`openPane`),
-   `captureSurface(page, "<pane root>", { outPath: "plan/mockups/shell.html" })` at the viewport you
-   will render at, and start there. A selector matching nothing throws loudly on purpose: a hand-invented
+   write it to **`plan/proof/shell.html`** and author the mock *from that*: prove the stack first (`/readyz`
+   green, `assertServedBuild()`), `signInPage(page, origin)` (the harness helper — it fills the password
+   field and waits for `.app`; `devSignIn`'s cookie string is a raw header for `openDevSocket`, not storage
+   state, and feeding it to `addStorage` fails with `Error reading storage state`), press the pane's door
+   with `openPane` **on the phone shot only** — at desktop the pane you want is already up and a rail press is
+   a navigation away from it — then `captureSurface(page, "div.main", { outPath: "plan/proof/shell.html" })`
+   at the viewport you will render at (`div.main` is the pane root at both widths, and `signInPage` has
+   already waited for `.app`). A selector matching nothing throws loudly on purpose: a hand-invented
    "Memory pane" burned ~40 calls and a wrong pane, twice, because its markup was imagined. If you cannot
    name the selector, inspect the live page — do not guess one.
+   **The capture never goes in `plan/mockups/`.** dev-flow refuses any `mockups/*.html` that has no embedded
+   PNG named after it ("mockups without an embedded render"), so a shell written there blocks `flow approve`
+   for the rest of the flow. `plan/mockups/` holds only the authored mock and its renders; the capture is
+   proof and lives in `plan/proof/`.
 2. Write one static mock per screen/state at `.dev-flow/<slug>/plan/mockups/<screen>.html` that **links
    the real stylesheet** — from `plan/mockups/` that is `../../../../web/src/styles.css` — and
    reuses the app's own class names and tokens. Fidelity is then by construction, not by effort —
@@ -109,6 +118,22 @@ come from the generator itself (no PIL or ImageMagick on this machine): capture 
 what the full-page pass missed and it cost a full regenerate-and-commit round.
 
 Fix what the pass finds before the PR; a visual-pass finding that changes scope goes back to gate 1.
+
+## Driving the live app from a script
+
+Two things cost a dozen headless runs before anyone learned them.
+
+- **Sending a message is textarea-fill + `Enter`.** `fill()` alone sends nothing — the composer is a form and
+  Enter is its send key — and the glyph send button is `type="submit"` and `disabled` until the field has
+  content, so a locator aimed at its `aria-label` sits in "waiting for locator" and then times out.
+  `await box.fill("…"); await box.press("Enter")` is the whole recipe. On an emulated **touch** viewport Enter
+  adds a newline and `Control+Enter` sends, which is what `ui-check` asserts.
+- **A headless tab cannot drive the BFF-restart resync.** This is the trigger the one-stack machine will not
+  give you: after a scoped `bff` redeploy the headless tab never resumes — no session line ever appears in the
+  BFF log, while real tabs on the LAN do resume — so the resync path cannot be staged from a script at all.
+  Do not spend runs trying to make it appear: prove the resync at unit level, then **name the operator click**
+  that covers the live trigger in the Verified? message (the playbook's plan rule is the same rule one stage
+  earlier).
 
 ## Every operator round re-proves, and re-sweeps
 
