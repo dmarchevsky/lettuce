@@ -5,6 +5,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.52.0-letta_0.34.70] - 2026-12-03
+
 ### Added
 - **`scripts/setup.sh` — first-time configuration is now a wizard.** It asks where you will
   open the app, where your data lives, who has to sign in, and what it should be able to do,
