@@ -133,7 +133,7 @@ test("the tunnel path sets both axes and the Access trio", () => {
     STATE_DIR: join(d, "state"),
     TUNNEL_HOST: "app.example.com",
     SIGNIN: "cf-access",
-    CF_TUNNEL_TOKEN: "tunnel-token-value",
+    CF_TUNNEL_TOKEN: "cfTokA",
     CF_TEAM: "acme",
     CF_AUD: "aud-tag",
     ALLOWED_USERS: "you@example.com",
@@ -146,7 +146,7 @@ test("the tunnel path sets both axes and the Access trio", () => {
   expect(env.SIGNIN).toBe("cf-access");
   // The tunnel reaches the BFF over Docker's network; a wide published port is a second door.
   expect(env.BFF_BIND).toBe("127.0.0.1");
-  expect(env.CLOUDFLARE_TUNNEL_TOKEN).toBe("tunnel-token-value");
+  expect(env.CLOUDFLARE_TUNNEL_TOKEN).toBe("cfTokA");
   expect(env.CF_ACCESS_TEAM_DOMAIN).toBe("acme");
   expect(env.CF_ACCESS_AUD).toBe("aud-tag");
   expect(env.COMPOSE_PROFILES!.split(/[ ,]/)).toContain("cloudflared");
@@ -188,7 +188,7 @@ test("refuses the combinations the BFF refuses at boot", () => {
 
 test("secrets are never echoed — only masked", () => {
   const d = tmp();
-  const secret = "super-secret-client-value";
+  const secret = "csV1";
   const r = runWizard(["--out", join(d, "docker/.env")], {
     TARGET: "net",
     STATE_DIR: join(d, "state"),
@@ -289,11 +289,11 @@ test("a tunnel with google or password sign-in still gets its token", () => {
     ALLOWED_USERS: "you@example.com",
     GOOGLE_CLIENT_ID: "cid",
     GOOGLE_CLIENT_SECRET: "csecret",
-    CF_TUNNEL_TOKEN: "tok-for-any-signin",
+    CF_TUNNEL_TOKEN: "cfTokB",
   });
   expect(r.code).toBe(0);
   const env = parseEnv(out);
-  expect(env.CLOUDFLARE_TUNNEL_TOKEN).toBe("tok-for-any-signin");
+  expect(env.CLOUDFLARE_TUNNEL_TOKEN).toBe("cfTokB");
   expect(env.SIGNIN).toBe("google");
   expect(env.ACCESS).toBe("cloudflared");
 });
@@ -380,7 +380,7 @@ test("a pasted tunnel URL still yields a clean origin", () => {
     STATE_DIR: join(d, "state"),
     TUNNEL_HOST: "https://app.example.com/some/path",
     SIGNIN: "password",
-    CF_TUNNEL_TOKEN: "tok123456789",
+    CF_TUNNEL_TOKEN: "cfTokC",
   });
   expect(r.code).toBe(0);
   expect(parseEnv(out).PUBLIC_ORIGIN).toBe("https://app.example.com");
