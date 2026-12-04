@@ -5,6 +5,12 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **The dev-flow playbook (`.dev-flow/project.md`) reads as one set of rules again.** Contradictions
+  removed (the `run` key no longer names a denied command; `--no-deps` is mandatory everywhere; a standing
+  yolo never answers Verified?), the bump-class rules live in one place with a changelog-heading table, and
+  orphaned or duplicated paragraphs were moved or folded. Harness only; nothing ships in an image.
+
 ## [v0.52.0-letta_0.34.70] - 2026-12-03
 
 ### Added
