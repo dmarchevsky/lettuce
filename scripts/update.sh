@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
-# Update a deploy host to the newest release tag, then drop the images it no
+# Update this host to the newest release tag, then drop the images it no
 # longer needs. Runs ON the host, in its clone of this repo, with only git and
 # docker — no Bun, which is why this is bash and not a package.json script.
 #
-#   scripts/update-prod.sh            fetch, show the newest tag, ask, deploy
-#   scripts/update-prod.sh <tag>      deploy that tag instead (rollback included)
-#   scripts/update-prod.sh -y [<tag>] skip the confirmation
+#   scripts/update.sh              fetch, show the newest tag, ask, deploy
+#   scripts/update.sh <tag>        deploy that tag instead (rollback included)
+#   scripts/update.sh -y [<tag>]   skip the confirmation
+#   scripts/update.sh --dry-run    fetch, choose, show what would change — stop
 #
 # What it does, in order:
 #   1. `git fetch --tags`, pick the highest `v*-letta_*` tag, and refuse a tag
@@ -29,15 +30,20 @@
 # sit for minutes while a turn finishes. That is the drain working.
 set -euo pipefail
 
-say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
-warn() { printf '\033[33m%s\033[0m\n' "$*"; }
-fail() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -f "$SCRIPT_DIR/lib/ui.sh" ] || { echo "missing $SCRIPT_DIR/lib/ui.sh" >&2; exit 1; }
+# shellcheck source=lib/ui.sh
+. "$SCRIPT_DIR/lib/ui.sh"
+# The body keeps its original words; the look comes from the library the setup
+# wizard shares, so the two host tools read and behave as one product.
+say()  { ui_say "$*"; }
+warn() { ui_warn "$*"; }
+fail() { ui_die "$*"; }
 
 # The clone this deploys: LETTUCE_DIR if given, else the git work tree the
 # script sits in — wherever in it that is (scripts/, or copied to the root).
 # Never "the parent of the script's directory": a copy outside scripts/ then
 # points one level up, at no repo at all.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${LETTUCE_DIR:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)}"
 [ -n "$ROOT" ] || fail "$SCRIPT_DIR is not inside a git clone of lettuce — run it from the clone, or set LETTUCE_DIR=<clone>"
 ROOT="$(cd "$ROOT" && pwd)"
@@ -49,18 +55,22 @@ COMPOSE=(docker compose -f "$ROOT/docker/compose.yml")
 env_value(){ [ -f "$ENV_FILE" ] && sed -nE "s/^$1=(.*)$/\1/p" "$ENV_FILE" | tail -1; }
 
 YES=0
+DRY=0
 TAG=""
 for arg in "$@"; do
   case "$arg" in
     -y|--yes) YES=1 ;;
+    --dry-run) DRY=1 ;;
     -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) fail "unknown option: $arg" ;;
     *) TAG="$arg" ;;
   esac
 done
 
+ui_banner "Lettuce update" "fetch the newest release tag, verify the images, deploy — and keep the rollback set"
 cd "$ROOT"
 
+ui_section 1 5 "Preflight"
 # ── Preconditions ────────────────────────────────────────────────────────────
 # docker/.env and secrets are gitignored, so a dirty tracked tree means someone
 # hand-edited the checkout — a checkout would carry or clobber that.
@@ -79,6 +89,7 @@ IMAGE_NS="${LETTA_IMAGE_NS:-$(env_value LETTA_IMAGE_NS || true)}"
 [ -z "$(env_value LETTA_CODE_VERSION)" ] \
   || fail "docker/.env sets LETTA_CODE_VERSION — it outranks compose.yml's pin. Remove it."
 
+ui_section 2 5 "Choose the release"
 # ── 1. Fetch and pick the tag ────────────────────────────────────────────────
 say "Fetching origin"
 git fetch --quiet --tags origin
@@ -100,6 +111,7 @@ if [ "$(git rev-parse "$TAG^{commit}")" = "$PREV_REF" ]; then
   exit 0
 fi
 
+ui_section 3 5 "What changes"
 # ── 2. Show and confirm ──────────────────────────────────────────────────────
 if git merge-base --is-ancestor HEAD "$TAG^{commit}"; then
   say "Merged since $CURRENT"
@@ -114,15 +126,27 @@ if ! git diff --quiet "HEAD" "$TAG" -- docker/compose.yml; then
   warn "docker/compose.yml changes: app-server may be recreated, killing in-flight turns (crons, Telegram included)."
 fi
 
+if [ "$DRY" = 1 ]; then
+  say "Dry run — stopping here"
+  ui_hint "nothing was checked out, pulled or restarted"
+  ui_hint "target:    $TAG (from $CURRENT)"
+  if [ -n "$IMAGE_NS" ]; then
+    ui_hint "would run: ${COMPOSE[*]} pull"
+  else
+    ui_hint "would run: no LETTA_IMAGE_NS — ${COMPOSE[*]} up builds the images from the checkout"
+  fi
+  ui_hint "would run: ${COMPOSE[*]} up -d --wait --wait-timeout 900"
+  exit 0
+fi
+
 if [ "$YES" != 1 ]; then
-  printf '\nDeploy %s? [y/N] ' "$TAG"
-  read -r answer
-  [[ "$answer" =~ ^[Yy] ]] || fail "aborted"
+  ui_confirm "Deploy $TAG?" n || fail "aborted"
 fi
 
 # What runs now is the rollback set the cleanup keeps.
 mapfile -t OLD_IMAGES < <("${COMPOSE[@]}" ps -a --format '{{.Image}}' 2>/dev/null | sort -u)
 
+ui_section 4 5 "Pull and deploy"
 # ── 3. Check out and pull ────────────────────────────────────────────────────
 say "Checking out $TAG"
 git -c advice.detachedHead=false checkout --quiet --detach "$TAG"
@@ -173,6 +197,7 @@ if ! "${COMPOSE[@]}" up -d --wait --wait-timeout 900; then
 fi
 "${COMPOSE[@]}" ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 
+ui_section 5 5 "Clean up"
 # ── 5. Clean up ──────────────────────────────────────────────────────────────
 say "Removing old images"
 mapfile -t NEW_IMAGES < <("${COMPOSE[@]}" config --images | sort -u)

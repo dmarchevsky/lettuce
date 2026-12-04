@@ -2,7 +2,17 @@
 
 Every setting lives in one file: **`docker/.env`**, next to
 `docker/compose.yml`. Compose reads it automatically, and the BFF reads the
-same values through the environment. Copy the template and edit it:
+same values through the environment. On a fresh host a wizard writes it for
+you: it asks where you will open the app, where your data lives, who has to
+sign in, and which features to turn on — in plain words — and refuses the
+combinations the server itself refuses at boot:
+
+```bash
+scripts/setup.sh            # answer the questions, confirm, done
+scripts/setup.sh --check    # review an existing docker/.env at any time
+```
+
+Prefer to edit it by hand? The template is still the starting point:
 
 ```bash
 cp docker/.env.example docker/.env
@@ -281,7 +291,7 @@ the app-server's own handshake, the sidecars from the tag compose pulled.
 Settings → About can report whether a newer release is published. It is a
 notification and nothing more: the container never downloads, never restarts, and
 cannot recreate the stack it is running in — upgrading is
-[`scripts/update-prod.sh`](#production-any-compose-deploy-manager) on the host.
+[`scripts/update.sh`](#production-any-compose-deploy-manager) on the host.
 
 When it is on (the default), opening About asks GitHub's `releases/latest` for
 this repository at most once every six hours, and `Check now` may force one more
@@ -720,11 +730,9 @@ docker compose -f docker/compose.yml up -d
 ### Local, this machine only
 
 ```bash
-cp docker/.env.example docker/.env
-# PUBLIC_ORIGIN=http://localhost:8090
-# SESSION_SECRET=$(openssl rand -hex 32)
-# LETTA_STATE_DIR=/absolute/path/to/state
-# everything else defaults: ACCESS=lan, SIGNIN=password, BFF_BIND=127.0.0.1
+scripts/setup.sh
+# answer "this machine only", and "build from this checkout" if this is a dev box
+# (the wizard then leaves LETTA_IMAGE_NS out and Compose builds everything here)
 docker compose -f docker/compose.yml up -d --build
 ```
 
@@ -826,16 +834,18 @@ way a stale `LETTA_CODE_VERSION` does. `latest` is published too, from every
 merge to `main`, and passing `LETTA_IMAGE_TAG=latest` in the command is how you
 run main's tip without cutting a release.
 
-**`scripts/update-prod.sh` is the whole upgrade, for a host that runs Compose by
+**`scripts/update.sh` is the whole upgrade, for a host that runs Compose by
 hand.** Run it in the host's clone: it fetches tags, shows the newest release and
 the merges since the running one, asks, checks the tag out, pulls (putting the old
 checkout back if a publish is missing), refuses a bff image whose recorded commit
 is not the tag's — a registry tag can be overwritten, a git tag check cannot see
 that — runs an unscoped `up -d --wait` (printing the way back if it fails), and then
 removes old tags of the stack's images — keeping what runs now and what ran
-before, so a rollback (`scripts/update-prod.sh <older-tag>`) needs no download.
+before, so a rollback (`scripts/update.sh <older-tag>`) needs no download.
 It refuses a dirty checkout, a tag not on `origin/main`, and a `docker/.env` that
-sets `LETTA_IMAGE_TAG` or `LETTA_CODE_VERSION`. `-y` skips the question. A deploy
+sets `LETTA_IMAGE_TAG` or `LETTA_CODE_VERSION`. `-y` skips the question.
+`--dry-run` does the read-only half — fetch, tag choice, what changed — and stops
+before anything is checked out, pulled or restarted. A deploy
 manager that clones the stack itself does the same steps on its own.
 
 **A build made by the deploy manager cannot name its commit, and says so.**

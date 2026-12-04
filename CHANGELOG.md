@@ -5,7 +5,22 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.52.0-letta_0.34.70] - 2026-12-03
+
+### Added
+- **`scripts/setup.sh` — first-time configuration is now a wizard.** It asks where you will
+  open the app, where your data lives, who has to sign in, and what it should be able to do,
+  then writes a correct, minimal `docker/.env`: secret generated, state directory absolute,
+  file written 0600 behind a backup, and the combinations the server refuses at boot — no
+  sign-in on a wide bind, Cloudflare Access without Access, the tunnel token without the
+  tunnel — refused before the file exists. `--check` reviews an existing configuration any
+  time; `--help` and the README quickstart show the rest.
+
 ### Changed
+- **The host updater is now `scripts/update.sh`** (it used to carry a “prod” in its name, which
+  it never lived up to — it updates any host), and it now shares the wizard's look, right down to
+  the same prompts and section headers. New `--dry-run` does the whole read-only half (fetch, tag
+  choice, what changed) and stops before anything is checked out, pulled or restarted.
 - **The agent playbook and skills absorbed thirteen operator reflections.** The rules that decide
   what an agent may run and ask now name the sanctioned shape in every case that was previously only
   forbidden — an `app-server` restart is an ask, `--no-deps` is mandatory even for a scoped `up`

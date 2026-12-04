@@ -1,7 +1,7 @@
 /**
  * Settings → About's update check (`bff/src/updates/`): GitHub's newest release
  * against the tag this build was made from. The BFF reports; applying a release is
- * a command on the host (`scripts/update-prod.sh`), so nothing here downloads or
+ * a command on the host (`scripts/update.sh`), so nothing here downloads or
  * restarts anything.
  */
 

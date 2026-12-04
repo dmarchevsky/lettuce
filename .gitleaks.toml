@@ -1,6 +1,6 @@
 # Gitleaks config for the `secrets-scan` job in .github/workflows/ci.yml — gitleaks picks this
-# file up from the repo root on its own, so promoting the job to required and silencing the one
-# committed fake are the same change.
+# file up from the repo root on its own, so promoting the job to required and silencing the
+# committed fakes are the same change.
 #
 # `[extend] useDefault = true` is load-bearing, not ceremony. A config file with no `[[rules]]`
 # and no extend stanza *replaces* the built-in rule set: the scan finds nothing and the required
@@ -26,4 +26,9 @@ description = """
 regexTarget = "line"
 regexes = [
   '''a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p67''',
+  # The setup-wizard test's fake Cloudflare token: 12 characters of "tok" plus digits, sitting
+  # next to the key name CF_TUNNEL_TOKEN, which is exactly what generic-api-key looks for. It
+  # guards nothing (the test only asserts the value round-trips into the file), and it lives in
+  # a landed commit's history, so the scan will read that line forever.
+  '''CF_TUNNEL_TOKEN: "tok123456789"''',
 ]

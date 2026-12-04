@@ -2,7 +2,7 @@
  * The one question Settings → About answers about the future: is there a newer
  * release than this?
  *
- * The container cannot apply an answer — the upgrade is `scripts/update-prod.sh`
+ * The container cannot apply an answer — the upgrade is `scripts/update.sh`
  * on the host, and nothing in here recreates its own stack — so this reports and
  * never acts. What it reports is GitHub's newest published release, compared to
  * the tag this image was built from.
