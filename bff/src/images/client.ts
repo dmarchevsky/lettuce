@@ -71,6 +71,13 @@ export type DrawResult =
 /** The most body to show back when it is not JSON anybody recognises. */
 const BODY_HEAD = 400;
 
+/** The extension's tag names; a caller's prompt must not carry them. */
+const SD_CPP_TAGS = /<\/?sd_cpp_extra_args>/g;
+
+function stripSdCppTags(prompt: string): string {
+  return prompt.replace(SD_CPP_TAGS, "");
+}
+
 /**
  * What a picture may be. The transcript, the workspace file and the model's
  * image part all carry a media type, and an image type outside this set (SVG
@@ -131,11 +138,16 @@ export function imageRequestBody(
   size: string | null,
 ): Record<string, unknown> {
   if (endpoint.api === "sd-cpp") {
-    const body: Record<string, unknown> = { prompt: request.prompt };
+    // A prompt carrying a stray extra-args tag would confuse the server's
+    // extraction, so the tags are stripped from caller text before ours is added.
+    const body: Record<string, unknown> = { prompt: stripSdCppTags(request.prompt) };
     const block = sdCppExtraArgsBlock(request);
-    if (block) body.prompt = `${request.prompt}${block}`;
+    if (block) body.prompt = `${body.prompt as string}${block}`;
     if (request.n !== undefined) body.n = request.n;
     if (size) body.size = size;
+    // Ask explicitly: the host's own default format may be jpeg, and our parser
+    // labels every b64 payload PNG (and the alpha promise depends on it).
+    body.output_format = "png";
     return body;
   }
   const body: Record<string, unknown> = {
@@ -374,7 +386,11 @@ export async function drawImages(
   const linked = linkSignals(options.signal, endpoint.timeoutMs);
   const headers: Record<string, string> = { "content-type": "application/json" };
   // Only when a key exists: a local server with auth off rejects the header.
-  if (endpoint.apiKey) headers.authorization = `Bearer ${endpoint.apiKey}`;
+  // And never for sd-cpp: stable-diffusion.cpp servers have no auth, and a key
+  // saved for a previous OpenAI-compatible endpoint must never be sent to a
+  // second host when the operator switches the kind.
+  if (endpoint.apiKey && endpoint.api !== "sd-cpp")
+    headers.authorization = `Bearer ${endpoint.apiKey}`;
   try {
     const response = await fetchImpl(url, {
       method: "POST",

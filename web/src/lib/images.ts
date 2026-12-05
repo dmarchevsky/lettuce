@@ -141,7 +141,20 @@ export async function fetchImageModels(): Promise<{
   summary: ImagesModelsSummary;
   defaultModel: string | null;
 }> {
-  const response = await ok(await fetch("/api/images/models"));
+  const response = await fetch("/api/images/models");
+  if (!response.ok) {
+    // This route's refusals are JSON `{error}` — the card should read the words,
+    // not a line of JSON.
+    const text = await response.text();
+    let message = text || `HTTP ${response.status}`;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed.error) message = parsed.error;
+    } catch {
+      /* plain text is fine too */
+    }
+    throw new Error(message);
+  }
   return (await response.json()) as {
     summary: ImagesModelsSummary;
     defaultModel: string | null;

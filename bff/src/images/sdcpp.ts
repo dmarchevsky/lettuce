@@ -193,8 +193,11 @@ export async function probeSdCpp(
   };
 
   const capabilities = await getJson(fetchImpl, `${root}/sdcpp/v1/capabilities`);
-  if (capabilities.ok) {
-    const parsed = parseCapabilities(capabilities.json);
+  // A 200 that is not a JSON object (a proxy landing page, a captive portal)
+  // proves nothing: it must not report a healthy server with no models.
+  const capabilitiesObject = capabilities.ok ? asRecord(capabilities.json) : null;
+  if (capabilitiesObject && Object.keys(capabilitiesObject).length > 0) {
+    const parsed = parseCapabilities(capabilitiesObject);
     const [recipes, status] = await Promise.all([
       getJson(fetchImpl, `${root}/sdcpp/v1/recipes`),
       getJson(fetchImpl, `${root}/sdcpp/v1/models/status`),
@@ -223,12 +226,19 @@ export async function probeSdCpp(
   }
   // A network failure on the first probe says the host is not there at all;
   // only an HTTP answer that merely lacks /sdcpp goes on to the flavor probes.
-  if (capabilities.status === null) {
+  if (!capabilities.ok && capabilities.status === null) {
     return { ...empty, error: `the server could not be reached: ${capabilities.why}` };
   }
+  // What the capabilities probe saw, for the fall-through message below: a 200
+  // without a capabilities object is its own kind of answer.
+  const capabilitiesWhy = capabilities.ok
+    ? "capabilities answered 200 without a capabilities object"
+    : capabilities.why;
 
   const samplers = await getJson(fetchImpl, `${root}/sdapi/v1/samplers`);
-  if (samplers.ok) {
+  // A 200 that is not JSON (a portal page answering every path) is not evidence
+  // of the A1111 API either.
+  if (samplers.ok && samplers.json !== null) {
     return {
       ...empty,
       flavor: "compat-only",
@@ -242,7 +252,7 @@ export async function probeSdCpp(
   // Only an actual 2xx on a `/sdv1_*` route proves the old server — a plain
   // 404 from any unknown host means "neither API", not "legacy server".
   const legacy = await getJson(fetchImpl, `${root}/sdv1_options`);
-  if (legacy.ok) {
+  if (legacy.ok && legacy.json !== null) {
     return {
       ...empty,
       flavor: "legacy-sdv1",
@@ -253,6 +263,6 @@ export async function probeSdCpp(
   }
   return {
     ...empty,
-    error: `the server answered, but not with any API Lettuce knows (${capabilities.why}).`,
+    error: `the server answered, but not with any API Lettuce knows (${capabilitiesWhy}).`,
   };
 }

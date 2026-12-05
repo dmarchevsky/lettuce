@@ -336,6 +336,12 @@ export function ImagesSection() {
         <>
           <p className="section-note">Models on this host</p>
           <div className="pad-x">
+            {settings.hasKey ? (
+              <p className="muted small">
+                A saved API key stays stored for the OpenAI-compatible endpoint; it is never sent to
+                a stable-diffusion.cpp server.
+              </p>
+            ) : null}
             {!draft.baseUrl.trim() ? (
               <p className="muted small">Set the endpoint URL first — there is nothing to ask.</p>
             ) : null}
@@ -387,12 +393,20 @@ export function ImagesSection() {
               <button
                 type="button"
                 className="button ghost"
-                disabled={modelsBusy || !draft.baseUrl.trim()}
+                disabled={
+                  modelsBusy || !draft.baseUrl.trim() || draft.baseUrl.trim() !== settings.baseUrl
+                }
                 onClick={() => void refreshModels(draft.baseUrl)}
               >
                 {modelsBusy ? "Asking…" : "Refresh models"}
               </button>
             </div>
+            {draft.baseUrl.trim() !== settings.baseUrl ? (
+              <p className="muted small">
+                Save the new endpoint first — the list always comes from the saved host, and it
+                reloads on Save.
+              </p>
+            ) : null}
           </div>
 
           <p className="section-note">Generation defaults</p>
@@ -439,7 +453,7 @@ export function ImagesSection() {
               Guidance (CFG)
               <input
                 value={draft.cfg}
-                placeholder="Server default — e.g. 1 for Turbo, 6 for Qwen Image 2.1"
+                placeholder="Server default — e.g. 1 for the Qwen Image family, 5–8 for SD-style checkpoints"
                 inputMode="decimal"
                 onChange={(event) => set({ cfg: event.target.value })}
               />

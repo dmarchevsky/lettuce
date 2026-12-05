@@ -42,8 +42,9 @@ Override per task, not per taste.
 
 - `steps` — quality/time dial: 6–8 for a quick look, the server default (often 20–30) for finals,
   more rarely helps. Halving it halves the wait.
-- `cfg` — how hard the model clings to the prompt. ~5–8 typical; too high burns color and detail
-  into the image. Distilled/turbo models want ~1 (see the table).
+- `cfg` — how hard the model clings to the prompt. ~5–8 typical for SD-style checkpoints; too high
+  burns color and detail into the image. **Guidance-distilled families want ~1** (Qwen Image 2.1,
+  Turbo, most Flux dev/Klein recipes) — check the host's own default in `image_models` first.
 - `negative_prompt` — what must NOT appear ("text, watermark, extra fingers"). Some models want
   keywords, others whole sentences; phrase it naturally.
 - `sampler` / `scheduler` — only set them when the model family asks (below) or the server refused
@@ -59,7 +60,7 @@ Override per task, not per taste.
 | SD 1.5-style checkpoints | euler_a | 20–30 | 5–8 | negative prompts work well as keyword lists |
 | SDXL-style checkpoints | euler_a | 25–35 | 5–8 | native ~1024 px; small sizes come out mushy |
 | Flux (flux1-dev, flux2-klein) | leave server default | default | default | follow the operator's host; cfg ~1–3.5 distilled |
-| **Qwen Image 2.1** (`qwen-image-21`) | **euler** | 20–30 | **~6** | prompt text renders well — say the exact words and their placement |
+| **Qwen Image 2.1** (`qwen-image-21`) | **euler** | **~20** | **~1** | guidance-distilled: its server default CFG is 1 — prompt text renders well, say the exact words and their placement |
 | **Qwen Image 2.1 Turbo** (`qwen-image-21-turbo`) | **euler** | **8** | **1.0** | fixed 8-step sigma schedule lives server-side; ideal for previews |
 
 Unknown recipe? Draw the way its family says, or preview at the server defaults and look.

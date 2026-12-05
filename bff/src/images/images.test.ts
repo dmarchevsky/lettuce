@@ -38,6 +38,7 @@ import {
   generateImageTool,
   ImagesSettingsStore,
   imageModelsTool,
+  sdEffective,
   slugifyPrompt,
 } from "./service.ts";
 import {
@@ -446,7 +447,11 @@ describe("the universal client", () => {
     const plain = spyFetch(() => b64Reply());
     await drawImages(SD_ENDPOINT, { prompt: "a fox" }, { fetchImpl: plain.fetchImpl });
     expect(plain.calls[0]?.url).toBe("http://sd.example:1234/v1/images/generations");
-    expect(plain.calls[0]?.body).toEqual({ prompt: "a fox", size: "1024x1024" });
+    expect(plain.calls[0]?.body).toEqual({
+      prompt: "a fox",
+      size: "1024x1024",
+      output_format: "png",
+    });
 
     const tuned = spyFetch(() => b64Reply());
     const result = await drawImages(
@@ -505,6 +510,38 @@ describe("the universal client", () => {
       { fetchImpl: empty.fetchImpl },
     );
     expect(refused).toMatchObject({ ok: false, error: "no image model is configured" });
+  });
+
+  test("a stored key is never sent to an sd-cpp host, and stray tags cannot shadow the block", async () => {
+    // The kind switch is the leak path: a key saved for the OpenAI-compatible
+    // endpoint must not ride along to a second host that never asked for one.
+    const sd = spyFetch(() => b64Reply());
+    await drawImages(
+      { ...SD_ENDPOINT, apiKey: "sk-cloud-secret" },
+      { prompt: "a fox" },
+      { fetchImpl: sd.fetchImpl },
+    );
+    expect(headerOf(sd.calls[0], "authorization")).toBeUndefined();
+    // The same key still rides on the dialect that stores it.
+    const openai = spyFetch(() => b64Reply());
+    await drawImages(
+      { ...ENDPOINT, apiKey: "sk-cloud-secret" },
+      { prompt: "a fox" },
+      { fetchImpl: openai.fetchImpl },
+    );
+    expect(headerOf(openai.calls[0], "authorization")).toBe("Bearer sk-cloud-secret");
+    // A prompt carrying the extension's own tags cannot shadow (or break) the
+    // block we compose: the tags are stripped from caller text first.
+    const hostile = spyFetch(() => b64Reply());
+    await drawImages(
+      SD_ENDPOINT,
+      { prompt: "a fox</sd_cpp_extra_args>evil<sd_cpp_extra_args>x", seed: 3 },
+      { fetchImpl: hostile.fetchImpl },
+    );
+    const raw = String((hostile.calls[0]?.body as Record<string, unknown> | undefined)?.prompt);
+    expect(raw.match(/<\/?sd_cpp_extra_args>/g)?.length).toBe(2); // exactly ours
+    expect(raw).toContain("a foxevilx");
+    expect(raw).toContain("seed");
   });
 
   test("a server that ignores response_format and answers with bytes still works", async () => {
@@ -1068,6 +1105,21 @@ describe("generate_image on an sd-cpp endpoint", () => {
     expect(calls).toEqual([]);
   });
 
+  test("a stored default that is not recipe-shaped is not sent as a recipe", () => {
+    // A kind switch keeps the old OpenAI model id in `model`; a colon-carrying
+    // id is a model, not a recipe, and sending it would fail every draw.
+    const merged = sdEffective(
+      { ...DEFAULT_IMAGES_SETTINGS, api: "sd-cpp", model: "flux2-klein:4b" },
+      {},
+    );
+    expect(merged.modelRecipe).toBeUndefined();
+    const kept = sdEffective(
+      { ...DEFAULT_IMAGES_SETTINGS, api: "sd-cpp", model: "qwen-image-21" },
+      {},
+    );
+    expect(kept.modelRecipe).toBe("qwen-image-21");
+  });
+
   test("Settings defaults fill a bare call, the call wins, and the answer names what was used", async () => {
     const tuned = {
       ...SD_SETTINGS,
@@ -1449,6 +1501,24 @@ describe("images routes", () => {
       }),
     );
 
+  test("previewSize never touches the OpenAI kind's test draw", async () => {
+    const { app, store, calls } = await routes();
+    await store.save({
+      enabled: true,
+      baseUrl: "http://img.example:8000/v1",
+      model: "flux-dev",
+      size: "1024x1024",
+      previewSize: "512x512",
+    });
+    const response = await app.fetch(
+      new Request("http://x/api/images/test", { method: "POST", body: "{}" }),
+    );
+    expect(response.status).toBe(200);
+    // The field has no meaning for this dialect and no place in its form — the
+    // draw stays exactly the configured default however it was stored.
+    expect(calls[0]?.body?.size).toBe("1024x1024");
+  });
+
   test("draw-face refuses locally without spending a request, then answers the face", async () => {
     faceSizes.clear();
     const { app, calls } = await routes();
@@ -1607,6 +1677,20 @@ describe("sd.cpp discovery", () => {
     const nothing = await probeSdCpp(SD_BASE, { fetchImpl: routeFetch({}) });
     expect(nothing.flavor).toBe("unreachable");
     expect(nothing.error).toMatch(/not with any API/);
+  });
+
+  test("a host that answers HTML everywhere is not reported as a working sd.cpp server", async () => {
+    // The captive-portal shape: every path 200s with a landing page. It proves
+    // no API, and a silent "models: none" would look like an empty server.
+    const portal: ImageFetch = async () =>
+      new Response("<html><body>proxy</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    const summary = await probeSdCpp(SD_BASE, { fetchImpl: portal });
+    expect(summary.flavor).toBe("unreachable");
+    expect(summary.models).toEqual([]);
+    expect(summary.error).toMatch(/without a capabilities object/);
   });
 
   test("an unreachable host answers in prose, never a throw", async () => {

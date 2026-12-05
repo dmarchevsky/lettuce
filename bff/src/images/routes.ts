@@ -110,14 +110,25 @@ export function registerImagesRoutes<Env extends RouteEnv>(
     }
     const body = (await c.req.json().catch(() => null)) as { prompt?: unknown } | null;
     const typed = typeof body?.prompt === "string" ? body.prompt.trim() : "";
-    const size = settings.previewSize ?? settings.size;
+    // The preview size is an sd-cpp affordance — the OpenAI kind has no such
+    // field in the form and its test draw stays exactly the configured default.
+    const size =
+      settings.api === "sd-cpp" ? (settings.previewSize ?? settings.size) : settings.size;
     const request: DrawRequest = {
       prompt: typed || IMAGE_TEST_PROMPT,
       size: size ?? undefined,
     };
     if (settings.api === "sd-cpp") Object.assign(request, sdEffective(settings, {}));
     const result = await drawImages(endpointFromSettings(settings), request, fetchOptions);
-    if (!result.ok) return c.json({ ok: false, error: result.error }, 502);
+    if (!result.ok) {
+      // The sheet shows the server's own words; a saved key must not ride along
+      // in them, whatever dialect drew.
+      const words =
+        settings.apiKey && result.error.includes(settings.apiKey)
+          ? result.error.split(settings.apiKey).join("[redacted]")
+          : result.error;
+      return c.json({ ok: false, error: words }, 502);
+    }
     const first = result.images[0]!;
     return c.json({
       ok: true,

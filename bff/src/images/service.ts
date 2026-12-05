@@ -153,7 +153,12 @@ export function sdEffective(settings: ImagesSettings, call: SdCall): SdCall {
     cfg: call.cfg ?? d.cfg ?? undefined,
     sampler: call.sampler ?? d.sampler ?? undefined,
     scheduler: call.scheduler ?? d.scheduler ?? undefined,
-    modelRecipe: call.modelRecipe ?? settings.model ?? undefined,
+    // A stored default only becomes a recipe if it is recipe-shaped: a kind
+    // switch keeps the old OpenAI model id in `model`, and a colon-carrying
+    // model id is not a recipe the server can load.
+    modelRecipe:
+      call.modelRecipe ??
+      (settings.model && MODEL_RECIPE.test(settings.model) ? settings.model : undefined),
   };
 }
 
