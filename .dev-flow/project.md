@@ -109,6 +109,7 @@ site = dmarchevsky.atlassian.net
 cloudId = dcb9e8c8-b86a-4826-a000-acea77076734
 project = LET
 issueTypes = Task, Story, Feature, Bug
+answerers = 557058:1361862d-a99f-4253-85e3-cc326f703ee4
 status.Task.plan = Plan, To Do
 status.Task.implement = Implement
 status.Task.pre-release = Verify
