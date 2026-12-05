@@ -84,9 +84,10 @@ export interface WorkingInput {
   modelCallActive?: boolean;
   /**
    * This scope's live subagent snapshots (`state/use-conversation.ts`). When the
-   * in-flight tool is a `Task`/`Agent` and exactly one child is identifiable, the
-   * line grows the child's own activity — snapshots are the only live source of
-   * a child's tool calls, which never arrive as transcript frames.
+   * in-flight tool is a delegation (`Task`/`Agent`/`Handoff`) and exactly one child
+   * is identifiable, the line grows the child's own activity — snapshots are the
+   * only live source of a child's tool calls, which never arrive as transcript
+   * frames.
    */
   liveSubagents?: Record<string, LiveSubagent>;
 }
@@ -157,6 +158,8 @@ const TOOL_ICONS: Record<string, string> = {
   WebFetch: "globe",
   Task: "task",
   Agent: "task",
+  Handoff: "task",
+  ListAgents: "search",
   Skill: "model",
   memory: "memory",
   Wake: "history",
@@ -203,6 +206,8 @@ const TOOL_VERBS: Record<string, string> = {
   WebFetch: "Fetch",
   Task: "Subagent",
   Agent: "Subagent",
+  Handoff: "Subagent",
+  ListAgents: "List agents",
   Skill: "Skill",
   memory: "Memory",
   // 0.34.7's read-only memfs-v2 discovery tool (a `path` under $MEMORY_DIR).
@@ -216,6 +221,22 @@ const TOOL_VERBS: Record<string, string> = {
 function str(args: Record<string, unknown> | null, key: string): string {
   const value = args?.[key];
   return typeof value === "string" ? value : "";
+}
+
+/**
+ * The launcher names that mean "this call is a child run": 0.34.90 split `Task`
+ * into `Agent` (a local worker) and `Handoff` (a coding-CLI harness), and both
+ * spellings stay in the wild — upstream still translates the old one.
+ */
+const DELEGATION_TOOLS = new Set(["Task", "Agent", "Handoff"]);
+
+export function isDelegationTool(name: string | null | undefined): boolean {
+  return !!name && DELEGATION_TOOLS.has(name);
+}
+
+/** What the delegation names itself as: a Handoff says `harness`, the rest say `subagent_type`. */
+export function delegationWorker(args: Record<string, unknown> | null): string {
+  return str(args, "harness") || str(args, "subagent_type");
 }
 
 /** "4:10", "0:42"; hours only once they happen. Tabular by CSS. */
@@ -256,8 +277,8 @@ export function describeTool(
   const args = parseToolArgs(entry.toolArgs);
   const icon = TOOL_ICONS[name] ?? null;
 
-  if ((name === "Task" || name === "Agent") && args) {
-    const worker = str(args, "subagent_type");
+  if (isDelegationTool(name) && args) {
+    const worker = delegationWorker(args);
     const description = str(args, "description") || str(args, "prompt");
     const short = description ? middleEllipsis(description, OBJECT_MAX_CHARS) : "";
     if (worker === "codex") return { icon: "model", verb: "Codex:", object: short || undefined };
@@ -334,7 +355,7 @@ export function deriveWorking(input: WorkingInput): WorkingSnapshot | null {
     const snap: WorkingSnapshot = { state: "tool", ...describeTool(tool, input.cwd) };
     // A delegation with a visible child says what the child is doing, in the same
     // verb+object grammar — `Subagent: research flights · Edit web/src/app.tsx`.
-    if ((tool.toolName === "Task" || tool.toolName === "Agent") && input.liveSubagents) {
+    if (isDelegationTool(tool.toolName) && input.liveSubagents) {
       const child = pickRunningChild(input.liveSubagents, tool.toolCallId);
       if (child) {
         const activity = childActivityLabel(child, input.cwd);

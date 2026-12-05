@@ -23,7 +23,7 @@ import { resolveLiveWorkerRun, workerKindOf } from "../lib/run-link.ts";
 import type { LiveSubagent } from "../lib/subagents.ts";
 import { formatEntryTime, formatEntryTimeFull } from "../lib/timestamps.ts";
 import { parseToolArgs, summarizeToolCall } from "../lib/tool-summary.ts";
-import { formatElapsed } from "../lib/working.ts";
+import { formatElapsed, isDelegationTool } from "../lib/working.ts";
 import { type FileLinks, useFileLinks } from "../state/use-file-links.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { ChannelSendCard } from "./ChannelSendCard.tsx";
@@ -369,7 +369,7 @@ export function MessageList({
     const liveEntry =
       entry.kind === "tool_call" &&
       entry.toolCallId &&
-      (entry.toolName === "Task" || entry.toolName === "Agent")
+      isDelegationTool(entry.toolName)
         ? liveByCall.get(entry.toolCallId)
         : undefined;
     const liveChild = liveEntry?.child ?? null;

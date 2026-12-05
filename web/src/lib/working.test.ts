@@ -99,6 +99,24 @@ describe("deriveWorking", () => {
       expect(snap?.childTokens).toBe(12_000);
     });
 
+    test("a Handoff grows the child's line the same way", () => {
+      const snap = deriveWorking({
+        ...base,
+        entries: [
+          entry({
+            kind: "tool_call",
+            toolName: "Handoff",
+            toolArgs: '{"harness":"codex","description":"research flights"}',
+            toolCallId: "tc_1",
+          }),
+        ],
+        queue: [],
+        liveSubagents: { s1: child({ subagentType: "codex" }) },
+      });
+      expect(snap?.verb).toBe("Codex:");
+      expect(snap?.object).toBe("research flights · bun test bff");
+    });
+
     test("the exact tool_call_id match wins over another running child", () => {
       const snap = deriveWorking({
         ...base,
@@ -292,6 +310,40 @@ describe("deriveWorking", () => {
     });
     expect(snap?.verb).toBe("Codex:");
     expect(snap?.object).toBe("fix flaky test");
+  });
+
+  test("a codex Handoff names the worker too (0.34.90's launcher split)", () => {
+    const snap = deriveWorking({
+      ...base,
+      entries: [
+        entry({
+          kind: "tool_call",
+          toolName: "Handoff",
+          toolCallId: "c1",
+          toolArgs: JSON.stringify({ harness: "codex", description: "fix flaky test" }),
+        }),
+      ],
+      queue: [],
+    });
+    expect(snap?.verb).toBe("Codex:");
+    expect(snap?.object).toBe("fix flaky test");
+  });
+
+  test("a Handoff with no harness is a plain subagent line", () => {
+    const snap = deriveWorking({
+      ...base,
+      entries: [
+        entry({
+          kind: "tool_call",
+          toolName: "Handoff",
+          toolCallId: "c1",
+          toolArgs: JSON.stringify({ description: "research flights" }),
+        }),
+      ],
+      queue: [],
+    });
+    expect(snap?.verb).toBe("Subagent:");
+    expect(snap?.object).toBe("research flights");
   });
 
   test("silence with nothing running is a stall; a running tool never stalls", () => {
