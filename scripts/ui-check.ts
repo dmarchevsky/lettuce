@@ -4392,9 +4392,12 @@ try {
       );
       // The key never comes back from the server, so the field has to be a
       // password field whatever is stored — a readable key input here is a leak.
+      // (And on the sd-cpp kind there is no key field at all, by design.)
       check(
-        `the API key field is not readable (${label})`,
-        (await page.locator('.settings-pane .field input[type="password"]').count()) === 1,
+        `the API key field is a password field where it exists (${label})`,
+        kind === "sd-cpp"
+          ? (await page.locator('.settings-pane .field:has-text("API key")').count()) === 0
+          : (await page.locator('.settings-pane .field input[type="password"]').count()) === 1,
       );
       const { clipped } = await overflow(page);
       check(`the section does not overflow (${label})`, clipped.length === 0, { clipped });
