@@ -48,6 +48,22 @@ describe("the agent-policy mod", () => {
 
     expect(await check("agent-b", "Task", { subagent_type: "codex", prompt: "x" })).toEqual(deny);
     expect(await check("agent-b", "Agent", { subagent_type: "codex" })).toEqual(deny);
+    // 0.34.90's launcher split: a coding-CLI handoff names the runner with
+    // `harness`, and `agent_id` is reserved there, so this is the only shape left.
+    expect(
+      await check("agent-b", "Handoff", {
+        harness: "codex",
+        description: "Fix the flake",
+        prompt: "x",
+      }),
+    ).toEqual(deny);
+    expect(
+      await check("agent-b", "Handoff", {
+        harness: "claude-code",
+        description: "Fix the flake",
+      }),
+    ).toBeUndefined();
+    expect(await check("agent-b", "Handoff", { description: "Local worker" })).toBeUndefined();
     expect(
       await check("agent-b", "SendAgentMessage", {
         agent_id: "codex_0199aa00-0000-7000-8000-000000000000",
@@ -75,6 +91,16 @@ describe("the agent-policy mod", () => {
       deny,
     );
     expect(
+      await check("agent-c", "Handoff", {
+        harness: "claude-code",
+        description: "Fix the flake",
+        prompt: "x",
+      }),
+    ).toEqual(deny);
+    expect(
+      await check("agent-c", "Handoff", { harness: "codex", description: "Fix the flake" }),
+    ).toBeUndefined();
+    expect(
       await check("agent-c", "SendAgentMessage", {
         agent_id: "claude_3218941e-1e45-471c-af5f-37f91e709f7a",
       }),
@@ -94,6 +120,10 @@ describe("the agent-policy mod", () => {
     const check = async (agentId: string, args: Record<string, unknown>) =>
       await permission?.check({ agentId, toolName: "Task", args });
 
+    expect(await check("agent-sub-9", { harness: "codex" })).toEqual({
+      decision: "deny",
+      reason: CODEX_BLOCKED_REASON,
+    });
     expect(await check("agent-sub-9", { subagent_type: "codex" })).toEqual({
       decision: "deny",
       reason: CODEX_BLOCKED_REASON,

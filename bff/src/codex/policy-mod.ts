@@ -2,16 +2,19 @@
  * The mod that keeps Codex and Claude Code workers away from agents blocked in
  * Agent → Tools (`agents/tool-access.ts`).
  *
- * A Codex worker is not a tool of its own: it is `Task` / `Agent` with
- * `subagent_type: "codex"`, and a follow-up is `SendAgentMessage` to a
- * `codex_<thread id>` agent; a Claude Code worker is the same with
- * `subagent_type: "claude-code"` and `claude_<session id>` (letta-code
- * `EXTERNAL_AGENT_ID_PREFIXES`). So this is a mod permission, not a hidden
+ * A Codex worker is not a tool of its own. Since letta-code 0.34.90 it is
+ * `Handoff` with `harness: "codex"`; before the launcher split it was `Task` /
+ * `Agent` with `subagent_type: "codex"`, and upstream still translates that
+ * spelling. A follow-up is `SendAgentMessage` to a `codex_<thread id>` agent;
+ * a Claude Code worker is the same shape with `claude-code` and
+ * `claude_<session id>` (letta-code `EXTERNAL_AGENT_ID_PREFIXES`,
+ * `tools/schemas/Handoff.json`). So this is a mod permission, not a hidden
  * tool — `letta.permissions.register` sees the calling agent and the
  * arguments, and its `deny` replaces the built-in decision in every permission
  * mode, Unrestricted included (letta-code `permissions/checker.ts`
  * `checkPermissionWithHooks`). It matches on the arguments, not the tool name,
- * so a renamed launcher is still covered.
+ * so a renamed launcher is still covered — but only for a name it can read,
+ * which is why both spellings of the runner are matched below.
  *
  * The blocked lists are baked in; a change re-renders the file and reloads mods.
  * A list can only name the agents that existed when it was rendered, and a
@@ -42,7 +45,7 @@ export function renderAgentPolicyMod(options: {
    */
   accessBase?: string;
 }): string {
-  const header = `// lettuce agent-policy v3 — rendered by the lettuce BFF (bff/src/codex/policy-mod.ts).
+  const header = `// lettuce agent-policy v4 — rendered by the lettuce BFF (bff/src/codex/policy-mod.ts).
 // Edits here are overwritten on the BFF's next connect.`;
   const codex = [...options.codexBlocked].sort();
   const claude = [...(options.claudeBlocked ?? [])].sort();
@@ -64,13 +67,16 @@ const ACCESS = ${JSON.stringify(options.accessBase ?? "")};
 const ASKED = new Map();
 const ASK_TTL_MS = 30000;
 
+// Two spellings of "run this in Codex": Handoff names the runner with a harness
+// field since 0.34.90, the launcher split's subagent_type names it otherwise, and
+// a follow-up arrives as an agent id built from the prefix.
 function startsCodex(args) {
-  if (args.subagent_type === "codex") return true;
+  if (args.harness === "codex" || args.subagent_type === "codex") return true;
   return typeof args.agent_id === "string" && args.agent_id.startsWith("codex_");
 }
 
 function startsClaude(args) {
-  if (args.subagent_type === "claude-code") return true;
+  if (args.harness === "claude-code" || args.subagent_type === "claude-code") return true;
   return typeof args.agent_id === "string" && args.agent_id.startsWith("claude_");
 }
 
