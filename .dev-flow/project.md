@@ -134,6 +134,19 @@ status.Bug.done = Done
 
 ## plan
 
+```flow
+verifySteps = required
+```
+
+**Every code plan carries its verification** — a `## Verify` section with a `flow-verify` block (dev-flow's
+plan reference shows the shape): the operator's steps as `- [ ]` lines in the words they will see, and
+`deploy = none | app | full`. `full` is any change to what the app-server image builds (an upstream or CLI
+pin, `docker/codex/`, compose itself) — dev-flow raises it to `full` on its own when the diff reaches
+`fullDeployPaths`, so name it to say what the operator checks inside the rebuilt image. `none` is a host
+script, a pin proved read-only (`docker run --rm <image> --version`), docs — say what they check instead.
+`profiles = google` adds a compose profile to the flow's own instance; `cloudflared` and `telegram` never
+run on one (they would take the machine's tunnel / bot).
+
 - [ ] (ui) mockups of every changed surface, rendered at 390 and 1280 by `bun scripts/mockup.ts` and embedded in plan.md
 
 A mockup rendered **at plan** has no worktree to link — `flow approve` is what creates it — so link the
@@ -277,41 +290,43 @@ task-scoped prose into a skill in the same commit.
 setup = cp -n "$(git rev-parse --git-common-dir)/../docker/.env" docker/.env && bun install
 test = bun run verify
 run = docker compose -f docker/compose.yml up -d --no-deps bff
-dev = bun run build:bff && BFF_PORT=${DEV_FLOW_PORT:-8090} COMPOSE_PROJECT_NAME=lettuce$DEV_FLOW_SUFFIX docker compose -f docker/compose.yml up -d
-health = curl -fsS http://127.0.0.1:${DEV_FLOW_PORT:-${BFF_PORT:-8090}}/readyz
+devInstance = per-flow
+port = 8091
+maxInstances = 2
+instanceMem = 1500M
+instanceDisk = 6G
+devLockWait = 1800
+devTimeout = 2700
+dev = scripts/review-instance.sh up
+devFull = scripts/review-instance.sh full
+devDown = scripts/review-instance.sh down
+seedData = bun scripts/seed-review-instance.ts
+health = curl -fsS http://127.0.0.1:$DEV_FLOW_PORT/readyz
 healthWait = 60
-port = 8090
-parallelDev = no
-servedBuild = COMPOSE_PROJECT_NAME=lettuce$DEV_FLOW_SUFFIX docker compose -f docker/compose.yml exec -T bff cat BUILD_INFO
+servedBuild = scripts/review-instance.sh compose exec -T bff cat BUILD_INFO
+fullDeployPaths = docker/codex/** docker/compose.yml docker/searxng/** docker/ddg-mcp/** docker/google-mcp/** docker/channel-gateway-supervise.sh
+noDeployPaths = docs/** *.md !docker/agent-skills/** .agents/** .pi/** scripts/** tests/** CHANGELOG.md
 ```
 
-**One stack per machine: `parallelDev = no`.** (So `$DEV_FLOW_SUFFIX` above is always empty — it is kept
-only so the keys match dev-flow's template; it does not make a parallel stack possible.) Two lettuce
-instances cannot run side by side here. Both
-would mount the same `$LETTA_STATE_DIR`, and `build:bff` tags its images by `VERSION`, so a second build
-retags the image the first instance runs. So when `flow verify` finds the stack deployed by another live
-flow that is still under review, it offers only **replace** or **wait** — put both to the operator with the
-holder it names (slug, stage, commit) and never pick for them. A holder already past its Verified? is
-replaced by verify itself (dev-flow releases after 0.90.1): nobody is reviewing that deploy. `servedBuild` reads the `sha=` line the image bakes into
-`BUILD_INFO`; verify refuses when it is not the worktree's HEAD, which is the "still serving the previous
-bundle" failure `deploy-check` exists for, caught before the operator is asked. **A dev-port choice a long
-unattended stretch will eventually hit is a first-beat question, not a last one:** if `flow status` already
-names another flow's deploy as the holder and you are about to launch a worker chain that cannot answer, ask
-replace-or-wait then — verify re-checks the holder at deploy and keeps the final say anyway, so the early ask
-is free, while the late one ends an overnight chain on an operator word (one asked at 02:52 was answered at
-20:13).
+**Every flow verifies on its own instance; the machine's own stack is never a review stack.** Project
+`lettuce` on 8090 with `$LETTA_STATE_DIR` is the operator's app and their data — no flow deploys there.
+`flow verify` reserves a free instance from 8091 (`maxInstances` of them; this 8G machine fits two), runs
+`scripts/review-instance.sh` against it — compose project `lettuce-<slug>`, its own bff port, agent-app ports
+`3000+N·100…`, throwaway state in `.dev-flow/<slug>/dev-data`, its own `dev-<slug>` image tags so nothing
+retags the operator's images — sets the one standard review password (`LETTUCE_TEST_PASSWORD`, saved
+once in the main checkout's gitignored `docker/.env`; every worktree's copy carries it), proves `health` and `servedBuild`, and asks
+Verified?. `flow verify --confirmed` records the answer and **brings the instance down** (containers,
+volumes, data, its images). A re-verify at pre-release brings one back up and down again the same way. When
+both are taken, verify waits for one to free (`devLockWait`, 30 min) and never replaces another flow's
+review: say who holds them (`flow status`) if it gives up. A sync or pin bump is reviewed on the flow's own
+instance too: the change reaches `fullDeployPaths`, so verify runs `devFull` (every image rebuilt under the
+instance's tag) — it kills nobody's turn, so it is not an operator's command any more.
 
-A **mid-flow recheck** runs against the shared stack, because there is no second stack to build: compose
-publishes the agents' web-app range `3000-3099` wide, so a hand-built parallel project dies with
-`port 3000 already allocated` and leaves its containers in `Created`. Route a recheck through `flow verify`,
-or scope it by hand to the one service that changed: `bun run build:bff` then
-`docker compose -f docker/compose.yml up -d --no-deps bff` (the `--no-deps` rule is in `## global`).
-A hand-scoped recheck **runs from the worktree whose deploy you are refreshing**, never from the main
-checkout while a flow's branch deploy is live: `build:bff` tags the image with the checkout's release
-literal, so both checkouts build to the *same* tag with different content, and building from main silently
-swaps the shared `bff` onto main's bundle under the operator's review. The playbook's own unscoped `dev` run
-is not the forbidden case: `flow verify` names the holder and asks **replace or wait** before anything is
-recreated — the rule is *never unscoped by hand*, not *never unscoped*.
+**`flow verify` is the only deploy for review — never a hand `build:bff`, `up` or `scripts/review-instance.sh`.**
+A hand deploy skips the reservation and the served-build proof, and verify redoes it minutes later anyway
+(LET-4 built twice per round). A mid-flow recheck is `flow verify` again: it redeploys this flow's own
+instance and asks again. The guard's `--no-deps` deny stays on hand-typed `up` commands: there is no hand
+deploy left that needs one.
 
 `bun run verify` is the whole offline half (worktree, version pins, prod-info, release hygiene, docs,
 lint, typecheck, tests, build), so no separate `build` key. The commands assume `bun` on PATH, which the
@@ -375,21 +390,13 @@ render).
 `headlessRenderArgs`; `scripts/dev-login.ts` prints a cookie jar (0600) and the agent ids from a shell.
 Four flows have hand-rolled a sign-in driver anyway. Four more re-ran the whole `ui-check` suite (~2 min
 each) to land three assertions: `bun scripts/ui-check.ts --list` names the sections and `--section <name>`
-runs one, and `scripts/screenshots.ts --shot <name>` renders one image. And a probe of the shared stack
+runs one, and `scripts/screenshots.ts --shot <name>` renders one image. And a probe of a running stack
 calls `assertServedBuild()` immediately before it measures — a parallel `build:bff` retags the image under
 you mid-pass.
 
-**A compose-profile token lives in as many copies as there are worktrees.** `setup` copies `docker/.env` into
-each worktree and every flow deploys from **its own** copy, so a token added to the main checkout alone silently
-drops on the next parallel `up -d` — and the app then tells the operator the feature is off. The persistent flip
-is therefore exactly **two files: the main checkout's `docker/.env`** (every future worktree copies from it) and
-**your own worktree's copy**. Every *other* live worktree is that session's, and its `docker/.env` is gitignored
-state it may be mid-`Verified?` over: list those copies, never write them. So the listing
-(`for f in docker/.env .dev-flow/*/worktree/docker/.env; do echo "$f"; grep COMPOSE_PROFILES "$f"; done`, run
-from the main checkout so the glob reaches them all) is a **read-only survey** — it tells you a parallel deploy
-reverted your token or another flow's stack is missing one; name that in the handoff and let that flow's own
-session raise it. If a parallel deploy reverted yours before you did, say that instead of letting the operator
-rediscover it.
+**A compose profile a check needs goes in the plan's `flow-verify` block** (`profiles = google`): verify
+adds it to this flow's instance only. Never edit `COMPOSE_PROFILES` in any `docker/.env` for a review — the
+main checkout's copy is the machine's own stack, and review instances ignore it.
 
 **Commit, then build, then measure.** The bff image bakes the git sha into `BUILD_INFO`, so a commit made
 after `build:bff` leaves the stack serving the previous sha and the served-build gate refuses with what reads
@@ -397,21 +404,18 @@ like someone else's redeploy ("serving …+58046b8d, this checkout is 01849ccb")
 builds and a full `ui-check` pass, and first concluded another session had redeployed over it, before finding
 its own sha had moved after the build.
 
-**A stale-build refusal is answered with a label, never with a rebuild.** When `smoke` / `ui-check` refuse
-because the served sha is not this checkout's, the rebuild that would make them match is often an
-`app-server` recreate (a merge of `origin/main` moved the upstream pin), which is the operator's kill-every-turn
-event, not yours. Run `bun run smoke --allow-stale-build` **against the build the operator actually clicked**,
-say in the checkpoint *which* build that pass covers (`serving v…+sha`, this checkout `sha`), and write the
-same sentence into the PR body's container-test section, naming the pin delta as not covered here. Chasing the
-match retags the shared stack under another flow's review and buys a run nobody was asked for.
+**A stale-build refusal on a review instance is answered with `flow verify`.** When `smoke` / `ui-check`
+refuse because the served sha is not this checkout's, the instance is this flow's own: `flow verify`
+redeploys it (a moved upstream pin makes it `devFull`). Only against the machine's own stack, at release,
+is a stale build answered with a label: `bun run smoke --allow-stale-build`, naming which build it covered.
 
 **Verify is two steps, and the first one is the deploy.** `flow verify` (no `--confirmed`) rebases the
-branch onto `origin/main` when it is behind, then runs `dev` itself — `build:bff`, then `up -d` — proves
-`health` and `servedBuild`, and returns `deployed for review`. Its `dev ran (…)` line is the record of that
+branch onto `origin/main` when it is behind, then runs `dev` itself on this flow's own instance — `build:bff`, then `up -d` — proves
+`health` and `servedBuild`, and returns `deployed for review on port <n>`. Its `dev ran (…)` line is the record of that
 deploy; do not run the step by hand first, and do not write "no container was rebuilt" into a PR whose
 verify printed it. **That deploy is the one the operator clicks**: sign in, look at the change, then ask
-Verified? in chat and record it with `flow verify --confirmed`. That second run re-checks the same stack
-(the image build is cached and compose converges where nothing changed), and it refuses if `origin/main`
+Verified? in chat and record it with `flow verify --confirmed`. That second run does not deploy again over an
+unchanged tree, records the word and brings the instance down; it refuses if `origin/main`
 moved since — run `flow verify` again rather than asking over a tree that is no longer what ships. When a
 parallel flow released while this one was open, merge `origin/main` into the worktree **before** asking
 Verified?: the collision is `CHANGELOG.md`, which verify's own auto-rebase cannot resolve, and a question
@@ -441,7 +445,7 @@ A look at the running stack never mutates operator state on its own. Move nothin
 a container path — the next recreate deletes it. A session that moved the sign-in hash aside to photograph a
 locked screen, keeping its only backup inside `bff`, cost the operator their password when the container was
 rebuilt. Copy state **out** to the host to photograph it, or add data instead of moving it. And a seed on the
-shared stack is not cleaned up until a re-listing shows it gone: after deleting seeded files, list the path
+stack is not cleaned up until a re-listing shows it gone: after deleting seeded files, list the path
 again (`ls`, `list_memory`, whatever fits) and quote the listing in the checkpoint. Whatever a **turn**
 created under the bind mount is root-owned, so the host cannot delete any of it — not a leftover directory
 (`rmdir` fails) and not a file an agent wrote (`rm` fails with EACCES). Remove it in the owning container
@@ -459,10 +463,12 @@ The memfs record path is base64 of the **whole id without padding** — quote wh
 command you actually ran, not a sketch of it.
 
 **Never ask Verified? of a stack that is not up.** Prove it before the question: every service running
-(`docker ps`, or `docker compose -f docker/compose.yml ps` run from the **main** checkout — a worktree
-without `docker/.env` cannot interpolate the compose file), the `health` probe green, and where the stack
+(`docker ps --filter name=lettuce-<slug>`), the `health` probe green, and where the stack
 signs in with a password (`SIGNIN=password`) sign in to the UI yourself and look at the change — an operator
-should click a working app, not discover a dead one. This machine's password lives in
+should click a working app, not discover a dead one. **Every review instance signs in with the same
+standard password, `LETTUCE_TEST_PASSWORD` in `docker/.env`** — the harness (`smoke`, `ui-check`,
+`devSignIn`) reads it from there by itself; never print it, never put it in argv. It is not the machine's
+own stack's password: that one lives in
 `.pi/local-secrets/test-password.md` in the main checkout (gitignored, per-machine, never committed and
 never pasted into a tracked file). **Where the file is missing, ask the operator to create it
 themselves** and say out loud that the agent must never receive the value as a message: `mkdir -p
@@ -474,29 +480,26 @@ export from the file*, never accept the value as a message — and if they insis
 it, then say plainly that it reached the transcript and should be rotated. When a look needs raw curl
 instead of the harness, sign-in is a **JSON** endpoint: `POST /auth/login` with `{"password": …}` — a
 `--data-urlencode` form post is refused with 400 — so load the value from the **main checkout**
-(`PW=$(tr -d '\n' < <main-checkout>/.pi/local-secrets/test-password.md)`) and post it as
+(`PW=$(sed -n 's/^LETTUCE_TEST_PASSWORD=//p' docker/.env)` for a review instance; the
+`test-password.md` file for the machine's own stack) and post it as
 `-d "{\"password\":\"$PW\"}"` with a cookie jar; never `cat` / `head` / `od` the file in a command that
 prints its value, and never paste the password into argv.
 **A stage worker needs the same line in its brief**: hand a worker `bun run ui-check` or `smoke` without
-`export LETTUCE_TEST_PASSWORD=$(cat <main checkout>/.pi/local-secrets/test-password.md)` and it concludes the
-check cannot be run, so the assertions rest on the plan's claim instead of on a run. Because the stack is
-shared, check `docker ps` again just before asking: if another session recreated a service mid-pass, or the
-served `assets/index-*.js` changed under you, **stop and tell the operator** instead of competing for the
-environment or reporting a result you cannot stand behind.
+the instance's port and the note that the harness finds `LETTUCE_TEST_PASSWORD` in `docker/.env` and it concludes the
+check cannot be run, so the assertions rest on the plan's claim instead of on a run. Give the operator the instance's address (`http://<host>:<port>` from verify's output) with the steps.
 
 **A failed `dev` run can leave the app down with no hint.** When `flow verify`'s deploy fails, the first
-command is `docker compose -f docker/compose.yml ps -a`, before anything else: compose gates `bff` on
+command is `docker ps -a --filter name=lettuce-<slug>`, before anything else: compose gates `bff` on
 `depends_on: app-server: condition: service_healthy`, so a transient unhealthy `/healthz` (busy under load)
 fails the dependency and leaves `bff` in `Created` — never started — while the gate prints only "dependency
-failed to start". The operator's app is silently down. The miss is usually transient (app-server was healthy
-seconds later): say plainly that the stack is down, then re-run `flow verify`.
+failed to start". The instance is silently down. The miss is usually transient (app-server was healthy
+seconds later): say so, then re-run `flow verify`.
 
 The same deploy has a **second failure shape: up, but serving the old build.** Compose can half-recreate
 `bff`, `/readyz` answers ok, and the container keeps running the previous flow's bundle under the same
 `lettuce-bff:<VERSION>` tag — `build:bff` retags the image, a running container never swaps. So after any
 failed dev, run `servedBuild` and compare it to the worktree HEAD before re-running; when the served sha is
-the old bundle, recovery is `docker compose -f docker/compose.yml up -d --no-deps --force-recreate bff` — a
-retag alone changes nothing.
+the old bundle, re-run `flow verify` — a retag alone changes nothing, and the instance is yours to redeploy.
 
 **Stale-UI triage has a client half, and it is the cheap one.** When the served build identity (the `servedBuild`
 sha, or the `assets/index-*.js` hash) already matches the code the operator was told shipped, but their browser
@@ -507,8 +510,9 @@ bundle shows), **before** touching the stack: one session burned three round tri
 
 `smoke` and `ui-check` both stop at `LETTUCE_TEST_PASSWORD` when the stack signs in with a password
 (`scripts/harness.ts`), and an agent never stores that password: **it is not a repo file**, and exporting it
-into a shell is the operator's per-machine choice. The one exception is the machine-local file above: where
-`.pi/local-secrets/test-password.md` exists, that *is* the operator having made the choice — read it, export
+into a shell is the operator's per-machine choice. The exceptions are the operator's choices already made on
+this machine: the standard review password in `docker/.env` (a review instance — the harness reads it
+itself), and, for the machine's own stack at release, `.pi/local-secrets/test-password.md` — read it, export
 `LETTUCE_TEST_PASSWORD`, and run `smoke` / `ui-check` yourself. Where it does not exist, an agent that cannot
 run them records **what it probed in the container** instead — in the PR's *What was clicked* — and says
 plainly that a human pass on the sign-in path is still owed. `flow verify` deploying and probing `/readyz`
@@ -525,7 +529,7 @@ never-run.
 - **Never type a compose lifecycle command — `down`, `stop`, `kill`, `rm`, `restart`** on the stack — compose's
   own verbs; removing root-owned residue *exec'ed inside* the owning container is the exception the guard block
   names. The compose file pins
-  `name: lettuce`, so a `down -v` typed in a copy of the file still tears down the real one-per-machine stack
+  `name: lettuce`, so a `down -v` typed in a copy of the file still tears down the machine's own stack
   and its named volumes. Prove compose interpolation with `docker compose config` in a scratch directory and
   nothing else. (A review worker told to "run any probe that proves a claim" reached for exactly this; the
   `confirm` guard was the only thing between it and an empty stack. The driver deploys; the worker does not —
@@ -554,40 +558,28 @@ be proved by reading the component** — two headline review findings were exact
 opposite of what happened; an image parked on a row whose renderer ignores it), with pure-helper tests green both
 times. Either render it in a browser or say the claim is unverified.
 
-**Prove a sync's pin before rebuilding for it.** After `flow verify`, check what is actually running read-only —
-`docker exec lettuce-app-server-1 cat /usr/local/lib/node_modules/@letta-ai/letta-code/package.json` — and do not
-type a hand `docker compose build app-server` followed by a second unscoped `up -d`: the hand pair is the forbidden
-by-hand shape and it displaces the stack twice. If that proof reads the old pin, the rebuild is the full redeploy
-`lettuce-upstream-sync` names (`up -d --build`, which is what retags `app-server` on the new base) — an operator's
-command on the shared stack, named in the handoff, not an extra command of your own.
+**Prove a sync's pin in the instance verify built.** A pin under `docker/codex/` or compose reaches
+`fullDeployPaths`, so verify ran `devFull`; check it read-only in this flow's own container —
+`docker exec lettuce-<slug>-app-server-1 cat /usr/local/lib/node_modules/@letta-ai/letta-code/package.json`.
 
-**A plan step that *requires* an `app-server` restart has no agent-run shape — the ask is the shape, so put it
-in the plan.** This playbook only forbids lifecycle commands, so a session chasing a restart went
-`docker restart lettuce-app-server-1` → `compose restart` (which raced and left `app-server` exited —
-`cannot join network namespace of a non running container`) → an unscoped `up -d` from the main checkout that
-quietly replaced the branch build with main's: three traps of AGENTS.md's "never recreate `app-server` on its own" in a row, each taken because there was
-no ask to make. `compose restart` is never usable on these three services — `bff` and `channel-gateway` join
-`app-server`'s network namespace (`network_mode: "service:app-server"`), so a restart of one comes out of
-order with the others. The one sanctioned shape is **asked of the operator**: `docker compose -f
-docker/compose.yml up -d --force-recreate app-server bff`, run **from the worktree** with the flow's env (from
-main it retags the shared stack with main's bundle). A restart discovered at implement is a plan gap; name the
-coming ask in the plan, where killing every in-flight turn is still a decision.
+**An `app-server` restart is a redeploy of this flow's instance: `flow verify` again**, never `docker restart`
+or `compose restart` — `bff` and `channel-gateway` join `app-server`'s network namespace
+(`network_mode: "service:app-server"`), so a restart of one comes out of order with the others. Recreating
+the machine's own `app-server` (8090) is still the operator's, at release (`## release`).
 
 **Assertions read the stack's feature flags, and raising profiles is not free.** `ui-check` derives every
 token-gated Settings row and Tools row from `/api/status`'s `features` instead of assuming every compose
 profile is on, so it goes green on a lean stack (`COMPOSE_PROFILES=search,pi`) exactly as on the full prod
 list — a new assertion about a gated surface must go through `featureOn`, or it fails on the machine that
-reads it most. Raising the profiles to reach a section means an `up -d` with a different `COMPOSE_PROFILES`,
-which starts sidecars and can recreate `app-server`: name that in the handoff rather than doing it quietly.
+reads it most. Raising the profiles to reach a section is `profiles = …` in the plan's `flow-verify` block — this flow's
+instance only.
 
-- [ ] built and running in the local container stack by `flow verify`'s own `dev` run (it runs
-      `build:bff`, then `up -d`), left up while Verified? is asked, and the operator clicked through the
-      change and said it works
+- [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so), left up
+      while Verified? is asked with the plan's verify steps, and the operator walked them and said it works
 - [ ] (ui) `bun run ui-check` screenshots plus a live look at 390 and 1280, reviewed as a whole screen
       — or `LETTUCE_TEST_PASSWORD` is not held: record the container probes and the owed human pass above
-- [ ] the stack was **proven** up before Verified? was asked (`docker ps` all running, `health` green, and
-      signed in with `.pi/local-secrets/test-password.md` where `SIGNIN=password`), and no other session
-      recreated a service mid-pass — if it did, pause and tell the operator instead of asking
+- [ ] the instance was **proven** up before Verified? was asked (`docker ps --filter name=lettuce-<slug>` all
+      running, `health` green, and signed in with the standard review password, `LETTUCE_TEST_PASSWORD`)
 - [ ] the branch is on current `origin/main` before any review — `flow verify` rebases it for the deploy, but
       a `/flow-review` run earlier in implement judges the branch against the skills it branched from: if a
       parallel flow landed since, update first (`git merge origin/main` in the worktree; once the branch is
@@ -791,7 +783,7 @@ then spends eight calls in dev-flow's `src/` hunting for a marking mechanism tha
 `flow-check` block is the marking: `flow finish` runs it from the main checkout itself, a red stops finish
 with its output, a green closes. So the deterministic half of the tail lives below, and an item stays a line
 only when a human has to weigh something — which `deploy-check` does, because passing it can mean rebuilding
-the one shared stack someone else may be reviewing.
+the machine's own stack — the operator's app, with their turns in flight.
 
 ```flow-check release-from-main
 bun run build
@@ -803,7 +795,7 @@ bun run check-release-hygiene
       against this host's `web/dist`, and after a release built in a worktree that copy is stale
       (`build:bff` refreshes the image, never the host's copy) — then `bun run deploy-check` green, plus
       `bun run ui-check` and `bun run smoke` where they apply. **These three stay lines, not blocks: each one
-      needs a rebuild or a redeploy of the shared stack**, which is a judgment about who is under review, not
+      needs a rebuild or a redeploy of the machine's own stack**, which is a judgment about whose turns are in flight, not
       a check. A merge that ships nothing an image carries
       (playbook, docs, CI) still leaves build identity naming an older sha: rebuild `bff`, or record that
       there was nothing to rebuild. On this one-stack machine the honest close is often the **record**: if

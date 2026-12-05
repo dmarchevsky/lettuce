@@ -55,19 +55,49 @@ export function checkoutRoot(): string {
     : join(common, "../..");
 }
 
+/** A `KEY=value` line of a dotenv file (quotes stripped), or undefined. Never echoes. */
+export function envFileValue(file: string, key: string): string | undefined {
+  if (!existsSync(file)) return undefined;
+  for (const raw of readFileSync(file, "utf-8").split("\n")) {
+    const line = raw.trim();
+    if (!line.startsWith(`${key}=`)) continue;
+    const value = line.slice(key.length + 1).replace(/^(["'])(.*)\1$/, "$2");
+    if (value) return value;
+  }
+  return undefined;
+}
+
 /**
- * `LETTUCE_TEST_PASSWORD`, else the gitignored local file a developer keeps the
- * dev-stack password in.
+ * The one standard password of every review instance (dev-flow `devInstance =
+ * per-flow`): `LETTUCE_TEST_PASSWORD` from the environment, else the line in
+ * this checkout's `docker/.env`, else the main checkout's. Undefined when none.
+ */
+export function reviewPassword(): string | undefined {
+  const key = "LETTUCE_TEST_PASSWORD";
+  return (
+    process.env[key] ||
+    envFileValue(join(ROOT, "docker", ".env"), key) ||
+    envFileValue(join(checkoutRoot(), "docker", ".env"), key)
+  );
+}
+
+/**
+ * The password a check signs in with: the standard review password (environment
+ * or `docker/.env` — flows check their own review instance), else the gitignored
+ * local file a developer keeps the machine's own stack's password in. To check
+ * the machine's own stack (8090) at release, export LETTUCE_TEST_PASSWORD from
+ * that file first.
  *
- * The file is the point: three flows hand-rolled this sign-in, guessed the
- * endpoint and the content type, and one printed the password into its own
- * transcript while looking for it. Nothing here ever echoes a value — the error
- * names where to put one, never what was read.
+ * Three flows hand-rolled this sign-in, guessed the endpoint and the content
+ * type, and one printed the password into its own transcript while looking for
+ * it. Nothing here ever echoes a value — the error names where to put one, never
+ * what was read.
  */
 export const TEST_PASSWORD = process.env.LETTUCE_TEST_PASSWORD;
 
 export function requireTestPassword(what: string): string {
-  if (TEST_PASSWORD) return TEST_PASSWORD;
+  const review = reviewPassword();
+  if (review) return review;
   const file = join(checkoutRoot(), ".pi", "local-secrets", "test-password.md");
   if (existsSync(file)) {
     const line = readFileSync(file, "utf-8")
@@ -77,8 +107,9 @@ export function requireTestPassword(what: string): string {
     if (line) return line;
   }
   throw new Error(
-    `This stack signs in with a password and ${what} has none. Set LETTUCE_TEST_PASSWORD, ` +
-      `or put the password on its own line in ${file} (gitignored).`,
+    `This stack signs in with a password and ${what} has none. Set LETTUCE_TEST_PASSWORD ` +
+      `(the main checkout's docker/.env holds the review instances' one), or put the password on its own ` +
+      `line in ${file} (gitignored).`,
   );
 }
 

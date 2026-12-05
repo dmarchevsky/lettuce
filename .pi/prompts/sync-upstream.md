@@ -16,6 +16,7 @@ then:
 3. If `check-version-pin` warns about `docker/.env` or a shell `LETTA_CODE_VERSION`, say so —
    that precedence once hid a stale pin for a whole cycle.
 4. `bun run verify` green, commit in a flow on a feature branch, and remember this is a **full
-   redeploy** (new app-server base image, new channel-gateway image): recreating `app-server` drops the
-   BFF's permanent upstream connection and every in-flight turn, so it goes through the normal release
-   gate with the `app-server` recreate called out when the flow asks **Release?**.
+   redeploy** (new app-server base image, new channel-gateway image). The plan's `flow-verify` says
+   `deploy = full`; `flow verify` rebuilds it on the flow's own review instance, so no turn on the
+   machine's own stack is killed. Recreating the machine's own `app-server` happens after the release —
+   call it out when the flow asks **Release?**.
