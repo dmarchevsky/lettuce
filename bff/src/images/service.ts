@@ -13,11 +13,25 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ToolAnswer, ToolCallContext } from "../internal-tools/types.ts";
-import { type DrawedImage, drawImages, endpointFromSettings, type ImageFetch } from "./client.ts";
+import {
+  type DrawedImage,
+  type DrawRequest,
+  drawImages,
+  endpointFromSettings,
+  type ImageFetch,
+} from "./client.ts";
+import { probeSdCpp } from "./sdcpp.ts";
 import {
   applyImagesSettingsUpdate,
+  DEFAULT_IMAGE_GENERATION_DEFAULTS,
   type ImagesSettings,
   imagesConfigured,
+  imagesEndpointUsable,
+  MAX_IMAGE_CFG,
+  MAX_IMAGE_SAMPLER_NAME,
+  MAX_IMAGE_STEPS,
+  MIN_IMAGE_CFG,
+  MIN_IMAGE_STEPS,
   parseStoredImagesSettings,
   renderStoredImagesSettings,
 } from "./settings.ts";
@@ -109,11 +123,62 @@ function invalid(why: string): ToolAnswer {
   return { text: `generate_image: ${why}`, isError: true };
 }
 
+/** Recipe ids are short slugs (`qwen-image-21`); anything wilder is a typo. */
+const MODEL_RECIPE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+/** What a call may pass beyond the universal four; only sd-cpp servers take them. */
+interface SdCall {
+  negativePrompt?: string;
+  steps?: number;
+  cfg?: number;
+  sampler?: string;
+  scheduler?: string;
+  modelRecipe?: string;
+}
+
+/** The wire name each sd-only tool argument arrived as, for the refusal wording. */
+const SD_ARG_NAMES = ["negative_prompt", "steps", "cfg", "sampler", "scheduler", "model"] as const;
+
+/**
+ * Effective sd-cpp parameters: the call wins over the operator's Settings
+ * defaults, and a field neither sets stays absent so the server's own (host-
+ * tuned) default applies. Shared with the Settings test draw so it runs the
+ * same policy an agent's call would.
+ */
+export function sdEffective(settings: ImagesSettings, call: SdCall): SdCall {
+  const d = settings.defaults ?? DEFAULT_IMAGE_GENERATION_DEFAULTS;
+  return {
+    negativePrompt: call.negativePrompt,
+    steps: call.steps ?? d.steps ?? undefined,
+    cfg: call.cfg ?? d.cfg ?? undefined,
+    sampler: call.sampler ?? d.sampler ?? undefined,
+    scheduler: call.scheduler ?? d.scheduler ?? undefined,
+    modelRecipe: call.modelRecipe ?? settings.model ?? undefined,
+  };
+}
+
+/** The parameters a draw actually used, as one line of prose (or null). */
+export function describeSdParams(request: DrawRequest & SdCall): string | null {
+  const bits: string[] = [];
+  if (request.steps !== undefined) bits.push(`steps ${request.steps}`);
+  if (request.cfg !== undefined) bits.push(`CFG ${request.cfg}`);
+  if (request.sampler) bits.push(`sampler ${request.sampler}`);
+  if (request.scheduler) bits.push(`scheduler ${request.scheduler}`);
+  if (request.modelRecipe) bits.push(`model ${request.modelRecipe}`);
+  return bits.length ? bits.join(", ") : null;
+}
+
 /** Validate the tool arguments, or return the refusal the model should read. */
-function readArgs(
-  args: Record<string, unknown>,
-):
-  | { ok: true; prompt: string; size?: string; n?: number; seed?: number }
+function readArgs(args: Record<string, unknown>):
+  | {
+      ok: true;
+      prompt: string;
+      size?: string;
+      n?: number;
+      seed?: number;
+      sd: SdCall;
+      sdUsed: string[];
+    }
   | { ok: false; answer: ToolAnswer } {
   const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
   if (!prompt) return { ok: false, answer: invalid("`prompt` is required.") };
@@ -123,10 +188,14 @@ function readArgs(
       answer: invalid(`\`prompt\` must be at most ${MAX_PROMPT_CHARS} characters.`),
     };
   }
-  const out: { ok: true; prompt: string; size?: string; n?: number; seed?: number } = {
-    ok: true,
-    prompt,
-  };
+  const out: {
+    prompt: string;
+    size?: string;
+    n?: number;
+    seed?: number;
+    sd: SdCall;
+    sdUsed: string[];
+  } = { prompt, sd: {}, sdUsed: [] };
   if (args.size !== undefined && args.size !== null) {
     const size = typeof args.size === "string" ? args.size.trim() : "";
     if (!/^\d{2,5}x\d{2,5}$/.test(size)) {
@@ -148,15 +217,84 @@ function readArgs(
     }
     out.seed = seed;
   }
-  return out;
+  // sd-cpp-only arguments, bounds-checked here; whether the endpoint accepts
+  // them at all is the handler's call, since only it knows the server kind.
+  if (args.negative_prompt !== undefined && args.negative_prompt !== null) {
+    out.sdUsed.push(SD_ARG_NAMES[0]);
+    const text =
+      typeof args.negative_prompt === "string" ? args.negative_prompt.trim() : "not a string";
+    if (text === "not a string" || text.length > MAX_PROMPT_CHARS) {
+      return {
+        ok: false,
+        answer: invalid(
+          `\`negative_prompt\` must be a string of at most ${MAX_PROMPT_CHARS} chars.`,
+        ),
+      };
+    }
+    if (text) out.sd.negativePrompt = text;
+  }
+  if (args.steps !== undefined && args.steps !== null) {
+    out.sdUsed.push(SD_ARG_NAMES[1]);
+    const steps = Number(args.steps);
+    if (!Number.isInteger(steps) || steps < MIN_IMAGE_STEPS || steps > MAX_IMAGE_STEPS) {
+      return {
+        ok: false,
+        answer: invalid(`\`steps\` must be an integer ${MIN_IMAGE_STEPS}..${MAX_IMAGE_STEPS}.`),
+      };
+    }
+    out.sd.steps = steps;
+  }
+  if (args.cfg !== undefined && args.cfg !== null) {
+    out.sdUsed.push(SD_ARG_NAMES[2]);
+    const cfg = Number(args.cfg);
+    if (!Number.isFinite(cfg) || cfg < MIN_IMAGE_CFG || cfg > MAX_IMAGE_CFG) {
+      return {
+        ok: false,
+        answer: invalid(`\`cfg\` must be a number ${MIN_IMAGE_CFG}..${MAX_IMAGE_CFG}.`),
+      };
+    }
+    out.sd.cfg = cfg;
+  }
+  for (const key of ["sampler", "scheduler"] as const) {
+    const value = args[key];
+    if (value === undefined || value === null) continue;
+    out.sdUsed.push(key);
+    const name = typeof value === "string" ? value.trim() : "";
+    if (!name || name.length > MAX_IMAGE_SAMPLER_NAME) {
+      return { ok: false, answer: invalid(`\`${key}\` must be a short sampler/scheduler name.`) };
+    }
+    if (key === "sampler") out.sd.sampler = name;
+    else out.sd.scheduler = name;
+  }
+  if (args.model !== undefined && args.model !== null) {
+    out.sdUsed.push(SD_ARG_NAMES[5]);
+    const model = typeof args.model === "string" ? args.model.trim() : "";
+    if (!MODEL_RECIPE.test(model)) {
+      return {
+        ok: false,
+        answer: invalid(
+          "`model` must be a recipe id — a short slug of letters, digits, dot, dash or underscore.",
+        ),
+      };
+    }
+    out.sd.modelRecipe = model;
+  }
+  return { ok: true, ...out };
 }
 
-function describe(drawn: DrawedImage[], size: string | null, seed: number | undefined): string {
+function describe(
+  drawn: DrawedImage[],
+  size: string | null,
+  seed: number | undefined,
+  params: string | null,
+): string {
   const count = `${drawn.length} picture${drawn.length === 1 ? "" : "s"}`;
   const bits = [`Drew ${count}`];
   if (size) bits.push(`at ${size}`);
   if (seed !== undefined) bits.push(`with seed ${seed}`);
-  return bits.join(" ");
+  let line = `${bits.join(" ")}.`;
+  if (params) line += ` Used ${params}.`;
+  return line;
 }
 
 /**
@@ -181,12 +319,24 @@ export async function generateImageTool(
       "image generation is not configured — the operator has to set an endpoint and a model in Settings → Image generation.",
     );
   }
+  if (parsed.sdUsed.length > 0 && settings.api !== "sd-cpp") {
+    return invalid(
+      `\`${parsed.sdUsed[0]}\` needs a stable-diffusion.cpp server; this endpoint is set to OpenAI-compatible in Settings → Image generation.`,
+    );
+  }
   const size = parsed.size ?? settings.size ?? null;
-  const result = await drawImages(
-    endpointFromSettings(settings),
-    { prompt: parsed.prompt, size: size ?? undefined, n: parsed.n, seed: parsed.seed },
-    { fetchImpl: deps.fetchImpl, signal: context?.signal },
-  );
+  const request: DrawRequest & SdCall = {
+    prompt: parsed.prompt,
+    size: size ?? undefined,
+    n: parsed.n,
+    seed: parsed.seed,
+  };
+  if (settings.api === "sd-cpp") Object.assign(request, sdEffective(settings, parsed.sd));
+  const params = settings.api === "sd-cpp" ? describeSdParams(request) : null;
+  const result = await drawImages(endpointFromSettings(settings), request, {
+    fetchImpl: deps.fetchImpl,
+    signal: context?.signal,
+  });
   if (!result.ok) {
     // The server's own words, because the agent's next move (drop `n`, change
     // the size) depends on them — but a server or proxy that echoes the bearer
@@ -204,11 +354,82 @@ export async function generateImageTool(
     path: `${SAVE_DIR}/${slug}-${index + 1}.${IMAGE_EXTENSIONS[image.mediaType] ?? "png"}`,
   }));
   const text = [
-    `${describe(result.images, size, parsed.seed)}.`,
+    `${describe(result.images, size, parsed.seed, params)}.`,
     `Saved to ${images.map((image) => image.path).join(", ")}.`,
     // Facts only. Telling the model to look at the pictures it can see, or that
     // they are saved where Files can reach them, is the tool description's job
     // (`mod.ts`); here the same sentence is what a person reads in the transcript.
   ].join(" ");
   return { text, isError: false, images };
+}
+
+/**
+ * The `image_models` tool: the same discovery the Settings Models card shows,
+ * in words an agent can act on — what is on the host, what samplers it takes,
+ * what it defaults to, and what Lettuce overrides on top. Read-only by
+ * construction: `probeSdCpp` never queues a draw or switches a model.
+ */
+export async function imageModelsTool(
+  _args: Record<string, unknown>,
+  deps: ImagesDeps,
+): Promise<ToolAnswer> {
+  const settings = await deps.settings();
+  if (settings.api !== "sd-cpp" || !imagesEndpointUsable(settings)) {
+    return {
+      text: "image_models: needs a stable-diffusion.cpp endpoint — the server type is set in Settings → Image generation.",
+      isError: true,
+    };
+  }
+  const summary = await probeSdCpp(settings.baseUrl, {
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
+  if (summary.flavor === "unreachable") {
+    return {
+      text: `image_models: ${summary.error ?? "the image server could not be reached."}`,
+      isError: true,
+    };
+  }
+  const lines: string[] = [`Image server ${settings.baseUrl} (${summary.flavor}).`];
+  if (summary.current) lines.push(`Current model: ${summary.current}.`);
+  if (summary.models.length > 0) {
+    lines.push("Models on this host (pass an id as `model` to generate_image):");
+    for (const model of summary.models) {
+      lines.push(`  ${model.id} — ${model.label}${model.current ? " [current]" : ""}`);
+    }
+  }
+  if (summary.samplers.length > 0) lines.push(`Samplers: ${summary.samplers.join(", ")}.`);
+  if (summary.schedulers.length > 0) lines.push(`Schedulers: ${summary.schedulers.join(", ")}.`);
+  if (summary.defaults) {
+    const d = summary.defaults;
+    const bits: string[] = [];
+    if (d.steps !== null) bits.push(`steps ${d.steps}`);
+    if (d.cfg !== null) bits.push(`CFG ${d.cfg}`);
+    if (d.sampler) bits.push(`sampler ${d.sampler}`);
+    if (d.scheduler) bits.push(`scheduler ${d.scheduler}`);
+    if (d.width && d.height) bits.push(`size ${d.width}x${d.height}`);
+    if (bits.length > 0) lines.push(`Server defaults: ${bits.join(", ")}.`);
+  }
+  if (summary.limits.maxWidth || summary.limits.maxBatchCount) {
+    const bits: string[] = [];
+    if (summary.limits.maxWidth && summary.limits.maxHeight) {
+      bits.push(`largest ${summary.limits.maxWidth}x${summary.limits.maxHeight}`);
+    }
+    if (summary.limits.maxBatchCount) bits.push(`up to ${summary.limits.maxBatchCount} per call`);
+    lines.push(`Limits: ${bits.join(", ")}.`);
+  }
+  const lettuce: string[] = [];
+  if (settings.size) lettuce.push(`size ${settings.size}`);
+  const host = settings.defaults ?? DEFAULT_IMAGE_GENERATION_DEFAULTS;
+  if (host.steps !== null) lettuce.push(`steps ${host.steps}`);
+  if (host.cfg !== null) lettuce.push(`CFG ${host.cfg}`);
+  if (host.sampler) lettuce.push(`sampler ${host.sampler}`);
+  if (host.scheduler) lettuce.push(`scheduler ${host.scheduler}`);
+  if (settings.model) lettuce.push(`model ${settings.model}`);
+  lines.push(
+    lettuce.length > 0
+      ? `Lettuce defaults for this host (overridden per call): ${lettuce.join(", ")}.`
+      : "Lettuce sets no defaults for this host — calls use the server's own.",
+  );
+  if (summary.error) lines.push(`Note: ${summary.error}`);
+  return { text: lines.join("\n"), isError: false };
 }

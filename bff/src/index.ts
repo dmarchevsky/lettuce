@@ -110,7 +110,7 @@ import {
 } from "./http-rate-limit.ts";
 import { IMAGES_MOD_PATH, renderImagesMod } from "./images/mod.ts";
 import { registerImagesRoutes } from "./images/routes.ts";
-import { generateImageTool, ImagesSettingsStore } from "./images/service.ts";
+import { generateImageTool, ImagesSettingsStore, imageModelsTool } from "./images/service.ts";
 import { imagesConfigured } from "./images/settings.ts";
 import { handleInternalTools } from "./internal-tools/http.ts";
 import { type ModsIo, type RenderedMod, syncMods } from "./internal-tools/install.ts";
@@ -862,6 +862,7 @@ const toolHandlers: ReadonlyMap<string, ToolHandler> = new Map<string, ToolHandl
     "generate_image",
     (args, context) => generateImageTool(args, { settings: () => imagesSettings.load() }, context),
   ],
+  ["image_models", (args) => imageModelsTool(args, { settings: () => imagesSettings.load() })],
   ...bridgeHandlers(mcpCatalog, mcpClient, {
     url: config.google.mcpUrl,
     lostAccess: googleLostAccess,
@@ -1009,6 +1010,7 @@ async function renderAllMods(): Promise<RenderedMod[]> {
     source: renderImagesMod({
       enabled: config.features.images && imagesConfigured(images),
       port: config.port,
+      api: images.api,
     }),
   });
   // The providers mod mirrors the served model list, so it can only be
