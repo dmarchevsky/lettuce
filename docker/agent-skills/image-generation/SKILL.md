@@ -62,6 +62,7 @@ Override per task, not per taste.
 | Flux (flux1-dev, flux2-klein) | leave server default | default | default | follow the operator's host; cfg ~1–3.5 distilled |
 | **Qwen Image 2.1** (`qwen-image-21`) | **euler** | **~20** | **~1** | guidance-distilled: its server default CFG is 1 — prompt text renders well, say the exact words and their placement |
 | **Qwen Image 2.1 Turbo** (`qwen-image-21-turbo`) | **euler** | **8** | **1.0** | fixed 8-step sigma schedule lives server-side; ideal for previews |
+| **Z-Image-Turbo** (`z-image-turbo`) | `euler_a` / `euler` | **8** (16 max, for grain) | **~1** | distilled: at CFG 1 the negative prompt is ignored — skip it; karras-style schedules wreck it at 8 steps |
 
 Unknown recipe? Draw the way its family says, or preview at the server defaults and look.
 
