@@ -5,6 +5,20 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.53.0-letta_0.34.70] - 2026-12-05
+
+### Added
+- **A stable-diffusion.cpp server can drive `generate_image` too.** Choose the server type in
+  Settings → Image generation and the pane reads the machine: a Models card lists what the host
+  hosts (tap one to make it the default), with its samplers, schedulers and own defaults.
+- **Agents steer each sd.cpp draw — negative prompt, steps, guidance (CFG), sampler, scheduler,
+  model** — blank means "whatever is configured", Settings holds the per-host defaults, a new
+  `image_models` tool lets an agent ask the host itself, and a shipped `image-generation` skill
+  carries the per-family recipes (Z-Image-Turbo, Qwen Image 2.1, Flux, SD-style).
+- **Test draws render at a small preview size and name the parameters they used, and Request
+  timeout is configurable** — a modest GPU that needs ten real minutes gives preview proof in a
+  minute.
+
 ### Changed
 - **The dev-flow playbook (`.dev-flow/project.md`) reads as one set of rules again.** Contradictions
   removed (the `run` key no longer names a denied command; `--no-deps` is mandatory everywhere; a standing

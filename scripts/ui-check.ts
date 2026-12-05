@@ -4343,15 +4343,44 @@ try {
           : (await page.locator(".settings-content-title").innerText()) === "Image generation",
       );
       // The fields the operator needs, in the order that reads top to bottom, and
-      // the two verbs that make the setting real: Save and the test Draw.
+      // the two verbs that make the setting real: Save and the test Draw. The
+      // first field is the server-kind select, and the pane branches on it:
+      // sd-cpp swaps the key/model rows for the Models card and the generation
+      // defaults, so what is asserted follows the kind actually saved.
       const labels = (await page.locator(".settings-pane .field").allInnerTexts())
         .map((text) => text.trim().split("\n")[0] ?? "")
         .filter((text) => text.length > 0);
+      const kind = await page.locator(".settings-pane .field select").first().inputValue();
+      if (kind === "sd-cpp") {
+        check(
+          `the sd-cpp pane holds models, defaults, preview and timeout (${label})`,
+          labels.includes("Default model (recipe)") &&
+            labels.includes("Steps") &&
+            labels.includes("Preview size") &&
+            labels.includes("Request timeout") &&
+            !labels.includes("API key") &&
+            labels.at(-1) === "Prompt",
+          labels,
+        );
+      } else {
+        check(
+          `the section holds server type, endpoint, key, model, size and the test prompt (${label})`,
+          JSON.stringify(labels) ===
+            JSON.stringify([
+              "Server type",
+              "Endpoint URL",
+              "API key",
+              "Model",
+              "Default size",
+              "Request timeout",
+              "Prompt",
+            ]),
+          labels,
+        );
+      }
       check(
-        `the section holds endpoint, key, model, size and the test prompt (${label})`,
-        JSON.stringify(labels) ===
-          JSON.stringify(["Endpoint URL", "API key", "Model", "Default size", "Prompt"]),
-        labels,
+        `the server type offers both dialects (${label})`,
+        (await page.locator('.settings-pane .field select option[value="sd-cpp"]').count()) === 1,
       );
       check(
         `it has the toggle, Save and a test draw (${label})`,
@@ -4363,9 +4392,12 @@ try {
       );
       // The key never comes back from the server, so the field has to be a
       // password field whatever is stored — a readable key input here is a leak.
+      // (And on the sd-cpp kind there is no key field at all, by design.)
       check(
-        `the API key field is not readable (${label})`,
-        (await page.locator('.settings-pane .field input[type="password"]').count()) === 1,
+        `the API key field is a password field where it exists (${label})`,
+        kind === "sd-cpp"
+          ? (await page.locator('.settings-pane .field:has-text("API key")').count()) === 0
+          : (await page.locator('.settings-pane .field input[type="password"]').count()) === 1,
       );
       const { clipped } = await overflow(page);
       check(`the section does not overflow (${label})`, clipped.length === 0, { clipped });

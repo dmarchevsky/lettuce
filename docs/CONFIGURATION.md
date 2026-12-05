@@ -98,7 +98,7 @@ Other profiles are orthogonal to access:
 | `codex` | virtual: Settings → Codex workers — the CLI is in every app-server image, the token only decides whether the worker may run |
 | `claude` | virtual: Settings → Claude Code workers, same arrangement |
 | `pi` | virtual: Settings → Remote Pi — agents dispatch coding tasks to a `pi` install on another host over SSH (nothing installs on that host, and the program itself is configurable — `pi-bolt`, an absolute path, plus fixed flags); Tools gives an agent its own folder, command or host |
-| `images` | virtual: Settings → Image generation — the agents' `generate_image` tool, drawing through any OpenAI-compatible `/images/generations` endpoint you configure (nothing installs; the endpoint may be local or cloud) |
+| `images` | virtual: Settings → Image generation — the agents' `generate_image` tool, drawing through any OpenAI-compatible `/images/generations` endpoint or a stable-diffusion.cpp server you configure (nothing installs; the endpoint may be local or cloud) |
 
 Combine them with commas and keep any profile you already have when adding
 another: `COMPOSE_PROFILES=cloudflared,google,search,codex,claude,pi,images`.
@@ -369,14 +369,22 @@ backend's error, so switch them off in Settings → Web.
 ## Image generation
 
 Needs the `images` profile — virtual: nothing installs, the whole feature is
-Settings configuration. Agents get `generate_image` as a native tool, and the
-BFF draws through any OpenAI-compatible `POST {endpoint}/images/generations`
-server — OpenAI itself, a local stable-diffusion.cpp, LocalAI, a proxy. No
-endpoint ships with the stack: you point Settings → Image generation at one
-(endpoint root, optional bearer key, model id, default size), and its **Test
-draw** box is the reachability probe. The key is stored on the `bff-data` volume
-owner-only and is never sent back to the browser. Drawn pictures land in the
-agent's workspace under `generated/` and appear in the conversation itself.
+Settings configuration. Agents get `generate_image` (and `image_models` on a
+stable-diffusion.cpp host) as native tools, and the BFF draws through either
+dialect: `POST {endpoint}/images/generations` to any OpenAI-compatible server
+(OpenAI itself, LocalAI, a proxy — endpoint root, optional bearer key, model id,
+default size), or a **stable-diffusion.cpp** `sd-server`, whose model catalog,
+samplers, schedulers and own defaults the Settings pane reads and which takes
+per-call parameters — negative prompt, steps, CFG (guidance), sampler, scheduler,
+model recipe — carried in the server's documented extra-args extension. Settings
+keeps per-host generation defaults (blank fields stay the server's own), its
+**Test draw** renders at a smaller preview size as the reachability probe, and
+**Request timeout** covers slow hosts — over ten minutes is allowed. The key is
+stored on the `bff-data` volume owner-only, is never sent back to the browser, and
+is never sent to a stable-diffusion.cpp server, which has no auth. Drawn pictures
+land in the agent's workspace under `generated/` and appear in the conversation
+itself; the shipped `image-generation` skill carries the per-family parameter
+guidance (Z-Image-Turbo, Qwen Image 2.1, Flux, SD-style checkpoints).
 
 The same endpoint also draws **agent avatars**: Agent → Avatar → **Draw** takes a
 description, and the face joins the shared face library like an uploaded one does.

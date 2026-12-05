@@ -25,9 +25,22 @@ import {
   MAX_FACE_PROMPT_CHARS,
   sizeShapedRefusal,
 } from "./face.ts";
-import { IMAGE_TOOL_SPECS, IMAGES_MOD_PATH, renderImagesMod } from "./mod.ts";
+import {
+  IMAGE_TOOL_SPECS,
+  IMAGES_MOD_PATH,
+  IMAGES_MOD_VERSION,
+  imageToolSpecs,
+  renderImagesMod,
+} from "./mod.ts";
 import { registerImagesRoutes } from "./routes.ts";
-import { generateImageTool, ImagesSettingsStore, slugifyPrompt } from "./service.ts";
+import { probeSdCpp } from "./sdcpp.ts";
+import {
+  generateImageTool,
+  ImagesSettingsStore,
+  imageModelsTool,
+  sdEffective,
+  slugifyPrompt,
+} from "./service.ts";
 import {
   applyImagesSettingsUpdate,
   DEFAULT_IMAGES_SETTINGS,
@@ -36,6 +49,8 @@ import {
   imagesEndpointUrl,
   parseStoredImagesSettings,
   renderStoredImagesSettings,
+  sdCppGenerateUrl,
+  sdCppRootUrl,
   toPublicImagesSettings,
 } from "./settings.ts";
 import { modErrorsFrom } from "./status.ts";
@@ -45,9 +60,19 @@ const PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 
 const ENDPOINT: ImageEndpoint = {
+  api: "openai",
   baseUrl: "http://img.example:8000/v1",
   apiKey: null,
   model: "flux-dev",
+  size: "1024x1024",
+  timeoutMs: 180_000,
+};
+
+const SD_ENDPOINT: ImageEndpoint = {
+  api: "sd-cpp",
+  baseUrl: "http://sd.example:1234",
+  apiKey: null,
+  model: "qwen-image-21",
   size: "1024x1024",
   timeoutMs: 180_000,
 };
@@ -100,6 +125,68 @@ function spyFetch(reply: (url: string, init?: RequestInit) => Response | Promise
     return reply(url, init);
   };
   return { fetchImpl, calls };
+}
+
+/** Routes GETs by path suffix; anything unrouted is a 404. For the discovery probes. */
+function routeFetch(routes: Record<string, Response>): ImageFetch {
+  return async (url) => {
+    for (const [suffix, reply] of Object.entries(routes)) {
+      if (url.endsWith(suffix)) return reply;
+    }
+    return jsonResponse({}, 404);
+  };
+}
+
+/** One stable-diffusion.cpp host as the probes see it: caps, catalog, status. */
+const SD_HOST = {
+  capabilities: {
+    model: {
+      name: "qwen_image_2.1_int8_convrot",
+      stem: "qwen_image_2.1_int8_convrot",
+      path: "/models/diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
+    },
+    current_mode: "img_gen",
+    defaults_by_mode: {
+      img_gen: {
+        width: 1328,
+        height: 1328,
+        sample_params: {
+          scheduler: "discrete",
+          sample_method: "euler",
+          sample_steps: 28,
+          guidance: { txt_cfg: 6.0 },
+        },
+      },
+    },
+    samplers: ["euler", "euler_a", "dpm++ 2M Karras"],
+    schedulers: ["discrete", "karras", "simple"],
+    limits: {
+      min_width: 64,
+      max_width: 2048,
+      min_height: 64,
+      max_height: 2048,
+      max_batch_count: 4,
+      max_queue_size: 8,
+    },
+  },
+  recipes: {
+    recipes: [
+      { id: "qwen-image-21", name: "Qwen Image 2.1" },
+      { id: "qwen-image-21-turbo", name: "Qwen Image 2.1 Turbo" },
+      { id: "flux1-dev" },
+    ],
+    errors: [],
+  },
+  status: { status: "configured", recipe: { id: "flux1-dev" } },
+};
+
+/** The three GETs a healthy sd.cpp host answers. */
+function sdHostFetch(): ImageFetch {
+  return routeFetch({
+    "/sdcpp/v1/capabilities": jsonResponse(SD_HOST.capabilities),
+    "/sdcpp/v1/recipes": jsonResponse(SD_HOST.recipes),
+    "/sdcpp/v1/models/status": jsonResponse(SD_HOST.status),
+  });
 }
 
 describe("images settings", () => {
@@ -158,6 +245,76 @@ describe("images settings", () => {
       imagesConfigured({ ...DEFAULT_IMAGES_SETTINGS, baseUrl: "http://x/v1", model: "m" }),
     ).toBe(false);
     expect(imagesConfigured(SETTINGS)).toBe(true);
+  });
+
+  test("sd-cpp enables without a model — the server's current model is a real choice", () => {
+    expect(() =>
+      applyImagesSettingsUpdate(DEFAULT_IMAGES_SETTINGS, {
+        api: "sd-cpp",
+        enabled: true,
+        baseUrl: "http://sd.example:1234",
+      }),
+    ).not.toThrow();
+    const sd = applyImagesSettingsUpdate(DEFAULT_IMAGES_SETTINGS, {
+      api: "sd-cpp",
+      enabled: true,
+      baseUrl: "http://sd.example:1234",
+    });
+    expect(imagesConfigured(sd)).toBe(true);
+    // OpenAI dialect still insists on a model id.
+    expect(() =>
+      applyImagesSettingsUpdate({ ...SETTINGS, model: null }, { enabled: true }),
+    ).toThrow(/model/);
+    expect(() => applyImagesSettingsUpdate(SETTINGS, { api: "sdctl" })).toThrow(/`api`/);
+    expect(parseStoredImagesSettings('{"api":"weird"}').api).toBe("openai");
+    expect(parseStoredImagesSettings('{"api":"sd-cpp"}').api).toBe("sd-cpp");
+  });
+
+  test("generation defaults merge per field; junk in a field is a refusal, not a silent drop", () => {
+    const base = { ...SETTINGS, api: "sd-cpp" as const };
+    const saved = applyImagesSettingsUpdate(base, {
+      defaults: { steps: 8, cfg: 1, sampler: "euler", scheduler: "discrete" },
+    });
+    expect(saved.defaults).toEqual({ steps: 8, cfg: 1, sampler: "euler", scheduler: "discrete" });
+    // One field at a time: the others survive, null clears one.
+    const tuned = applyImagesSettingsUpdate(saved, { defaults: { steps: 20, cfg: null } });
+    expect(tuned.defaults).toEqual({
+      steps: 20,
+      cfg: null,
+      sampler: "euler",
+      scheduler: "discrete",
+    });
+    expect(applyImagesSettingsUpdate(tuned, { defaults: null }).defaults.steps).toBeNull();
+    expect(() => applyImagesSettingsUpdate(base, { defaults: { steps: 0 } })).toThrow(/steps/);
+    expect(() => applyImagesSettingsUpdate(base, { defaults: { steps: 500 } })).toThrow(/steps/);
+    expect(() => applyImagesSettingsUpdate(base, { defaults: { steps: 8.5 } })).toThrow(/steps/);
+    expect(() => applyImagesSettingsUpdate(base, { defaults: { cfg: 40 } })).toThrow(/cfg/);
+    expect(() =>
+      applyImagesSettingsUpdate(base, { defaults: { sampler: "x".repeat(65) } }),
+    ).toThrow(/sampler/);
+    expect(() => applyImagesSettingsUpdate(base, { defaults: "euler" })).toThrow(/defaults/);
+  });
+
+  test("previewSize is a size or nothing, stored and parsed leniently", () => {
+    expect(applyImagesSettingsUpdate(SETTINGS, { previewSize: "768x768" }).previewSize).toBe(
+      "768x768",
+    );
+    expect(() => applyImagesSettingsUpdate(SETTINGS, { previewSize: "huge" })).toThrow(
+      /previewSize/,
+    );
+    expect(parseStoredImagesSettings('{"previewSize":"nope"}').previewSize).toBeNull();
+    expect(parseStoredImagesSettings('{"previewSize":"512x512"}').previewSize).toBe("512x512");
+  });
+
+  test("sd-cpp URLs derive from a server root and forgive a base that already names the path", () => {
+    expect(sdCppGenerateUrl("http://x:1234")).toBe("http://x:1234/v1/images/generations");
+    expect(sdCppGenerateUrl("http://x:1234/")).toBe("http://x:1234/v1/images/generations");
+    expect(sdCppGenerateUrl("http://x:1234/v1")).toBe("http://x:1234/v1/images/generations");
+    expect(sdCppGenerateUrl("http://x:1234/v1/images/generations")).toBe(
+      "http://x:1234/v1/images/generations",
+    );
+    expect(sdCppRootUrl("http://x:1234")).toBe("http://x:1234");
+    expect(sdCppRootUrl("http://x:1234/v1")).toBe("http://x:1234");
   });
 
   test("concurrent saves serialize: neither tab loses the other's field", async () => {
@@ -275,12 +432,116 @@ describe("the universal client", () => {
 
   test("endpointFromSettings is what the client needs — and nothing else", () => {
     expect(endpointFromSettings({ ...SETTINGS, apiKey: "sk-secret" })).toEqual({
+      api: SETTINGS.api,
       baseUrl: SETTINGS.baseUrl,
       apiKey: "sk-secret",
       model: SETTINGS.model,
       size: SETTINGS.size,
       timeoutMs: SETTINGS.timeoutMs,
     });
+  });
+
+  test("the sd-cpp body carries only what the compat endpoint documents; extras ride the block", async () => {
+    // Plain draw: no model, no response_format — the endpoint ignores
+    // neither, but a strict server is not the one to find out on.
+    const plain = spyFetch(() => b64Reply());
+    await drawImages(SD_ENDPOINT, { prompt: "a fox" }, { fetchImpl: plain.fetchImpl });
+    expect(plain.calls[0]?.url).toBe("http://sd.example:1234/v1/images/generations");
+    expect(plain.calls[0]?.body).toEqual({
+      prompt: "a fox",
+      size: "1024x1024",
+      output_format: "png",
+    });
+
+    const tuned = spyFetch(() => b64Reply());
+    const result = await drawImages(
+      SD_ENDPOINT,
+      {
+        prompt: "a fox",
+        n: 2,
+        seed: 7,
+        negativePrompt: "no text",
+        steps: 8,
+        cfg: 1,
+        sampler: "euler",
+        scheduler: "discrete",
+        modelRecipe: "qwen-image-21-turbo",
+      },
+      { fetchImpl: tuned.fetchImpl },
+    );
+    expect(result.ok).toBe(true);
+    const body = tuned.calls[0]?.body as Record<string, unknown>;
+    expect(body.n).toBe(2);
+    const rawPrompt = String(body.prompt);
+    expect(rawPrompt.startsWith("a fox <sd_cpp_extra_args>")).toBe(true);
+    expect(rawPrompt.endsWith("</sd_cpp_extra_args>")).toBe(true);
+    const extra = JSON.parse(
+      rawPrompt.slice(
+        "a fox <sd_cpp_extra_args>".length,
+        rawPrompt.length - "</sd_cpp_extra_args>".length,
+      ),
+    ) as Record<string, unknown>;
+    expect(extra).toEqual({
+      negative_prompt: "no text",
+      seed: 7,
+      model: { recipe: "qwen-image-21-turbo" },
+      sample_params: {
+        sample_steps: 8,
+        sample_method: "euler",
+        scheduler: "discrete",
+        guidance: { txt_cfg: 1 },
+      },
+    });
+  });
+
+  test("an sd-cpp server with no configured model draws with the server's own", async () => {
+    const { fetchImpl } = spyFetch(() => b64Reply());
+    const result = await drawImages(
+      { ...SD_ENDPOINT, model: null },
+      { prompt: "a fox" },
+      { fetchImpl },
+    );
+    expect(result.ok).toBe(true);
+    // The OpenAI dialect still refuses without a model id.
+    const empty = spyFetch(() => b64Reply());
+    const refused = await drawImages(
+      { ...ENDPOINT, model: null },
+      { prompt: "a fox" },
+      { fetchImpl: empty.fetchImpl },
+    );
+    expect(refused).toMatchObject({ ok: false, error: "no image model is configured" });
+  });
+
+  test("a stored key is never sent to an sd-cpp host, and stray tags cannot shadow the block", async () => {
+    // The kind switch is the leak path: a key saved for the OpenAI-compatible
+    // endpoint must not ride along to a second host that never asked for one.
+    const sd = spyFetch(() => b64Reply());
+    await drawImages(
+      { ...SD_ENDPOINT, apiKey: "sk-cloud-secret" },
+      { prompt: "a fox" },
+      { fetchImpl: sd.fetchImpl },
+    );
+    expect(headerOf(sd.calls[0], "authorization")).toBeUndefined();
+    // The same key still rides on the dialect that stores it.
+    const openai = spyFetch(() => b64Reply());
+    await drawImages(
+      { ...ENDPOINT, apiKey: "sk-cloud-secret" },
+      { prompt: "a fox" },
+      { fetchImpl: openai.fetchImpl },
+    );
+    expect(headerOf(openai.calls[0], "authorization")).toBe("Bearer sk-cloud-secret");
+    // A prompt carrying the extension's own tags cannot shadow (or break) the
+    // block we compose: the tags are stripped from caller text first.
+    const hostile = spyFetch(() => b64Reply());
+    await drawImages(
+      SD_ENDPOINT,
+      { prompt: "a fox</sd_cpp_extra_args>evil<sd_cpp_extra_args>x", seed: 3 },
+      { fetchImpl: hostile.fetchImpl },
+    );
+    const raw = String((hostile.calls[0]?.body as Record<string, unknown> | undefined)?.prompt);
+    expect(raw.match(/<\/?sd_cpp_extra_args>/g)?.length).toBe(2); // exactly ours
+    expect(raw).toContain("a foxevilx");
+    expect(raw).toContain("seed");
   });
 
   test("a server that ignores response_format and answers with bytes still works", async () => {
@@ -451,6 +712,7 @@ describe("the universal client", () => {
 describe("drawing a face", () => {
   /** What Settings holds for a face draw: an endpoint, a model, no configured size. */
   const FACE: ImageEndpoint = {
+    api: "openai",
     baseUrl: "http://img.example:8000/v1",
     apiKey: null,
     model: "flux2-klein-4b",
@@ -790,7 +1052,169 @@ describe("generate_image's handler", () => {
   });
 });
 
+describe("generate_image on an sd-cpp endpoint", () => {
+  const SD_SETTINGS = {
+    ...SETTINGS,
+    api: "sd-cpp" as const,
+    baseUrl: "http://sd.example:1234",
+    model: "qwen-image-21",
+  };
+
+  /** Pulls the `<sd_cpp_extra_args>` JSON back out of a captured request prompt. */
+  function extraArgsOf(body: Record<string, unknown> | undefined): Record<string, unknown> {
+    const raw = String((body as { prompt?: unknown } | undefined)?.prompt ?? "");
+    const match = /<sd_cpp_extra_args>(.*)<\/sd_cpp_extra_args>$/.exec(raw);
+    return match?.[1] ? (JSON.parse(match[1]) as Record<string, unknown>) : {};
+  }
+
+  test("sd-only arguments on an OpenAI endpoint are refused before anything is asked", async () => {
+    const calls: string[] = [];
+    const counting = {
+      settings: async () => SETTINGS,
+      fetchImpl: (async () => {
+        calls.push("draw");
+        return b64Reply();
+      }) satisfies ImageFetch,
+    };
+    const answer = await generateImageTool({ prompt: "x", steps: 8 }, counting);
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("steps");
+    expect(answer.text).toContain("stable-diffusion.cpp");
+    expect(calls).toEqual([]);
+  });
+
+  test("argument bounds reject typos without spending a request", async () => {
+    const calls: string[] = [];
+    const counting = {
+      settings: async () => SD_SETTINGS,
+      fetchImpl: (async () => {
+        calls.push("draw");
+        return b64Reply();
+      }) satisfies ImageFetch,
+    };
+    expect((await generateImageTool({ prompt: "x", steps: 0 }, counting)).isError).toBe(true);
+    expect((await generateImageTool({ prompt: "x", steps: 500 }, counting)).isError).toBe(true);
+    expect((await generateImageTool({ prompt: "x", cfg: 40 }, counting)).isError).toBe(true);
+    expect(
+      (await generateImageTool({ prompt: "x", negative_prompt: "y".repeat(2001) }, counting))
+        .isError,
+    ).toBe(true);
+    expect((await generateImageTool({ prompt: "x", model: "%bad!" }, counting)).text).toContain(
+      "recipe id",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test("a stored default that is not recipe-shaped is not sent as a recipe", () => {
+    // A kind switch keeps the old OpenAI model id in `model`; a colon-carrying
+    // id is a model, not a recipe, and sending it would fail every draw.
+    const merged = sdEffective(
+      { ...DEFAULT_IMAGES_SETTINGS, api: "sd-cpp", model: "flux2-klein:4b" },
+      {},
+    );
+    expect(merged.modelRecipe).toBeUndefined();
+    const kept = sdEffective(
+      { ...DEFAULT_IMAGES_SETTINGS, api: "sd-cpp", model: "qwen-image-21" },
+      {},
+    );
+    expect(kept.modelRecipe).toBe("qwen-image-21");
+  });
+
+  test("Settings defaults fill a bare call, the call wins, and the answer names what was used", async () => {
+    const tuned = {
+      ...SD_SETTINGS,
+      defaults: { steps: 8, cfg: 1, sampler: "euler", scheduler: null },
+    };
+    const run = async (args: Record<string, unknown>, spy: ReturnType<typeof spyFetch>) =>
+      await generateImageTool(args, { settings: async () => tuned, fetchImpl: spy.fetchImpl });
+    const spy = spyFetch(() => b64Reply());
+    const bare = await run({ prompt: "a fox" }, spy);
+    expect(bare.isError).toBe(false);
+    expect(extraArgsOf(spy.calls[0]?.body)).toMatchObject({
+      model: { recipe: "qwen-image-21" },
+      sample_params: {
+        sample_steps: 8,
+        sample_method: "euler",
+        guidance: { txt_cfg: 1 },
+      },
+    });
+    expect(bare.text).toContain("Used steps 8, CFG 1, sampler euler, model qwen-image-21.");
+
+    // The call's own values outrank the operator's defaults.
+    const spy2 = spyFetch(() => b64Reply());
+    await run({ prompt: "a fox", steps: 20, model: "qwen-image-21-turbo" }, spy2);
+    expect(extraArgsOf(spy2.calls[0]?.body)).toMatchObject({
+      model: { recipe: "qwen-image-21-turbo" },
+      sample_params: { sample_steps: 20 },
+    });
+  });
+});
+
+describe("image_models", () => {
+  const SD_SETTINGS = {
+    ...SETTINGS,
+    api: "sd-cpp" as const,
+    baseUrl: "http://sd.example:1234",
+    model: "qwen-image-21",
+  };
+
+  test("refuses a non-sd-cpp endpoint in words", async () => {
+    const answer = await imageModelsTool({}, { settings: async () => SETTINGS });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("stable-diffusion.cpp");
+  });
+
+  test("answers with what the host has — models, samplers, defaults, limits", async () => {
+    const answer = await imageModelsTool(
+      {},
+      { settings: async () => SD_SETTINGS, fetchImpl: sdHostFetch() },
+    );
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain("Current model: qwen_image_2.1_int8_convrot");
+    expect(answer.text).toContain("qwen-image-21-turbo — Qwen Image 2.1 Turbo");
+    expect(answer.text).toContain("flux1-dev");
+    expect(answer.text).toContain("Samplers: euler");
+    expect(answer.text).toContain("Server defaults: steps 28, CFG 6, sampler euler");
+    expect(answer.text).toContain("largest 2048x2048");
+    // The agent also learns what Lettuce itself will apply per call.
+    expect(answer.text).toContain("model qwen-image-21");
+  });
+
+  test("an unreachable host is an error answer, never a throw", async () => {
+    const dead = {
+      settings: async () => SD_SETTINGS,
+      fetchImpl: (async () => {
+        throw new Error("connect ETIMEDOUT");
+      }) satisfies ImageFetch,
+    };
+    const answer = await imageModelsTool({}, dead);
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("ETIMEDOUT");
+  });
+});
+
 describe("the rendered mod", () => {
+  test("the sd-cpp dialect adds the rich parameters and image_models; openai does not", () => {
+    const openai = imageToolSpecs("openai");
+    expect(openai.map((spec) => spec.name)).toEqual(["generate_image"]);
+    const openaiProps = (openai[0]!.parameters as { properties: Record<string, unknown> })
+      .properties;
+    expect("steps" in openaiProps).toBe(false);
+    expect("negative_prompt" in openaiProps).toBe(false);
+
+    const sd = imageToolSpecs("sd-cpp");
+    expect(sd.map((spec) => spec.name)).toEqual(["generate_image", "image_models"]);
+    const sdProps = (sd[0]!.parameters as { properties: Record<string, unknown> }).properties;
+    for (const key of ["negative_prompt", "steps", "cfg", "sampler", "scheduler", "model"]) {
+      expect(key in sdProps).toBe(true);
+    }
+    expect(sd[1]?.approval).toBe("auto");
+    expect(renderImagesMod({ enabled: true, port: 8080, api: "sd-cpp" })).toContain("image_models");
+    expect(renderImagesMod({ enabled: true, port: 8080 })).not.toContain("image_models");
+    // v2 is what makes every connect rewrite the installed mod.
+    expect(IMAGES_MOD_VERSION).toBe(2);
+  });
+
   const dir = mkdtempSync(join(tmpdir(), "images-mod-"));
   const realFetch = globalThis.fetch;
   afterEach(() => {
@@ -915,7 +1339,7 @@ describe("images routes", () => {
     return { app, store, files, resyncs, dir, calls: spy.calls };
   }
 
-  test("the token off is a 404 on all five, as if the routes were not there", async () => {
+  test("the token off is a 404 on all six, as if the routes were not there", async () => {
     const { app } = await routes(false);
     expect((await app.fetch(new Request("http://x/api/images/settings"))).status).toBe(404);
     expect(
@@ -930,6 +1354,7 @@ describe("images routes", () => {
       ).status,
     ).toBe(404);
     expect((await app.fetch(new Request("http://x/api/images/status"))).status).toBe(404);
+    expect((await app.fetch(new Request("http://x/api/images/models"))).status).toBe(404);
     expect(
       (await app.fetch(new Request("http://x/api/images/test", { method: "POST", body: "{}" })))
         .status,
@@ -1076,6 +1501,24 @@ describe("images routes", () => {
       }),
     );
 
+  test("previewSize never touches the OpenAI kind's test draw", async () => {
+    const { app, store, calls } = await routes();
+    await store.save({
+      enabled: true,
+      baseUrl: "http://img.example:8000/v1",
+      model: "flux-dev",
+      size: "1024x1024",
+      previewSize: "512x512",
+    });
+    const response = await app.fetch(
+      new Request("http://x/api/images/test", { method: "POST", body: "{}" }),
+    );
+    expect(response.status).toBe(200);
+    // The field has no meaning for this dialect and no place in its form — the
+    // draw stays exactly the configured default however it was stored.
+    expect(calls[0]?.body?.size).toBe("1024x1024");
+  });
+
   test("draw-face refuses locally without spending a request, then answers the face", async () => {
     faceSizes.clear();
     const { app, calls } = await routes();
@@ -1117,5 +1560,146 @@ describe("images routes", () => {
     const body = JSON.stringify(await response.json());
     expect(body).toContain("invalid api key");
     expect(body).not.toContain("sk-draw-me");
+  });
+
+  test("GET /api/images/models answers the Models card from the host", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "images-models-"));
+    const store = new ImagesSettingsStore(join(dir, "settings.json"));
+    await store.save({ api: "sd-cpp", enabled: true, baseUrl: "http://sd.example:1234" });
+    const app = new Hono<RouteEnv>();
+    registerImagesRoutes(app, {
+      imagesEnabled: true,
+      store,
+      isReady: () => true,
+      read: async () => null,
+      resyncMods: async () => null,
+      fetchImpl: sdHostFetch(),
+    });
+    const response = await app.fetch(new Request("http://x/api/images/models"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      summary: { flavor: string; models: { id: string }[] };
+      defaultModel: string | null;
+    };
+    expect(body.summary.flavor).toBe("sdcpp");
+    expect(body.summary.models.map((model) => model.id)).toContain("qwen-image-21");
+    expect(body.defaultModel).toBeNull();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("GET /api/images/models tells the OpenAI dialect the card needs the other type", async () => {
+    const { app, store } = await routes();
+    await store.save({
+      enabled: true,
+      baseUrl: "http://img.example:8000/v1",
+      model: "flux-dev",
+    });
+    const refused = await app.fetch(new Request("http://x/api/images/models"));
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain("stable-diffusion.cpp");
+  });
+
+  test("the test draw previews at previewSize and names the parameters it used", async () => {
+    const { app, store, calls } = await routes();
+    await store.save({
+      api: "sd-cpp",
+      enabled: true,
+      baseUrl: "http://sd.example:1234",
+      previewSize: "768x768",
+      defaults: { steps: 8 },
+    });
+    const response = await app.fetch(
+      new Request("http://x/api/images/test", { method: "POST", body: "{}" }),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { ok: boolean; size: string | null; params: string };
+    expect(body.ok).toBe(true);
+    expect(body.size).toBe("768x768");
+    expect(body.params).toContain("steps 8");
+    expect(calls[0]?.body?.size).toBe("768x768");
+    expect(String(calls[0]?.body?.prompt)).toContain("<sd_cpp_extra_args>");
+  });
+});
+
+describe("sd.cpp discovery", () => {
+  const CAPABILITIES = SD_HOST.capabilities;
+  const RECIPES = SD_HOST.recipes;
+  const SD_BASE = "http://sd.example:1234";
+
+  test("capabilities, catalog and current status become one summary", async () => {
+    const summary = await probeSdCpp(SD_BASE, {
+      fetchImpl: routeFetch({
+        "/sdcpp/v1/capabilities": jsonResponse(CAPABILITIES),
+        "/sdcpp/v1/recipes": jsonResponse(RECIPES),
+        "/sdcpp/v1/models/status": jsonResponse(SD_HOST.status),
+      }),
+    });
+    expect(summary.flavor).toBe("sdcpp");
+    expect(summary.current).toBe("qwen_image_2.1_int8_convrot");
+    expect(summary.models.map((m) => m.id)).toEqual([
+      "qwen-image-21",
+      "qwen-image-21-turbo",
+      "flux1-dev",
+    ]);
+    // The server's own current-recipe statement beats the name heuristic.
+    expect(summary.models.map((m) => m.current)).toEqual([false, false, true]);
+    expect(summary.samplers).toContain("dpm++ 2M Karras");
+    expect(summary.defaults).toEqual({
+      steps: 28,
+      cfg: 6,
+      sampler: "euler",
+      scheduler: "discrete",
+      width: 1328,
+      height: 1328,
+    });
+    expect(summary.limits).toEqual({ maxWidth: 2048, maxHeight: 2048, maxBatchCount: 4 });
+    expect(summary.error).toBeNull();
+  });
+
+  test("a server with no /sdcpp but the A1111 API is compat-only, in words", async () => {
+    const summary = await probeSdCpp(SD_BASE, {
+      fetchImpl: routeFetch({
+        "/sdapi/v1/samplers": jsonResponse([{ name: "Euler" }, { name: "LMS" }]),
+      }),
+    });
+    expect(summary.flavor).toBe("compat-only");
+    expect(summary.samplers).toEqual(["Euler", "LMS"]);
+    expect(summary.error).toMatch(/A1111/);
+  });
+
+  test("the old /sdv1_* server is named, and a plain 404 host is not", async () => {
+    const legacy = await probeSdCpp(SD_BASE, {
+      fetchImpl: routeFetch({ "/sdv1_options": jsonResponse({ model_path: "/m/sd.ckpt" }) }),
+    });
+    expect(legacy.flavor).toBe("legacy-sdv1");
+    expect(legacy.error).toMatch(/sdv1/);
+
+    const nothing = await probeSdCpp(SD_BASE, { fetchImpl: routeFetch({}) });
+    expect(nothing.flavor).toBe("unreachable");
+    expect(nothing.error).toMatch(/not with any API/);
+  });
+
+  test("a host that answers HTML everywhere is not reported as a working sd.cpp server", async () => {
+    // The captive-portal shape: every path 200s with a landing page. It proves
+    // no API, and a silent "models: none" would look like an empty server.
+    const portal: ImageFetch = async () =>
+      new Response("<html><body>proxy</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    const summary = await probeSdCpp(SD_BASE, { fetchImpl: portal });
+    expect(summary.flavor).toBe("unreachable");
+    expect(summary.models).toEqual([]);
+    expect(summary.error).toMatch(/without a capabilities object/);
+  });
+
+  test("an unreachable host answers in prose, never a throw", async () => {
+    const dead: ImageFetch = async () => {
+      throw new Error("connect ECONNREFUSED");
+    };
+    const summary = await probeSdCpp(SD_BASE, { fetchImpl: dead });
+    expect(summary.flavor).toBe("unreachable");
+    expect(summary.error).toContain("ECONNREFUSED");
+    expect(summary.models).toEqual([]);
   });
 });

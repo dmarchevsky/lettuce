@@ -3,6 +3,7 @@ import { describeImagesStatus, type ImagesStatus } from "./images.ts";
 
 const BASE: ImagesStatus = {
   enabled: true,
+  api: "openai",
   configured: true,
   baseUrl: "http://192.0.2.10:8731/v1",
   model: "flux.1-dev",
@@ -43,5 +44,19 @@ describe("describeImagesStatus", () => {
     expect(describeImagesStatus({ ...BASE, baseUrl: "", model: null, configured: false })).toBe(
       "Not configured yet — an endpoint URL and a model are both required.",
     );
+  });
+
+  test("an sd-cpp host needs no model id — its current model is a real choice", () => {
+    const sd: ImagesStatus = {
+      ...BASE,
+      api: "sd-cpp",
+      baseUrl: "http://192.0.2.24:1234",
+      model: null,
+    };
+    expect(describeImagesStatus(sd)).toBe("Configured & ready.");
+    expect(
+      describeImagesStatus({ ...sd, baseUrl: "", configured: false }),
+      // The refusal names what this kind of endpoint actually requires.
+    ).toBe("Not configured yet — the endpoint URL is required.");
   });
 });

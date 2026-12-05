@@ -7,11 +7,13 @@
 
 import { MOD_DIAGNOSTICS_PATH, modErrorsIn } from "../internal-tools/mod-diagnostics.ts";
 import { IMAGES_MOD_PATH } from "./mod.ts";
-import { type ImagesSettings, imagesConfigured } from "./settings.ts";
+import { type ImagesServerApi, type ImagesSettings, imagesConfigured } from "./settings.ts";
 
 export interface ImagesStatus {
   /** The stored switch (the `images` compose token gates the routes entirely). */
   enabled: boolean;
+  /** Which dialect the endpoint speaks — the UI shows the sd-only blocks on this. */
+  api: ImagesServerApi;
   /** Enabled *and* complete enough to draw with — i.e. the tool exists. */
   configured: boolean;
   baseUrl: string;
@@ -40,6 +42,7 @@ export async function imagesStatus(options: {
   ]);
   return {
     enabled: settings.enabled,
+    api: settings.api,
     configured: imagesConfigured(settings),
     baseUrl: settings.baseUrl,
     model: settings.model,

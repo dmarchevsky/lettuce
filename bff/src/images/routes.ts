@@ -15,9 +15,11 @@
 import type { Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
-import { drawImages, endpointFromSettings, type ImageFetch } from "./client.ts";
+import { type DrawRequest, drawImages, endpointFromSettings, type ImageFetch } from "./client.ts";
 import { drawFace, FACE_STYLE_PREFIX, facePromptRefusal } from "./face.ts";
+import { probeSdCpp } from "./sdcpp.ts";
 import type { ImagesSettingsStore } from "./service.ts";
+import { describeSdParams, sdEffective } from "./service.ts";
 import {
   InvalidImagesSettingsError,
   imagesEndpointUsable,
@@ -89,9 +91,11 @@ export function registerImagesRoutes<Env extends RouteEnv>(
     return c.json(await imagesStatus({ settings: await store.load(), read }));
   });
 
-  // The reachability probe: one picture at the configured default size, with a
-  // fixed prompt, returned inline. An endpoint that answers this answers an
-  // agent's call; an error here is the server's own message, shown as typed.
+  // The reachability probe: one picture, with a fixed prompt, returned inline.
+  // On a stable-diffusion.cpp host it is also the *preview*: it renders at the
+  // optional smaller preview size and applies the operator's generation
+  // defaults, so a big model answers in seconds, and the answer names the
+  // parameters it actually used — "appropriate and quick", visible not assumed.
   app.post("/api/images/test", async (c) => {
     if (!imagesEnabled) return c.text(OFF, 404);
     const settings = await store.load();
@@ -106,19 +110,49 @@ export function registerImagesRoutes<Env extends RouteEnv>(
     }
     const body = (await c.req.json().catch(() => null)) as { prompt?: unknown } | null;
     const typed = typeof body?.prompt === "string" ? body.prompt.trim() : "";
-    const result = await drawImages(
-      endpointFromSettings(settings),
-      { prompt: typed || IMAGE_TEST_PROMPT, size: settings.size ?? undefined },
-      fetchOptions,
-    );
-    if (!result.ok) return c.json({ ok: false, error: result.error }, 502);
+    // The preview size is an sd-cpp affordance — the OpenAI kind has no such
+    // field in the form and its test draw stays exactly the configured default.
+    const size =
+      settings.api === "sd-cpp" ? (settings.previewSize ?? settings.size) : settings.size;
+    const request: DrawRequest = {
+      prompt: typed || IMAGE_TEST_PROMPT,
+      size: size ?? undefined,
+    };
+    if (settings.api === "sd-cpp") Object.assign(request, sdEffective(settings, {}));
+    const result = await drawImages(endpointFromSettings(settings), request, fetchOptions);
+    if (!result.ok) {
+      // The sheet shows the server's own words; a saved key must not ride along
+      // in them, whatever dialect drew.
+      const words =
+        settings.apiKey && result.error.includes(settings.apiKey)
+          ? result.error.split(settings.apiKey).join("[redacted]")
+          : result.error;
+      return c.json({ ok: false, error: words }, 502);
+    }
     const first = result.images[0]!;
     return c.json({
       ok: true,
       mediaType: first.mediaType,
-      size: settings.size,
+      size: result.size ?? size ?? null,
+      params: describeSdParams(request),
       dataUrl: `data:${first.mediaType};base64,${first.b64}`,
     });
+  });
+
+  // The Models card: what the sd.cpp host actually has. Read-only — a probe
+  // never queues a draw or switches a model; tapping a row in the UI is what
+  // sets the default recipe, and that only takes effect with the next Save.
+  app.get("/api/images/models", async (c) => {
+    if (!imagesEnabled) return c.text(OFF, 404);
+    const settings = await store.load();
+    if (settings.api !== "sd-cpp") {
+      return c.json({ error: "The model list needs a stable-diffusion.cpp server type." }, 400);
+    }
+    if (!imagesEndpointUsable(settings)) {
+      return c.json({ error: "Set the endpoint URL first — there is nothing to ask." }, 400);
+    }
+    const summary = await probeSdCpp(settings.baseUrl, fetchOptions);
+    return c.json({ summary, defaultModel: settings.model });
   });
 
   // The avatar sheet's Draw tab: one face from a description, returned inline as
