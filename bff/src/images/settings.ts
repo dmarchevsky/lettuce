@@ -15,21 +15,77 @@
  * route echoes it, only `hasKey` (the provider-store precedent).
  */
 
+/**
+ * Which dialect the configured endpoint speaks.
+ *
+ * - `openai` — the plain OpenAI-compatible `{base}/images/generations` server the
+ *   feature started with (OpenAI, Together, OVMS, LocalAI, halogen, …).
+ * - `sd-cpp` — a stable-diffusion.cpp `sd-server` (`{base}/v1/images/generations`
+ *   plus the native `/sdcpp/v1/*` discovery), whose rich parameters travel in the
+ *   documented `<sd_cpp_extra_args>` block embedded in the prompt
+ *   (`client.ts`, upstream `examples/server/api.md`).
+ */
+export type ImagesServerApi = "openai" | "sd-cpp";
+
+/**
+ * The operator's per-host generation policy for `sd-cpp` servers, applied to
+ * every draw and the test draw unless the call overrides it. Every field is
+ * optional: blank means "the server's own default", which is what the host was
+ * launched and tuned with — these fields exist to override it once instead of
+ * per call.
+ */
+export interface ImageGenerationDefaults {
+  steps: number | null;
+  cfg: number | null;
+  sampler: string | null;
+  scheduler: string | null;
+}
+
+export const DEFAULT_IMAGE_GENERATION_DEFAULTS: ImageGenerationDefaults = {
+  steps: null,
+  cfg: null,
+  sampler: null,
+  scheduler: null,
+};
+
+/** Bounds the tool reuses; a value outside them is a typo, not a style. */
+export const MIN_IMAGE_STEPS = 1;
+export const MAX_IMAGE_STEPS = 150;
+export const MIN_IMAGE_CFG = 0;
+export const MAX_IMAGE_CFG = 30;
+/** Sampler/scheduler names come from the server's own lists ("dpm++ 2M Karras"). */
+export const MAX_IMAGE_SAMPLER_NAME = 64;
+
 export interface ImagesSettings {
   /** Whether the tool exists at all (the `images` compose token must also be on). */
   enabled: boolean;
+  /** Which dialect the endpoint speaks; see `ImagesServerApi`. */
+  api: ImagesServerApi;
   /**
-   * Endpoint root, ending at `/v1` (or any path prefix that already points at
-   * the API root). The client joins `{baseUrl}/images/generations`; there is no
-   * baked default.
+   * Endpoint root. For `openai` it ends at `/v1` (or any path prefix that
+   * already points at the API root) and the client joins `{base}
+   * /images/generations`; for `sd-cpp` it is the server root and the client
+   * derives `/v1/images/generations` and the native discovery URLs from it.
+   * There is no baked default.
    */
   baseUrl: string;
   /** Sent as `Authorization: Bearer` when set; absent is legal for local servers. */
   apiKey: string | null;
-  /** Free text — the server's own model id. No default, because there is none. */
+  /**
+   * Free text — the server's own model id. Required for `openai` (the body
+   * needs it); on `sd-cpp` it is the default recipe id, and blank legally
+   * means "use whatever model the server currently has".
+   */
   model: string | null;
   /** Default `WxH` size, e.g. `1024x1024`. The server decides what is valid. */
   size: string | null;
+  /** sd-cpp operator policy over the server defaults; ignored for `openai`. */
+  defaults: ImageGenerationDefaults;
+  /**
+   * Optional smaller `WxH` for the Settings test draw, so a big model previews
+   * in seconds instead of minutes. Blank = the default size.
+   */
+  previewSize: string | null;
   /** Per-generation ceiling: local queues are slow. Bounds are checked on save. */
   timeoutMs: number;
 }
@@ -44,10 +100,13 @@ export const MAX_IMAGE_TIMEOUT_MS = 900_000;
 
 export const DEFAULT_IMAGES_SETTINGS: ImagesSettings = {
   enabled: false,
+  api: "openai",
   baseUrl: "",
   apiKey: null,
   model: null,
   size: null,
+  defaults: DEFAULT_IMAGE_GENERATION_DEFAULTS,
+  previewSize: null,
   timeoutMs: DEFAULT_IMAGE_TIMEOUT_MS,
 };
 
@@ -84,10 +143,13 @@ export function parseStoredImagesSettings(text: string | null): ImagesSettings {
   const record = raw as Record<string, unknown>;
   return {
     enabled: record.enabled === true,
+    api: apiOr(record.api),
     baseUrl: typeof record.baseUrl === "string" ? record.baseUrl.trim().replace(/\/+$/, "") : "",
     apiKey: trimmedOrNull(record.apiKey),
     model: trimmedOrNull(record.model),
     size: sizeOr(record.size),
+    defaults: defaultsOr(record.defaults),
+    previewSize: sizeOr(record.previewSize),
     timeoutMs: timeoutOr(record.timeoutMs, DEFAULT_IMAGE_TIMEOUT_MS),
   };
 }
@@ -96,6 +158,45 @@ export function parseStoredImagesSettings(text: string | null): ImagesSettings {
 function sizeOr(value: unknown): string | null {
   const size = trimmedOrNull(value);
   return size && IMAGE_SIZE.test(size) ? size : null;
+}
+
+function apiOr(value: unknown): ImagesServerApi {
+  return value === "sd-cpp" ? "sd-cpp" : "openai";
+}
+
+function stepsOr(value: unknown): number | null {
+  return Number.isInteger(value) &&
+    Number(value) >= MIN_IMAGE_STEPS &&
+    Number(value) <= MAX_IMAGE_STEPS
+    ? Number(value)
+    : null;
+}
+
+function cfgOr(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= MIN_IMAGE_CFG &&
+    value <= MAX_IMAGE_CFG
+    ? value
+    : null;
+}
+
+function samplerNameOr(value: unknown): string | null {
+  const name = trimmedOrNull(value);
+  return name && name.length <= MAX_IMAGE_SAMPLER_NAME ? name : null;
+}
+
+/** Lenient like the rest of the file: a partial or hand-edited block just drops
+ * the unusable fields, and an unusable block is nobody's policy. */
+function defaultsOr(value: unknown): ImageGenerationDefaults {
+  if (!value || typeof value !== "object") return DEFAULT_IMAGE_GENERATION_DEFAULTS;
+  const record = value as Record<string, unknown>;
+  return {
+    steps: stepsOr(record.steps),
+    cfg: cfgOr(record.cfg),
+    sampler: samplerNameOr(record.sampler),
+    scheduler: samplerNameOr(record.scheduler),
+  };
 }
 
 export function renderStoredImagesSettings(settings: ImagesSettings): string {
@@ -122,6 +223,12 @@ export function applyImagesSettingsUpdate(current: ImagesSettings, body: unknown
     }
     next.enabled = r.enabled;
   }
+  if ("api" in r) {
+    if (r.api !== "openai" && r.api !== "sd-cpp") {
+      throw new InvalidImagesSettingsError("`api` must be `openai` or `sd-cpp`");
+    }
+    next.api = r.api;
+  }
   if ("baseUrl" in r) {
     if (typeof r.baseUrl !== "string")
       throw new InvalidImagesSettingsError("`baseUrl` must be a string");
@@ -139,6 +246,63 @@ export function applyImagesSettingsUpdate(current: ImagesSettings, body: unknown
     }
     next.size = size;
   }
+  if ("previewSize" in r) {
+    if (r.previewSize !== null && typeof r.previewSize !== "string") {
+      throw new InvalidImagesSettingsError("`previewSize` must be a WxH string or null");
+    }
+    const size = trimmedOrNull(r.previewSize);
+    if (size && !IMAGE_SIZE.test(size)) {
+      throw new InvalidImagesSettingsError("`previewSize` must be WIDTHxHEIGHT, like 768x768");
+    }
+    next.previewSize = size;
+  }
+  if ("defaults" in r) {
+    if (r.defaults === null) {
+      next.defaults = DEFAULT_IMAGE_GENERATION_DEFAULTS;
+    } else {
+      if (!r.defaults || typeof r.defaults !== "object") {
+        throw new InvalidImagesSettingsError("`defaults` must be an object or null");
+      }
+      const d = r.defaults as Record<string, unknown>;
+      const merged = { ...next.defaults };
+      if ("steps" in d) {
+        if (d.steps === null) merged.steps = null;
+        else {
+          const steps = stepsOr(d.steps);
+          if (steps === null) {
+            throw new InvalidImagesSettingsError(
+              `\`steps\` must be an integer ${MIN_IMAGE_STEPS}..${MAX_IMAGE_STEPS} or null`,
+            );
+          }
+          merged.steps = steps;
+        }
+      }
+      if ("cfg" in d) {
+        if (d.cfg === null) merged.cfg = null;
+        else {
+          const cfg = cfgOr(d.cfg);
+          if (cfg === null) {
+            throw new InvalidImagesSettingsError(
+              `\`cfg\` must be a number ${MIN_IMAGE_CFG}..${MAX_IMAGE_CFG} or null`,
+            );
+          }
+          merged.cfg = cfg;
+        }
+      }
+      for (const key of ["sampler", "scheduler"] as const) {
+        if (!(key in d)) continue;
+        if (d[key] === null) merged[key] = null;
+        else {
+          const name = samplerNameOr(d[key]);
+          if (name === null) {
+            throw new InvalidImagesSettingsError(`\`${key}\` must be a short name or null`);
+          }
+          merged[key] = name;
+        }
+      }
+      next.defaults = merged;
+    }
+  }
   if ("timeoutMs" in r) {
     const ms = Number(r.timeoutMs);
     if (!Number.isInteger(ms) || ms < MIN_IMAGE_TIMEOUT_MS || ms > MAX_IMAGE_TIMEOUT_MS) {
@@ -155,7 +319,9 @@ export function applyImagesSettingsUpdate(current: ImagesSettings, body: unknown
     if (!next.baseUrl) {
       throw new InvalidImagesSettingsError("`baseUrl` is required to enable image generation");
     }
-    if (!next.model) {
+    // Only the OpenAI dialect needs a model id in the body; an sd.cpp server
+    // legally draws with its current model when no default recipe is set.
+    if (next.api === "openai" && !next.model) {
       throw new InvalidImagesSettingsError("`model` is required to enable image generation");
     }
   }
@@ -184,16 +350,35 @@ export function imagesConfigured(settings: ImagesSettings): boolean {
 }
 
 /**
- * Whether an endpoint and a model are known — everything a draw needs, minus the
- * switch. The Settings *test draw* is allowed on this, so the operator can prove
- * an endpoint answers before enabling the tool for the agents.
+ * Whether an endpoint is usable — everything a draw needs, minus the switch.
+ * The Settings *test draw* is allowed on this, so the operator can prove an
+ * endpoint answers before enabling the tool for the agents. `openai` needs a
+ * model id; `sd-cpp` can draw with the server's current model.
  */
 export function imagesEndpointUsable(settings: ImagesSettings): boolean {
-  return settings.baseUrl !== "" && settings.model !== null;
+  return settings.baseUrl !== "" && (settings.api === "sd-cpp" || settings.model !== null);
 }
 
 /** `{base}/images/generations`, tolerating a base that already names the path. */
 export function imagesEndpointUrl(baseUrl: string): string {
   const base = baseUrl.trim().replace(/\/+$/, "");
   return base.endsWith("/images/generations") ? base : `${base}/images/generations`;
+}
+
+/** The sd.cpp server root: `{base}` with a trailing `/v1` (if present) removed. */
+export function sdCppRootUrl(baseUrl: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  return base.endsWith("/v1") ? base.slice(0, -3) : base;
+}
+
+/**
+ * The sd.cpp OpenAI-compatible generation endpoint. `baseUrl` normally names
+ * the server root (`http://host:1234`); a base that already carries `/v1` or
+ * the full path is taken as typed, so an operator cannot get it wrong.
+ */
+export function sdCppGenerateUrl(baseUrl: string): string {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  if (base.endsWith("/images/generations")) return base;
+  if (base.endsWith("/v1")) return `${base}/images/generations`;
+  return `${base}/v1/images/generations`;
 }

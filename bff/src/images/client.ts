@@ -19,14 +19,14 @@
  *   (drop `n`, change the size) depends on the server's own wording.
  */
 
-import { type ImagesSettings, imagesEndpointUrl } from "./settings.ts";
+import { type ImagesSettings, imagesEndpointUrl, sdCppGenerateUrl } from "./settings.ts";
 
 export type ImageFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** What the client needs to know about the endpoint: the saved settings, minus `enabled`. */
 export type ImageEndpoint = Pick<
   ImagesSettings,
-  "baseUrl" | "apiKey" | "model" | "size" | "timeoutMs"
+  "api" | "baseUrl" | "apiKey" | "model" | "size" | "timeoutMs"
 >;
 
 export interface DrawRequest {
@@ -37,6 +37,18 @@ export interface DrawRequest {
   n?: number;
   /** Extension: only sent when the caller passed one. */
   seed?: number;
+  /** sd-cpp only (carried in the extra-args block): what to avoid. */
+  negativePrompt?: string;
+  /** sd-cpp only: sampling steps. */
+  steps?: number;
+  /** sd-cpp only: text guidance (CFG / txt_cfg). */
+  cfg?: number;
+  /** sd-cpp only: sampler name from the server's list. */
+  sampler?: string;
+  /** sd-cpp only: scheduler name from the server's list. */
+  scheduler?: string;
+  /** sd-cpp only: recipe id to draw with (also makes it the server's current model). */
+  modelRecipe?: string;
 }
 
 export interface DrawedImage {
@@ -73,6 +85,7 @@ const MAX_B64_CHARS = Math.ceil((MAX_IMAGE_BYTES * 4) / 3);
 
 export function endpointFromSettings(settings: ImagesSettings): ImageEndpoint {
   return {
+    api: settings.api,
     baseUrl: settings.baseUrl,
     apiKey: settings.apiKey,
     model: settings.model,
@@ -82,14 +95,49 @@ export function endpointFromSettings(settings: ImagesSettings): ImageEndpoint {
 }
 
 /**
- * The request body: the minimal universal shape and nothing else — no quality,
- * style, steps or guidance, because those are the fields servers reject.
+ * The `<sd_cpp_extra_args>` extension block (upstream `examples/server/api.md`):
+ * JSON with the native `sdcpp` schema, appended to the prompt, extracted by the
+ * server and stripped before generation. Only fields the call or the operator
+ * actually set are carried — an empty block is no block, so a plain draw stays a
+ * plain request. `seed` belongs in here for this dialect: the compat endpoint's
+ * top-level fields do not include it.
+ */
+export function sdCppExtraArgsBlock(request: DrawRequest): string | null {
+  const extra: Record<string, unknown> = {};
+  if (request.negativePrompt) extra.negative_prompt = request.negativePrompt;
+  if (request.seed !== undefined) extra.seed = request.seed;
+  if (request.modelRecipe) extra.model = { recipe: request.modelRecipe };
+  const sample: Record<string, unknown> = {};
+  if (request.steps !== undefined) sample.sample_steps = request.steps;
+  if (request.sampler) sample.sample_method = request.sampler;
+  if (request.scheduler) sample.scheduler = request.scheduler;
+  if (request.cfg !== undefined) sample.guidance = { txt_cfg: request.cfg };
+  if (Object.keys(sample).length > 0) extra.sample_params = sample;
+  if (Object.keys(extra).length === 0) return null;
+  return ` <sd_cpp_extra_args>${JSON.stringify(extra)}</sd_cpp_extra_args>`;
+}
+
+/**
+ * The request body. For `openai` it is the minimal universal shape and nothing
+ * else — no quality, style, steps or guidance, because those are the fields
+ * servers reject. For `sd-cpp` only the four fields the compat endpoint
+ * documents are sent (`model` and `response_format` are not among them and a
+ * strict server refuses what it does not know); everything richer rides the
+ * extra-args block inside `prompt`.
  */
 export function imageRequestBody(
   request: DrawRequest,
   endpoint: ImageEndpoint,
   size: string | null,
 ): Record<string, unknown> {
+  if (endpoint.api === "sd-cpp") {
+    const body: Record<string, unknown> = { prompt: request.prompt };
+    const block = sdCppExtraArgsBlock(request);
+    if (block) body.prompt = `${request.prompt}${block}`;
+    if (request.n !== undefined) body.n = request.n;
+    if (size) body.size = size;
+    return body;
+  }
   const body: Record<string, unknown> = {
     model: endpoint.model,
     prompt: request.prompt,
@@ -314,8 +362,14 @@ export async function drawImages(
   options: { fetchImpl?: ImageFetch; signal?: AbortSignal } = {},
 ): Promise<DrawResult> {
   const fetchImpl: ImageFetch = options.fetchImpl ?? fetch;
-  if (!endpoint.model) return { ok: false, error: "no image model is configured", status: null };
-  const url = imagesEndpointUrl(endpoint.baseUrl);
+  // An sd-cpp server names its current model server-side; drawing with it needs
+  // no configured id, so `model` is only mandatory for the OpenAI dialect.
+  if (endpoint.api !== "sd-cpp" && !endpoint.model)
+    return { ok: false, error: "no image model is configured", status: null };
+  const url =
+    endpoint.api === "sd-cpp"
+      ? sdCppGenerateUrl(endpoint.baseUrl)
+      : imagesEndpointUrl(endpoint.baseUrl);
   const size = request.size ?? endpoint.size ?? null;
   const linked = linkSignals(options.signal, endpoint.timeoutMs);
   const headers: Record<string, string> = { "content-type": "application/json" };
