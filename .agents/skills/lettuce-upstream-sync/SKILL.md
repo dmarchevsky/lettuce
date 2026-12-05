@@ -347,15 +347,19 @@ our code, and what the fix was:
   (the interface only — no new kind, so `readBackgroundProcesses` still sees them all), and
   `app-server-client.ts` (a request timeout rejects `AppServerRequestTimeoutError`, same message).
 - **the model catalog moved**: pi-ai `^1.5.2` → `^1.6.0`, resolving to 1.8.0. Recounted from the
-  lockfile-resolved copy: OpenRouter serves 412 chat models of its 528 ids (403 at 1.5.2), and the
+  lockfile-resolved copy: OpenRouter serves 412 chat models across 528 catalog entries — 523 distinct
+  ids, because five appear in both the chat and image catalogs (403 chat at 1.5.2) — and the
   eight types carrying a `connection` in `bff/src/providers/registry.ts` are still exactly the offered
   types whose catalog ids hold a `/`. `docs/CONFIGURATION.md` writes no counts and needed nothing; the
   registry comment now says that instead of quoting a catalog three releases stale.
-- The nightly ticket's "explicitly not moved" list was wrong about two files: `channels/gateway-supervisor.ts`
-  (launcher resolution moved into `utils/letta-cli-launcher.ts`) and `agent/skills.ts` (the skills move
-  above) both did move. What genuinely did not: `settings-path.ts`, `schedule-protocol.ts`,
-  `listener/interrupts.ts`, the channel state writers, `permissions/mode.ts`, the mods paths and sources,
-  and `send-agent-message.ts`.
+- The nightly ticket's "explicitly not moved" list was wrong about three files, not none:
+  `channels/gateway-supervisor.ts` (launcher resolution moved into `utils/letta-cli-launcher.ts`),
+  `agent/skills.ts` (the skills move above), and `tools/impl/send-agent-message.ts` — 126 insertions
+  (`antigravity` follow-ups, secret scrubbing, resume persistence), and it is **not on either watched
+  array**, so the script's report is silent about the very file the follow-up path in
+  `delegating-to-codex`/`…-claude-code` runs on. Worth adding to `BEHAVIOR_FILES` on the next sync.
+  What genuinely did not move: `settings-path.ts`, `schedule-protocol.ts`, `listener/interrupts.ts`,
+  the channel state writers, `permissions/mode.ts`, and the mods paths and sources.
 
 ### The 0.34.68 → 0.34.70 sync
 

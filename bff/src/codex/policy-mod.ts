@@ -4,9 +4,12 @@
  *
  * A Codex worker is not a tool of its own. Since letta-code 0.34.90 a model
  * reaches one with `Handoff` and `harness: "codex"`; the launcher split's
- * `subagent_type: "codex"` spelling survives only on the wire a browser drives
- * (`launch_subagent`, where `subagent-protocol-inbound.ts` translates it), and a
- * model that tries it on a tool is refused by `task-agent-selection.ts`. A
+ * `subagent_type: "codex"` spelling survives on the wire a browser drives
+ * (`launch_subagent`, translated in `subagent-protocol-inbound.ts`) and on a
+ * malformed tool call upstream refuses itself — and note that a hook like this
+ * one only ever sees tool calls (`tools/manager.ts`), so the wire path is not
+ * even visible here. The match is kept anyway: it costs nothing and our refusal
+ * reads better than upstream's. A
  * follow-up is `SendAgentMessage` to a `codex_<thread id>` agent;
  * a Claude Code worker is the same shape with `claude-code` and
  * `claude_<session id>` (letta-code `EXTERNAL_AGENT_ID_PREFIXES`,
