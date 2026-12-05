@@ -367,9 +367,7 @@ export function MessageList({
     // live child must receive a stable null, or every snapshot frame would
     // re-render — and re-parse the markdown of — the whole transcript.
     const liveEntry =
-      entry.kind === "tool_call" &&
-      entry.toolCallId &&
-      isDelegationTool(entry.toolName)
+      entry.kind === "tool_call" && entry.toolCallId && isDelegationTool(entry.toolName)
         ? liveByCall.get(entry.toolCallId)
         : undefined;
     const liveChild = liveEntry?.child ?? null;

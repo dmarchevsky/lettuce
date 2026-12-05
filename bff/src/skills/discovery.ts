@@ -261,7 +261,8 @@ export async function discoverBundled(
     errors.push(...result.errors);
     for (const skill of result.skills) if (!byId.has(skill.id)) byId.set(skill.id, skill);
   };
-  for (const subdir of BUNDLED_SUBDIRS) absorb(await discoverDir(fs, `${root}/${subdir}`, "bundled"));
+  for (const subdir of BUNDLED_SUBDIRS)
+    absorb(await discoverDir(fs, `${root}/${subdir}`, "bundled"));
   if (byId.size === 0) absorb(await discoverDir(fs, root, "bundled"));
   return {
     skills: sortSkills([...byId.values()])
