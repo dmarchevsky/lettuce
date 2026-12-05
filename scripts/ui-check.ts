@@ -4343,15 +4343,29 @@ try {
           : (await page.locator(".settings-content-title").innerText()) === "Image generation",
       );
       // The fields the operator needs, in the order that reads top to bottom, and
-      // the two verbs that make the setting real: Save and the test Draw.
+      // the two verbs that make the setting real: Save and the test Draw. The
+      // first field is the server-kind select; the sd-cpp-only blocks (Models
+      // card, generation defaults, preview size) only appear once that kind is
+      // saved, which a stack without a stable-diffusion host cannot show.
       const labels = (await page.locator(".settings-pane .field").allInnerTexts())
         .map((text) => text.trim().split("\n")[0] ?? "")
         .filter((text) => text.length > 0);
       check(
-        `the section holds endpoint, key, model, size and the test prompt (${label})`,
+        `the section holds server type, endpoint, key, model, size and the test prompt (${label})`,
         JSON.stringify(labels) ===
-          JSON.stringify(["Endpoint URL", "API key", "Model", "Default size", "Prompt"]),
+          JSON.stringify([
+            "Server type",
+            "Endpoint URL",
+            "API key",
+            "Model",
+            "Default size",
+            "Prompt",
+          ]),
         labels,
+      );
+      check(
+        `the server type offers both dialects (${label})`,
+        (await page.locator('.settings-pane .field select option[value="sd-cpp"]').count()) === 1,
       );
       check(
         `it has the toggle, Save and a test draw (${label})`,

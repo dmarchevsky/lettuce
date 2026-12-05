@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   describeImagesStatus,
+  fetchImageModels,
   fetchImagesSettings,
   fetchImagesStatus,
+  type ImageGenerationDefaults,
+  type ImagesModelsSummary,
+  type ImagesServerApi,
   type ImagesSettings,
   type ImagesSettingsUpdate,
   type ImagesStatus,
@@ -18,42 +22,97 @@ import { toast } from "./Toast.tsx";
 /** What the form holds while it is being edited; the key is typed, never read. */
 interface Draft {
   enabled: boolean;
+  api: ImagesServerApi;
   baseUrl: string;
   model: string;
   size: string;
+  previewSize: string;
+  /** Numbers stay strings in the form; blank means "the server's own default". */
+  steps: string;
+  cfg: string;
+  sampler: string;
+  scheduler: string;
   /** Write-only: a blank keeps the stored key, `clearApiKey` removes it. */
   apiKey: string;
   clearApiKey: boolean;
 }
 
+function defaultsToDraft(
+  defaults: ImageGenerationDefaults,
+): Pick<Draft, "steps" | "cfg" | "sampler" | "scheduler"> {
+  return {
+    steps: defaults.steps === null ? "" : String(defaults.steps),
+    cfg: defaults.cfg === null ? "" : String(defaults.cfg),
+    sampler: defaults.sampler ?? "",
+    scheduler: defaults.scheduler ?? "",
+  };
+}
+
 function draftOf(settings: ImagesSettings): Draft {
   return {
     enabled: settings.enabled,
+    api: settings.api,
     baseUrl: settings.baseUrl,
     model: settings.model ?? "",
     size: settings.size ?? "",
+    previewSize: settings.previewSize ?? "",
+    ...defaultsToDraft(settings.defaults),
     apiKey: "",
     clearApiKey: false,
   };
 }
 
+/** A numeric form field: blank is null, anything unparseable goes to the server as typed. */
+function numberOrNull(value: string): number | string | null {
+  const text = value.trim();
+  if (!text) return null;
+  const num = Number(text);
+  return Number.isFinite(num) ? num : text;
+}
+
 function isDirty(draft: Draft, settings: ImagesSettings): boolean {
+  const stored = defaultsToDraft(settings.defaults);
   return (
     draft.enabled !== settings.enabled ||
+    draft.api !== settings.api ||
     draft.baseUrl.trim() !== settings.baseUrl ||
     draft.model.trim() !== (settings.model ?? "") ||
     draft.size.trim() !== (settings.size ?? "") ||
+    draft.previewSize.trim() !== (settings.previewSize ?? "") ||
+    draft.steps.trim() !== stored.steps ||
+    draft.cfg.trim() !== stored.cfg ||
+    draft.sampler !== stored.sampler ||
+    draft.scheduler !== stored.scheduler ||
     draft.apiKey.trim() !== "" ||
     draft.clearApiKey
   );
 }
 
+/** The one-line hint under the Models card: what this host accepts and defaults to. */
+function modelHints(summary: ImagesModelsSummary): string {
+  const bits: string[] = [];
+  if (summary.samplers.length > 0) bits.push(`Samplers: ${summary.samplers.join(", ")}`);
+  if (summary.limits.maxWidth && summary.limits.maxHeight) {
+    bits.push(`up to ${summary.limits.maxWidth}x${summary.limits.maxHeight}`);
+  }
+  if (summary.defaults) {
+    const d: string[] = [];
+    if (summary.defaults.steps !== null) d.push(`steps ${summary.defaults.steps}`);
+    if (summary.defaults.cfg !== null) d.push(`CFG ${summary.defaults.cfg}`);
+    if (summary.defaults.sampler) d.push(summary.defaults.sampler);
+    if (d.length > 0) bits.push(`server defaults: ${d.join(", ")}`);
+  }
+  bits.push("fields left blank use the server's own defaults");
+  return bits.join(" · ");
+}
+
 /**
- * Settings → Image generation: the OpenAI-compatible endpoint every agent's
- * `generate_image` tool draws through (bff/src/images/). The tool is installed
- * as a letta-code mod the BFF writes, so a save applies at once (or as soon as
- * an agent exists), and the *test draw* below runs exactly what an agent's call
- * runs — it is the reachability probe, not a preview of something else.
+ * Settings → Image generation: the endpoint every agent's `generate_image` tool
+ * draws through (bff/src/images/). The tool is installed as a letta-code mod the
+ * BFF writes, so a save applies at once (or as soon as an agent exists). The
+ * endpoint is either OpenAI-compatible or a stable-diffusion.cpp server; on the
+ * sd.cpp kind this pane also shows what the host hosts (Models card), lets the
+ * operator set per-host generation defaults, and previews at a smaller size.
  */
 export function ImagesSection() {
   const [settings, setSettings] = useState<ImagesSettings | null>(null);
@@ -64,6 +123,9 @@ export function ImagesSection() {
   const [test, setTest] = useState<ImagesTestResult | null>(null);
   const [zoom, setZoom] = useState(false);
   const [busy, setBusy] = useState<"save" | "draw" | null>(null);
+  const [models, setModels] = useState<ImagesModelsSummary | null>(null);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelsBusy, setModelsBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -71,8 +133,10 @@ export function ImagesSection() {
       setSettings(loaded);
       setDraft(draftOf(loaded));
       setMessage(null);
+      return loaded;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
+      return null;
     }
   }, []);
 
@@ -86,18 +150,43 @@ export function ImagesSection() {
     }
   }, []);
 
+  const refreshModels = useCallback(async (baseUrl: string) => {
+    if (!baseUrl.trim()) return;
+    setModelsBusy(true);
+    setModelsError(null);
+    try {
+      const result = await fetchImageModels();
+      setModels(result.summary);
+    } catch (error) {
+      setModels(null);
+      setModelsError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setModelsBusy(false);
+    }
+  }, []);
+
   useEffect(() => {
-    void load();
+    void load().then((loaded) => {
+      if (loaded?.api === "sd-cpp" && loaded.baseUrl) void refreshModels(loaded.baseUrl);
+    });
     void loadStatus();
-  }, [load, loadStatus]);
+  }, [load, loadStatus, refreshModels]);
 
   const save = async () => {
     if (!draft) return;
     const update: ImagesSettingsUpdate = {
       enabled: draft.enabled,
+      api: draft.api,
       baseUrl: draft.baseUrl,
       model: draft.model,
       size: draft.size,
+      previewSize: draft.previewSize.trim() || null,
+      defaults: {
+        steps: numberOrNull(draft.steps),
+        cfg: numberOrNull(draft.cfg),
+        sampler: draft.sampler.trim() || null,
+        scheduler: draft.scheduler.trim() || null,
+      },
     };
     if (draft.clearApiKey) update.clearApiKey = true;
     else if (draft.apiKey.trim()) update.apiKey = draft.apiKey.trim();
@@ -109,6 +198,9 @@ export function ImagesSection() {
       toast(saved.pending ? SAVED_NO_AGENT : "Saved — generate_image is set for every agent");
       setMessage(null);
       await loadStatus();
+      if (saved.settings.api === "sd-cpp" && saved.settings.baseUrl) {
+        void refreshModels(saved.settings.baseUrl);
+      }
     } catch (error) {
       toast(
         `Could not save the image endpoint: ${error instanceof Error ? error.message : String(error)}`,
@@ -151,16 +243,23 @@ export function ImagesSection() {
   }
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const isSd = draft.api === "sd-cpp";
   const line = status ? describeImagesStatus(status, test) : null;
   const picture = test?.ok ? test.dataUrl : undefined;
+  const samplerOptions = Array.from(
+    new Set([draft.sampler, ...(models?.samplers ?? [])].filter((name) => name !== "")),
+  );
+  const schedulerOptions = Array.from(
+    new Set([draft.scheduler, ...(models?.schedulers ?? [])].filter((name) => name !== "")),
+  );
 
   return (
     <>
       <p className="muted small pad">
         Gives every agent the <code>generate_image</code> tool, in chats, crons and Telegram alike;
-        subagents do not get it. Pictures are drawn by any OpenAI-compatible image server (
-        <code>POST &lt;url&gt;/images/generations</code>) you point at below — a local server or a
-        cloud API. Nothing leaves this server except the prompt itself.
+        subagents do not get it. Draw with any OpenAI-compatible image server or a
+        stable-diffusion.cpp server — its models, samplers and defaults are read from the host
+        below. Nothing leaves this server except the prompt itself.
       </p>
 
       <div className="pad-x">
@@ -173,64 +272,238 @@ export function ImagesSection() {
         />
 
         <label className="field">
+          Server type
+          <select
+            value={draft.api}
+            onChange={(event) => set({ api: event.target.value as ImagesServerApi })}
+          >
+            <option value="openai">OpenAI-compatible (POST &lt;url&gt;/images/generations)</option>
+            <option value="sd-cpp">stable-diffusion.cpp server</option>
+          </select>
+          <span className="muted small">
+            Decides how draws are requested and what the endpoint must speak.
+          </span>
+        </label>
+
+        <label className="field">
           Endpoint URL
           <input
             value={draft.baseUrl}
-            placeholder="http://192.0.2.10:8731/v1"
+            placeholder={isSd ? "http://192.0.2.10:1234" : "http://192.0.2.10:8731/v1"}
             autoComplete="off"
             onChange={(event) => set({ baseUrl: event.target.value })}
           />
-          <span className="muted small">The image server&rsquo;s API root.</span>
-        </label>
-
-        <label className="field">
-          API key
-          <input
-            type="password"
-            value={draft.apiKey}
-            disabled={draft.clearApiKey}
-            placeholder={settings.hasKey ? "Saved — leave blank to keep" : "None (optional)"}
-            autoComplete="new-password"
-            onChange={(event) => set({ apiKey: event.target.value })}
-          />
           <span className="muted small">
-            Sent as a bearer token.
-            {settings.hasKey
-              ? " Saved — type to replace, or clear it below to remove."
-              : " Only servers that ask for one."}
+            {isSd
+              ? "The server’s address — its model catalog, samplers and generation API are used automatically."
+              : "The image server’s API root."}
           </span>
         </label>
-        {settings.hasKey ? (
-          <ToggleRow
-            title="Remove the saved key"
-            checked={draft.clearApiKey}
-            onChange={(clearApiKey) => set({ clearApiKey, apiKey: "" })}
-          />
+
+        {/* stable-diffusion.cpp servers have no auth; asking for a key here only
+            teaches operators to paste nonsense into it. */}
+        {!isSd ? (
+          <>
+            <label className="field">
+              API key
+              <input
+                type="password"
+                value={draft.apiKey}
+                disabled={draft.clearApiKey}
+                placeholder={settings.hasKey ? "Saved — leave blank to keep" : "None (optional)"}
+                autoComplete="new-password"
+                onChange={(event) => set({ apiKey: event.target.value })}
+              />
+              <span className="muted small">
+                Sent as a bearer token.
+                {settings.hasKey
+                  ? " Saved — type to replace, or clear it below to remove."
+                  : " Only servers that ask for one."}
+              </span>
+            </label>
+            {settings.hasKey ? (
+              <ToggleRow
+                title="Remove the saved key"
+                checked={draft.clearApiKey}
+                onChange={(clearApiKey) => set({ clearApiKey, apiKey: "" })}
+              />
+            ) : null}
+          </>
         ) : null}
+      </div>
 
-        <label className="field">
-          Model
-          <input
-            value={draft.model}
-            placeholder="Model id as the server names it, e.g. flux.1-dev"
-            autoComplete="off"
-            onChange={(event) => set({ model: event.target.value })}
-          />
-        </label>
+      {isSd ? (
+        <>
+          <p className="section-note">Models on this host</p>
+          <div className="pad-x">
+            {!draft.baseUrl.trim() ? (
+              <p className="muted small">Set the endpoint URL first — there is nothing to ask.</p>
+            ) : null}
+            {draft.baseUrl.trim() && models === null && !modelsError ? (
+              <p className="muted small">{modelsBusy ? "Asking the host…" : "No list yet."}</p>
+            ) : null}
+            {modelsError ? (
+              <p className="warning small" role="alert">
+                <span>{modelsError}</span>
+              </p>
+            ) : null}
+            {models ? (
+              <>
+                {models.models.length > 0 ? (
+                  <ul className="menu-list">
+                    {models.models.map((model) => (
+                      <li key={model.id}>
+                        <button
+                          type="button"
+                          className="menu-row"
+                          aria-current={draft.model === model.id ? "true" : undefined}
+                          onClick={() => set({ model: model.id })}
+                        >
+                          <span className="menu-row-text">
+                            <span className="menu-row-title">{model.label}</span>
+                            <span className="menu-row-desc">recipe {model.id}</span>
+                          </span>
+                          {model.current ? (
+                            <span className="pill ok">current</span>
+                          ) : draft.model === model.id ? (
+                            <span className="pill ok">default</span>
+                          ) : (
+                            <span className="pill">set default</span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {models.error ? (
+                  <p className="warning small" role="alert">
+                    <span>{models.error}</span>
+                  </p>
+                ) : null}
+                <p className="muted small">{modelHints(models)}</p>
+              </>
+            ) : null}
+            <div className="button-row">
+              <button
+                type="button"
+                className="button ghost"
+                disabled={modelsBusy || !draft.baseUrl.trim()}
+                onClick={() => void refreshModels(draft.baseUrl)}
+              >
+                {modelsBusy ? "Asking…" : "Refresh models"}
+              </button>
+            </div>
+          </div>
 
-        <label className="field">
-          Default size
-          <input
-            value={draft.size}
-            placeholder="1024x1024"
-            autoComplete="off"
-            onChange={(event) => set({ size: event.target.value })}
-          />
-          <span className="muted small">
-            Whatever this server accepts — e.g. 512x512, 1024x1024.
-          </span>
-        </label>
+          <p className="section-note">Generation defaults</p>
+          <div className="pad-x">
+            <label className="field">
+              Default model (recipe)
+              <input
+                value={draft.model}
+                placeholder="Blank = the server’s current model"
+                autoComplete="off"
+                onChange={(event) => set({ model: event.target.value })}
+              />
+              <span className="muted small">Used when a call doesn’t name a model.</span>
+            </label>
 
+            <label className="field">
+              Default size
+              <input
+                value={draft.size}
+                placeholder="1024x1024"
+                autoComplete="off"
+                onChange={(event) => set({ size: event.target.value })}
+              />
+              <span className="muted small">
+                Whatever this server accepts — e.g. 512x512, 1024x1024.
+              </span>
+            </label>
+
+            <label className="field">
+              Steps
+              <input
+                value={draft.steps}
+                placeholder="Server default — e.g. 8 for a fast draft"
+                inputMode="numeric"
+                onChange={(event) => set({ steps: event.target.value })}
+              />
+              <span className="muted small">
+                Blank keeps the server’s value; a set value applies to every draw unless the call
+                overrides it.
+              </span>
+            </label>
+
+            <label className="field">
+              Guidance (CFG)
+              <input
+                value={draft.cfg}
+                placeholder="Server default — e.g. 1 for Turbo, 6 for Qwen Image 2.1"
+                inputMode="decimal"
+                onChange={(event) => set({ cfg: event.target.value })}
+              />
+            </label>
+
+            <label className="field">
+              Sampler
+              <select
+                value={draft.sampler}
+                onChange={(event) => set({ sampler: event.target.value })}
+              >
+                <option value="">Server default</option>
+                {samplerOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              Scheduler
+              <select
+                value={draft.scheduler}
+                onChange={(event) => set({ scheduler: event.target.value })}
+              >
+                <option value="">Server default</option>
+                {schedulerOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </>
+      ) : (
+        <div className="pad-x">
+          <label className="field">
+            Model
+            <input
+              value={draft.model}
+              placeholder="Model id as the server names it, e.g. flux.1-dev"
+              autoComplete="off"
+              onChange={(event) => set({ model: event.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            Default size
+            <input
+              value={draft.size}
+              placeholder="1024x1024"
+              autoComplete="off"
+              onChange={(event) => set({ size: event.target.value })}
+            />
+            <span className="muted small">
+              Whatever this server accepts — e.g. 512x512, 1024x1024.
+            </span>
+          </label>
+        </div>
+      )}
+
+      <div className="pad-x">
         <div className="button-row">
           <button
             type="button"
@@ -262,6 +535,20 @@ export function ImagesSection() {
 
       <p className="section-note">Test draw</p>
       <div className="pad-x">
+        {isSd ? (
+          <label className="field">
+            Preview size
+            <input
+              value={draft.previewSize}
+              placeholder={draft.size.trim() || "768x768"}
+              autoComplete="off"
+              onChange={(event) => set({ previewSize: event.target.value })}
+            />
+            <span className="muted small">
+              Test draws render smaller on purpose and finish in seconds.
+            </span>
+          </label>
+        ) : null}
         <label className="field">
           Prompt
           <input
@@ -272,7 +559,10 @@ export function ImagesSection() {
               if (event.key === "Enter") void draw();
             }}
           />
-          <span className="muted small">The same call agents make, at the default size.</span>
+          <span className="muted small">
+            The same call agents make
+            {isSd ? " — the defaults above, at the preview size." : ", at the default size."}
+          </span>
         </label>
         <div className="button-row">
           <button
@@ -298,6 +588,13 @@ export function ImagesSection() {
       ) : null}
       {picture ? (
         <div className="pad-x">
+          {test?.params ? (
+            <p className="muted small">
+              Used {test.params}
+              {test.size ? ` at ${test.size}` : ""}
+              {test.durationSeconds ? ` — ${test.durationSeconds} s` : ""}.
+            </p>
+          ) : null}
           <div className="msg-images">
             <button
               type="button"

@@ -1,25 +1,54 @@
 /**
- * Settings → Image generation: the OpenAI-compatible endpoint every agent's
- * `generate_image` tool draws through (`bff/src/images/`). The settings live on
- * the BFF's own volume and the API key never comes back — `hasKey` says whether
- * one is stored, and saving a blank keeps it (the provider-store rule).
+ * Settings → Image generation: the endpoint every agent's `generate_image` tool
+ * draws through (`bff/src/images/`). The settings live on the BFF's own volume
+ * and the API key never comes back — `hasKey` says whether one is stored, and
+ * saving a blank keeps it (the provider-store rule).
  */
+
+/** Which dialect the endpoint speaks — the same discriminant the BFF stores. */
+export type ImagesServerApi = "openai" | "sd-cpp";
+
+/** The operator's per-host generation policy for sd.cpp servers; null = server default. */
+export interface ImageGenerationDefaults {
+  steps: number | null;
+  cfg: number | null;
+  sampler: string | null;
+  scheduler: string | null;
+}
 
 /** What a browser may see of the stored settings: no key, only `hasKey`. */
 export interface ImagesSettings {
   enabled: boolean;
+  api: ImagesServerApi;
   baseUrl: string;
   hasKey: boolean;
   model: string | null;
   size: string | null;
+  defaults: ImageGenerationDefaults;
+  previewSize: string | null;
   timeoutMs: number;
+}
+
+/** The settings PUT body: every field optional; steps/cfg may be raw strings. */
+export interface ImageGenerationDefaultsUpdate {
+  steps?: number | string | null;
+  cfg?: number | string | null;
+  sampler?: string | null;
+  scheduler?: string | null;
 }
 
 export interface ImagesSettingsUpdate {
   enabled?: boolean;
+  api?: ImagesServerApi;
   baseUrl?: string;
   model?: string | null;
   size?: string | null;
+  /**
+   * Numbers may arrive as raw strings: an unparseable value is sent as typed so
+   * the BFF's own bound message reaches the form, not a client-side guess.
+   */
+  defaults?: ImageGenerationDefaultsUpdate | null;
+  previewSize?: string | null;
   /** A non-empty string replaces the key; `clearApiKey` removes it. */
   apiKey?: string;
   clearApiKey?: boolean;
@@ -27,6 +56,8 @@ export interface ImagesSettingsUpdate {
 
 export interface ImagesStatus {
   enabled: boolean;
+  /** Which dialect the endpoint speaks — the UI shows the sd-only blocks on this. */
+  api: ImagesServerApi;
   /** Enabled *and* complete enough to draw with — i.e. the tool exists. */
   configured: boolean;
   baseUrl: string;
@@ -42,10 +73,31 @@ export interface ImagesTestResult {
   ok: boolean;
   mediaType?: string;
   size?: string | null;
+  /** The sd.cpp test draw names the parameters it used (null on the OpenAI kind). */
+  params?: string | null;
   dataUrl?: string;
   error?: string;
   /** Measured in the browser — the BFF keeps no history of test draws. */
   durationSeconds?: number;
+}
+
+/** What the read-only `/api/images/models` probe answers about an sd.cpp host. */
+export interface ImagesModelsSummary {
+  flavor: "sdcpp" | "compat-only" | "legacy-sdv1" | "unreachable";
+  current: string | null;
+  models: { id: string; label: string; current: boolean }[];
+  samplers: string[];
+  schedulers: string[];
+  limits: { maxWidth: number | null; maxHeight: number | null; maxBatchCount: number | null };
+  defaults: {
+    steps: number | null;
+    cfg: number | null;
+    sampler: string | null;
+    scheduler: string | null;
+    width: number | null;
+    height: number | null;
+  } | null;
+  error: string | null;
 }
 
 async function ok(response: Response): Promise<Response> {
@@ -82,8 +134,23 @@ export async function fetchImagesStatus(): Promise<ImagesStatus> {
 }
 
 /**
- * One draw at the configured default size, inline. A blank prompt asks for the
- * BFF's fixed test picture, so the box can be pressed without typing.
+ * The Models card: a read-only probe of the configured sd.cpp host. A refused
+ * probe throws with the server's own words, which is what the card shows.
+ */
+export async function fetchImageModels(): Promise<{
+  summary: ImagesModelsSummary;
+  defaultModel: string | null;
+}> {
+  const response = await ok(await fetch("/api/images/models"));
+  return (await response.json()) as {
+    summary: ImagesModelsSummary;
+    defaultModel: string | null;
+  };
+}
+
+/**
+ * One test draw at the preview (or default) size, inline. A blank prompt asks
+ * for the BFF's fixed test picture, so the box can be pressed without typing.
  */
 export async function testImageDraw(prompt: string): Promise<ImagesTestResult> {
   const started = Date.now();
@@ -113,6 +180,7 @@ function parseTestReply(body: unknown): ImagesTestResult | null {
     ok: record.ok,
     mediaType: typeof record.mediaType === "string" ? record.mediaType : undefined,
     size: typeof record.size === "string" ? record.size : null,
+    params: typeof record.params === "string" ? record.params : null,
     dataUrl: typeof record.dataUrl === "string" ? record.dataUrl : undefined,
     error: typeof record.error === "string" ? record.error : undefined,
   };
@@ -131,9 +199,13 @@ export function describeImagesStatus(
   test?: ImagesTestResult | null,
 ): string | null {
   // "Usable" minus the switch: enough to draw with, so the wording says what
-  // the toggle is holding back rather than claiming nothing is set.
-  const endpoint = status.baseUrl !== "" && status.model !== null;
-  if (!endpoint) return "Not configured yet — an endpoint URL and a model are both required.";
+  // the toggle is holding back rather than claiming nothing is set. An sd.cpp
+  // host legally draws with its current model, so it needs no model id here.
+  const endpoint = status.baseUrl !== "" && (status.api === "sd-cpp" || status.model !== null);
+  if (!endpoint)
+    return status.api === "sd-cpp"
+      ? "Not configured yet — the endpoint URL is required."
+      : "Not configured yet — an endpoint URL and a model are both required.";
   if (test && !test.ok) return `Last test draw failed: ${test.error ?? "the server refused."}`;
   const ready = test?.ok ? ` — last test draw took ${test.durationSeconds ?? 0} s` : "";
   return status.enabled
