@@ -8,8 +8,10 @@ description: 'lettuce external coding-worker mechanics: `subagent_type: "codex"`
 Loaded from `AGENTS.md`. letta-code spawns the real CLIs; a shim makes them fit this container, and the Settings switch decides whether they run at all.
 
 - **Codex workers: letta-code runs them, a shim makes them fit this container.** Since 0.33,
-  `Task` / `launch_subagent` accept `subagent_type: "codex"` and spawn `codex app-server
-  --stdio` from PATH (`tools/impl/external-coding-agent.ts`, `codex-app-server.ts`). Our
+  a worker launch accepts Codex and spawns `codex app-server --stdio` from PATH
+  (`tools/impl/external-coding-agent.ts`, `codex-app-server.ts`); since 0.34.90 the tool spelling is
+  `Handoff` with `harness: "codex"` (`subagent_type: "codex"` survives only on the wire launch, which
+  upstream translates — see `lettuce-upstream-sync`). Our
   app-server image (`docker/codex/Dockerfile`) installs the real CLI under `/opt/codex` **always**
   — there is no build-time coding token any more (`CODING_FEATURES` is gone), so a local image holds
   what the published one holds and a profile token is only the Settings gate — and always puts
@@ -79,7 +81,8 @@ Loaded from `AGENTS.md`. letta-code spawns the real CLIs; a shim makes them fit 
     `--worker …`, since 0.34.27) which our Settings sections do not use yet — it is the difference
     between a model picker and a free-text field.
 - **Claude Code workers: the same arrangement, minus the sandbox rewrite.** Since 0.33 upstream
-  also accepts `subagent_type: "claude-code"` and spawns `claude --print --input-format
+  also accepts a claude-code worker (`harness: "claude-code"` on a `Handoff` since 0.34.90) and spawns
+  `claude --print --input-format
   stream-json --output-format stream-json …` with the prompt on stdin
   (`tools/impl/claude-stream-session.ts`). The image installs the real CLI under
   `/opt/claude-code` always, like Codex above, and puts `docker/codex/claude-shim.mjs` on PATH as

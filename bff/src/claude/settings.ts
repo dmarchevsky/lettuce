@@ -1,8 +1,8 @@
 /**
  * Settings → Claude Code: what Claude Code subagent workers run against.
  *
- * letta-code starts `claude` (our shim, docker/codex) for `subagent_type:
- * "claude-code"` and hands it nothing but a prompt and a cwd. Claude Code has
+ * letta-code starts `claude` (our shim, docker/codex) when a `Handoff` names
+ * `harness: "claude-code"` and hands it nothing but a prompt and a cwd. Claude Code has
  * no config file for its endpoint — it reads `ANTHROPIC_BASE_URL`,
  * `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_MODEL` from the environment — so the
  * BFF keeps the saved settings as `lettuce.json` in Claude's config dir and

@@ -315,7 +315,7 @@ function WorkerPane(props: PaneProps & { family: "codex" | "claude" }) {
     <div className="pad-x">
       <p className="muted small">
         {access[family]
-          ? "Allowed — a Task may run this worker for this agent."
+          ? "Allowed — a Handoff may run this worker for this agent."
           : "Blocked — refused in every permission mode."}{" "}
         The endpoint, model and key are global, and runs are listed under Tasks.{" "}
         <button type="button" className="link inline" onClick={() => onOpenGlobalSettings(family)}>

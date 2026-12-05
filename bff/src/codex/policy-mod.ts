@@ -2,10 +2,12 @@
  * The mod that keeps Codex and Claude Code workers away from agents blocked in
  * Agent → Tools (`agents/tool-access.ts`).
  *
- * A Codex worker is not a tool of its own. Since letta-code 0.34.90 it is
- * `Handoff` with `harness: "codex"`; before the launcher split it was `Task` /
- * `Agent` with `subagent_type: "codex"`, and upstream still translates that
- * spelling. A follow-up is `SendAgentMessage` to a `codex_<thread id>` agent;
+ * A Codex worker is not a tool of its own. Since letta-code 0.34.90 a model
+ * reaches one with `Handoff` and `harness: "codex"`; the launcher split's
+ * `subagent_type: "codex"` spelling survives only on the wire a browser drives
+ * (`launch_subagent`, where `subagent-protocol-inbound.ts` translates it), and a
+ * model that tries it on a tool is refused by `task-agent-selection.ts`. A
+ * follow-up is `SendAgentMessage` to a `codex_<thread id>` agent;
  * a Claude Code worker is the same shape with `claude-code` and
  * `claude_<session id>` (letta-code `EXTERNAL_AGENT_ID_PREFIXES`,
  * `tools/schemas/Handoff.json`). So this is a mod permission, not a hidden

@@ -291,6 +291,72 @@ Protocol drift shows up two ways:
 - `@earendil-works/pi-ai` did **not** move across this range (`^1.5.2` at both tags) — no model-catalog
   recount, no `docs/CONFIGURATION.md` count edits.
 
+### The 0.34.70 → 0.34.90 sync
+
+**Twenty-seven watched files moved** (231 commits, 1 038 files) and every one of them had substantive
+change — a comment-and-whitespace-stripped diff found no pure-churn file in this range. What reached
+our code, and what the fix was:
+
+- **the launcher split.** `toolset-catalog.ts` deleted `Task` and ships `Handoff` (a coding-CLI worker,
+  named with `harness: "codex" | "claude-code" | …`) beside `Agent` (a local worker, `subagent_type`),
+  plus a new `ListAgents`. `utils/subagent-tool-names.ts` keeps `Task` as an alias of `Handoff`, and the
+  *wire* launch still translates `subagent_type: "codex"` into a harness
+  (`listener/subagent-protocol-inbound.ts`) — but a **model** passing `subagent_type: "codex"` to a tool
+  is now refused (`tools/impl/task-agent-selection.ts`), so every place that taught that spelling was
+  wrong: `docker/agent-skills/delegating-to-codex` and `…-claude-code` (these ship to agents, so agents
+  were being told to call a tool that no longer answers), the Agent → Tools copy, and
+  `bff/src/codex/policy-mod.ts` — whose argument-only match stopped matching a worker launch at all,
+  which is the per-agent Codex/Claude block silently stops blocking. `web/src/lib/working.ts`
+  `isDelegationTool` now carries all three launcher names, and no re-keying was needed for the nested
+  live child: `tools/manager.ts` `TOOL_CALL_ID_TOOLS` moved to `Handoff`/`Agent`, so the receipt still
+  carries the launcher's tool-call id. What upstream writes into a worker's transcript did **not**
+  change (`[subagent_type: codex]`, `writeTaskTranscriptStart`), so `bff/src/runs/task-logs.ts` and
+  `web/src/lib/task-runs.ts` needed nothing.
+- **the bundled-skills move.** `agent/skills.ts` `getBundledSkills()` reads `<package>/skills/shared`
+  (the four generation skills) and `<package>/skills/letta` (the rest) instead of one flat directory.
+  `bff/src/skills/discovery.ts` walks a root and keys ids on the relative path, so walking the parent
+  returns `letta/<name>`: every Skills row renames, and `LOCAL_AGENT_EXCLUDED_BUNDLED` stops hiding the
+  Cloud-only skills from local agents because that set matches the id. Both roots are walked now, the
+  flat one only as a fallback.
+- **the journaled turn recovery is opt-in, so it is dormant here.** `listener/state/journal-requested.ts`
+  gates the whole epoch-fenced group-commit journal on `LETTA_LISTENER_STATE_JOURNAL=1`, which
+  `docker/compose.yml` never sets — and when on, its state lives under `$HOME/.letta/listener-state*`
+  and a journal failure is `process.exit(1)`, so turning it on is a decision of its own, not a sync
+  detail. The BFF still sends no `terminal_consumer_id`. What *is* live in `connection-lifecycle.ts` is
+  per-connection queue ownership (`connection-owners`, `moveOwnedQueueItems`) in place of detaching
+  queue items — inert across the one permanent BFF connection — and `resume_interrupted_turn` is still
+  honoured (`listener/message-router.ts`).
+- **the local backend, our primary provider.** The post-turn compaction path is gone (a compaction
+  happens only before a model request) and one now carries a recompiled system prompt
+  (`LocalTurnCompaction.systemPrompt`); `LocalContextPressure` lost `phase` and `source`, which nothing
+  in `bff/src/session/turn-usage.ts` or `turn-errors.ts` read.
+- **the permission checker tightened.** A shell rule must match every segment of a compound command
+  (`matchAllShellSegments`), `ListAgents` joined the auto-allow list, and the safe-preset auto-approve
+  moved to `Agent` with no `agent_id`/`conversation_id`; a `Handoff` still asks, as a worker `Task` did.
+- **`websocket/app-server.ts`** answers 503 on HTTP *and* WS upgrades until app-server info resolves,
+  with `/healthz` and `/readyz` exempt — compose's healthcheck is unaffected and the BFF's retry loop
+  stays the only reactor to a not-yet-ready app-server.
+- **`mods/mod-engine.ts`** moved owner liveness to object identity plus a disposed-registry guard; the
+  render/reload contract files (`mod-sources.ts`, `types.ts`, `paths.ts`, the diagnostics file) did not
+  move, so the BFF-written mods needed nothing.
+- *typed and inert*: `protocol_v2.ts` (`DeviceStatus` extends a new `DeviceBackgroundProcessStatus`;
+  `SubagentSnapshot.launch_tool?: "dispatch"`), `subagent-protocol.ts` (`reasoning_effort` on a launch,
+  `persist_status`/`worker_session_id`/`notify_parent_on_completion` on a message, `worker_session_id`
+  on a stop — all optional, and `subagent_stop` gained no required argument), `app-server-info.ts`
+  (`subagent_message_persist_status`, `external_tool_foreground_yield`), `background-process-protocol.ts`
+  (the interface only — no new kind, so `readBackgroundProcesses` still sees them all), and
+  `app-server-client.ts` (a request timeout rejects `AppServerRequestTimeoutError`, same message).
+- **the model catalog moved**: pi-ai `^1.5.2` → `^1.6.0`, resolving to 1.8.0. Recounted from the
+  lockfile-resolved copy: OpenRouter serves 412 chat models of its 528 ids (403 at 1.5.2), and the
+  eight types carrying a `connection` in `bff/src/providers/registry.ts` are still exactly the offered
+  types whose catalog ids hold a `/`. `docs/CONFIGURATION.md` writes no counts and needed nothing; the
+  registry comment now says that instead of quoting a catalog three releases stale.
+- The nightly ticket's "explicitly not moved" list was wrong about two files: `channels/gateway-supervisor.ts`
+  (launcher resolution moved into `utils/letta-cli-launcher.ts`) and `agent/skills.ts` (the skills move
+  above) both did move. What genuinely did not: `settings-path.ts`, `schedule-protocol.ts`,
+  `listener/interrupts.ts`, the channel state writers, `permissions/mode.ts`, the mods paths and sources,
+  and `send-agent-message.ts`.
+
 ### The 0.34.68 → 0.34.70 sync
 
 **The nightly watch's zero-drift claim was a false green**: the GitHub compare API caps its
