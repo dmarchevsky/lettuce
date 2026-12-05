@@ -27,6 +27,7 @@ import {
 } from "./face.ts";
 import { IMAGE_TOOL_SPECS, IMAGES_MOD_PATH, renderImagesMod } from "./mod.ts";
 import { registerImagesRoutes } from "./routes.ts";
+import { probeSdCpp } from "./sdcpp.ts";
 import { generateImageTool, ImagesSettingsStore, slugifyPrompt } from "./service.ts";
 import {
   applyImagesSettingsUpdate,
@@ -1268,5 +1269,124 @@ describe("images routes", () => {
     const body = JSON.stringify(await response.json());
     expect(body).toContain("invalid api key");
     expect(body).not.toContain("sk-draw-me");
+  });
+});
+
+describe("sd.cpp discovery", () => {
+  const CAPABILITIES = {
+    model: {
+      name: "qwen_image_2.1_int8_convrot",
+      stem: "qwen_image_2.1_int8_convrot",
+      path: "/models/diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
+    },
+    current_mode: "img_gen",
+    defaults_by_mode: {
+      img_gen: {
+        width: 1328,
+        height: 1328,
+        sample_params: {
+          scheduler: "discrete",
+          sample_method: "euler",
+          sample_steps: 28,
+          guidance: { txt_cfg: 6.0 },
+        },
+      },
+    },
+    samplers: ["euler", "euler_a", "dpm++ 2M Karras"],
+    schedulers: ["discrete", "karras", "simple"],
+    limits: {
+      min_width: 64,
+      max_width: 2048,
+      min_height: 64,
+      max_height: 2048,
+      max_batch_count: 4,
+      max_queue_size: 8,
+    },
+  };
+  const RECIPES = {
+    recipes: [
+      { id: "qwen-image-21", name: "Qwen Image 2.1" },
+      { id: "qwen-image-21-turbo", name: "Qwen Image 2.1 Turbo" },
+      { id: "flux1-dev" },
+    ],
+    errors: [],
+  };
+
+  /** Routes the probe's GETs by path suffix; a missing route is a 404. */
+  function routeFetch(routes: Record<string, Response>): ImageFetch {
+    return async (url) => {
+      for (const [suffix, reply] of Object.entries(routes)) {
+        if (url.endsWith(suffix)) return reply;
+      }
+      return jsonResponse({}, 404);
+    };
+  }
+
+  const SD_BASE = "http://sd.example:1234";
+
+  test("capabilities, catalog and current status become one summary", async () => {
+    const summary = await probeSdCpp(SD_BASE, {
+      fetchImpl: routeFetch({
+        "/sdcpp/v1/capabilities": jsonResponse(CAPABILITIES),
+        "/sdcpp/v1/recipes": jsonResponse(RECIPES),
+        "/sdcpp/v1/models/status": jsonResponse({
+          status: "configured",
+          recipe: { id: "flux1-dev" },
+        }),
+      }),
+    });
+    expect(summary.flavor).toBe("sdcpp");
+    expect(summary.current).toBe("qwen_image_2.1_int8_convrot");
+    expect(summary.models.map((m) => m.id)).toEqual([
+      "qwen-image-21",
+      "qwen-image-21-turbo",
+      "flux1-dev",
+    ]);
+    // The server's own current-recipe statement beats the name heuristic.
+    expect(summary.models.map((m) => m.current)).toEqual([false, false, true]);
+    expect(summary.samplers).toContain("dpm++ 2M Karras");
+    expect(summary.defaults).toEqual({
+      steps: 28,
+      cfg: 6,
+      sampler: "euler",
+      scheduler: "discrete",
+      width: 1328,
+      height: 1328,
+    });
+    expect(summary.limits).toEqual({ maxWidth: 2048, maxHeight: 2048, maxBatchCount: 4 });
+    expect(summary.error).toBeNull();
+  });
+
+  test("a server with no /sdcpp but the A1111 API is compat-only, in words", async () => {
+    const summary = await probeSdCpp(SD_BASE, {
+      fetchImpl: routeFetch({
+        "/sdapi/v1/samplers": jsonResponse([{ name: "Euler" }, { name: "LMS" }]),
+      }),
+    });
+    expect(summary.flavor).toBe("compat-only");
+    expect(summary.samplers).toEqual(["Euler", "LMS"]);
+    expect(summary.error).toMatch(/A1111/);
+  });
+
+  test("the old /sdv1_* server is named, and a plain 404 host is not", async () => {
+    const legacy = await probeSdCpp(SD_BASE, {
+      fetchImpl: routeFetch({ "/sdv1_options": jsonResponse({ model_path: "/m/sd.ckpt" }) }),
+    });
+    expect(legacy.flavor).toBe("legacy-sdv1");
+    expect(legacy.error).toMatch(/sdv1/);
+
+    const nothing = await probeSdCpp(SD_BASE, { fetchImpl: routeFetch({}) });
+    expect(nothing.flavor).toBe("unreachable");
+    expect(nothing.error).toMatch(/not with any API/);
+  });
+
+  test("an unreachable host answers in prose, never a throw", async () => {
+    const dead: ImageFetch = async () => {
+      throw new Error("connect ECONNREFUSED");
+    };
+    const summary = await probeSdCpp(SD_BASE, { fetchImpl: dead });
+    expect(summary.flavor).toBe("unreachable");
+    expect(summary.error).toContain("ECONNREFUSED");
+    expect(summary.models).toEqual([]);
   });
 });
