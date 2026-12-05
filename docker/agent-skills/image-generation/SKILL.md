@@ -27,8 +27,10 @@ defaults and any per-host overrides are the operator's configuration — you ste
 ## The loop that wastes nothing
 
 1. **Ask once:** `image_models` on a host you have not drawn on yet.
-2. **Preview small**: draft at ~512–768 px and few steps (say 8) to check composition, text and
-   style. A full-size slow-model draw can take minutes; a preview takes seconds.
+2. **Preview small**: draft at 384–512 px and few steps (say 8) to check composition, text and
+   style. Generation time scales with pixel count — a full-size draw on a modest GPU can take
+   5–10 minutes while a 384 px preview is under a minute there (seconds on a big GPU). Never
+   burn minutes finding out the composition was wrong.
 3. **Look at the picture you got** — really look. Refine the prompt (or one parameter at a time),
    don't re-roll blindly.
 4. **Final render** at the real size. When a preview was right and you only want it bigger, keep
