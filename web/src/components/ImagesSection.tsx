@@ -32,6 +32,8 @@ interface Draft {
   cfg: string;
   sampler: string;
   scheduler: string;
+  /** Seconds, as typed; the save converts to ms. */
+  timeoutSec: string;
   /** Write-only: a blank keeps the stored key, `clearApiKey` removes it. */
   apiKey: string;
   clearApiKey: boolean;
@@ -56,6 +58,7 @@ function draftOf(settings: ImagesSettings): Draft {
     model: settings.model ?? "",
     size: settings.size ?? "",
     previewSize: settings.previewSize ?? "",
+    timeoutSec: String(Math.round(settings.timeoutMs / 1000)),
     ...defaultsToDraft(settings.defaults),
     apiKey: "",
     clearApiKey: false,
@@ -79,6 +82,7 @@ function isDirty(draft: Draft, settings: ImagesSettings): boolean {
     draft.model.trim() !== (settings.model ?? "") ||
     draft.size.trim() !== (settings.size ?? "") ||
     draft.previewSize.trim() !== (settings.previewSize ?? "") ||
+    draft.timeoutSec.trim() !== String(Math.round(settings.timeoutMs / 1000)) ||
     draft.steps.trim() !== stored.steps ||
     draft.cfg.trim() !== stored.cfg ||
     draft.sampler !== stored.sampler ||
@@ -188,6 +192,12 @@ export function ImagesSection() {
         scheduler: draft.scheduler.trim() || null,
       },
     };
+    // An unparseable value is sent as typed so the BFF's own bound message
+    // reaches the form, same policy as steps/cfg.
+    const secs = Number(draft.timeoutSec.trim());
+    if (draft.timeoutSec.trim() && Math.round(secs * 1000) !== (settings?.timeoutMs ?? 0)) {
+      update.timeoutMs = Number.isFinite(secs) ? Math.round(secs * 1000) : draft.timeoutSec.trim();
+    }
     if (draft.clearApiKey) update.clearApiKey = true;
     else if (draft.apiKey.trim()) update.apiKey = draft.apiKey.trim();
     setBusy("save");
@@ -518,6 +528,19 @@ export function ImagesSection() {
       )}
 
       <div className="pad-x">
+        <label className="field">
+          Request timeout
+          <input
+            value={draft.timeoutSec}
+            placeholder="180"
+            inputMode="numeric"
+            onChange={(event) => set({ timeoutSec: event.target.value })}
+          />
+          <span className="muted small">
+            Seconds a draw may take before it counts as failed — a big model, a small GPU or a cold
+            model load can need 300 and more.
+          </span>
+        </label>
         <div className="button-row">
           <button
             type="button"

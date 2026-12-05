@@ -49,6 +49,8 @@ export interface ImagesSettingsUpdate {
    */
   defaults?: ImageGenerationDefaultsUpdate | null;
   previewSize?: string | null;
+  /** Seconds→ms the draw waits for the server; may be a raw string so the server's own bound message surfaces. */
+  timeoutMs?: number | string | null;
   /** A non-empty string replaces the key; `clearApiKey` removes it. */
   apiKey?: string;
   clearApiKey?: boolean;
