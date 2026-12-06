@@ -5,6 +5,18 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.54.0-letta_0.34.90] - 2026-12-05
+
+### Changed
+- **The agent runtime is Letta Code 0.34.90 (was 0.34.70)** — twenty upstream releases: subagent
+  launches are journaled and steerable, and the packaged skills now ship in shared roots.
+  - A coding handoff the agent delegates (Codex, Claude Code) still reads as its own card —
+    `Codex: <the job>` with live nested output — and turning a worker off for an agent still refuses it
+    with our own reason, not a raw launcher error.
+  - Packaged skills are listed under their plain names again, and none of the cloud-only generation
+    skills is offered to a local agent.
+  - The OpenRouter picker offers about thirty more models (412 of its catalog, up from 403).
+
 ## [v0.53.1-letta_0.34.70] - 2026-12-05
 
 ### Fixed

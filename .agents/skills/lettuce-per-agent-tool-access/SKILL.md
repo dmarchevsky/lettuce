@@ -23,7 +23,8 @@ Loaded from `AGENTS.md`. Settings decide what exists; this narrows who is offere
   - **Denying a call:** `letta.permissions.register({ check(event) })` sees `event.agentId` and
     `event.args`. Its `deny` replaces the built-in decision in `checkPermissionWithHooks`, in
     **every** permission mode, Unrestricted included. A Codex worker is not a tool of its own;
-    it is `subagent_type: "codex"` on Task/Agent, plus `SendAgentMessage` to `codex_<uuid>` for
+    it is a `Handoff` naming `harness: "codex"` (before 0.34.90: `subagent_type: "codex"` on
+    Task/Agent), plus `SendAgentMessage` to `codex_<uuid>` for
     follow-ups (same shape for Claude Code with `"claude-code"` and `claude_<uuid>`). So
     `lettuce-agent-policy.mjs` (`bff/src/codex/policy-mod.ts`) matches on the
     arguments, not the tool name.

@@ -191,6 +191,39 @@ describe("discoverBundled", () => {
       ["two", "second"],
     ]);
   });
+
+  test("the 0.34.90 two-root layout keeps every id bare", async () => {
+    // `<package>/skills/shared` + `<package>/skills/letta` since 0.34.90, where the
+    // tree used to be flat. Walked from the parent, the same files would come back
+    // as `letta/scheduling-tasks` — and the hidden set, keyed on the id, would stop
+    // hiding anything.
+    const files: Record<string, string> = {
+      "/p/letta/scheduling-tasks/SKILL.md": "---\nname: scheduling-tasks\ndescription: cron\n---\n",
+      "/p/shared/image-generation/SKILL.md":
+        "---\nname: image-generation\ndescription: pictures\n---\n",
+      "/p/letta/nested/deep-memory/SKILL.md": "---\nname: deep-memory\ndescription: deep\n---\n",
+    };
+    const fs = upstreamSkillFs({
+      async list(dir) {
+        const prefix = `${dir}/`;
+        const children = Object.keys(files)
+          .filter((p) => p.startsWith(prefix))
+          .map((p) => p.slice(prefix.length).split("/"));
+        const folders = [...new Set(children.filter((c) => c.length > 1).map((c) => c[0] ?? ""))];
+        const names = children.filter((c) => c.length === 1).map((c) => c[0] ?? "");
+        return children.length ? { folders, files: names } : null;
+      },
+      read: async (path) => files[path] ?? "",
+    });
+    const bundled = await discoverBundled(fs, "/p");
+    expect(bundled.skills.map((s) => s.id)).toEqual([
+      "deep-memory",
+      "image-generation",
+      "scheduling-tasks",
+    ]);
+    // And the generation skill is one a local agent must not see.
+    expect(LOCAL_AGENT_EXCLUDED_BUNDLED.has("image-generation")).toBe(true);
+  });
 });
 
 describe("parseFrontmatter", () => {

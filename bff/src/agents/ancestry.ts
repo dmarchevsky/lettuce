@@ -21,7 +21,7 @@ export const ANCESTRY_TTL_MS = 10 * 60_000;
 /**
  * How many agents' chains are remembered at once.
  *
- * Keyed by agent id, and every `Task` spawn mints a new subagent id, so without
+ * Keyed by agent id, and every delegation mints a new subagent id, so without
  * a ceiling this grows for the life of the process — the one unbounded map in a
  * BFF meant to run for weeks. Evicting only costs the next `agent_retrieve`.
  */

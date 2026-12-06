@@ -1,8 +1,8 @@
 /**
  * Settings → Codex: what Codex subagent workers run against.
  *
- * letta-code starts `codex` (our shim, docker/codex) for `subagent_type:
- * "codex"` and hands it nothing but a prompt and a cwd, so everything else —
+ * letta-code starts `codex` (our shim, docker/codex) when a `Handoff` names
+ * `harness: "codex"` and hands it nothing but a prompt and a cwd, so everything else —
  * endpoint, model, key — has to be in Codex's own `$CODEX_HOME/config.toml`.
  * The BFF owns that file: it keeps the settings the user saved as
  * `lettuce.json` and renders `config.toml` and `auth.json` from them, all over

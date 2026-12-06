@@ -156,3 +156,23 @@ describe("native web tools", () => {
     });
   });
 });
+
+describe("delegating to a child run", () => {
+  test("a Handoff subtitles its harness, the older launchers their preset", () => {
+    expect(summarize("Handoff", '{"harness":"codex","description":"fix flaky test"}')).toEqual({
+      headline: "fix flaky test",
+      subtitle: "codex",
+    });
+    expect(summarize("Agent", '{"subagent_type":"recall","description":"recall"}')).toEqual({
+      headline: "recall",
+      subtitle: "recall",
+    });
+    expect(summarize("Task", '{"description":"research flights"}')).toEqual({
+      headline: "research flights",
+    });
+  });
+
+  test("a delegation with nothing to say shows no line", () => {
+    expect(summarize("Handoff", '{"harness":"codex"}')).toBeNull();
+  });
+});

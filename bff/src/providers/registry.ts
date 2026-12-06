@@ -94,8 +94,15 @@ export const PROVIDER_TYPES: readonly ProviderType[] = [
     keyOptional: false,
   },
   // Cloud — hosted, so a key is always expected. A type with `connection` is one
-  // whose catalog names models `vendor/model` (in letta-code 0.34.21's bundled
-  // pi-ai catalog: OpenRouter 463 of 464 ids, Groq 5 of 7, every id of the rest).
+  // whose catalog names models `vendor/model` — the mod refuses such an id
+  // (`modModelIdProblem`), so the type goes through the app-server's own connection
+  // instead. Which types those are moves with the pi-ai catalog the pinned
+  // letta-code bundles and nothing checks it, so the rule is written and the list is
+  // not: recounted at the 0.34.90 pin (pi-ai 1.8.0), the eight types below carrying
+  // a `connection` are exactly the offered ones whose catalog ids hold a "/", and
+  // OpenRouter serves 412 chat models of its 528 — 403 at the previous pin, and
+  // numbers like these have rotted every time one was written down, which is why
+  // docs/CONFIGURATION.md declines to state them at all.
   {
     id: "openai",
     label: "OpenAI",
