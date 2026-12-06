@@ -9,15 +9,22 @@
 # volume across recreates, so a settings change there would never land.
 use_default_settings:
   engines:
-    # Probed from a residential IP (2026-09-28, this image): bing, brave and
-    # yahoo answer; duckduckgo and qwant return CAPTCHA (ddg-mcp, with its
-    # browser-TLS fallback, stays the BFF's fallback instead); mojeek is inactive
-    # upstream (proof-of-work CAPTCHA); google needs JavaScript. The vertical
-    # engines only answer their own categories (it, science).
+    # Engines are kept by what they do from a real IP. Probed from a residential IP
+    # (2026-09-28, image 2026.10.23): bing, brave and yahoo answer; qwant returns CAPTCHA;
+    # mojeek is inactive upstream (proof-of-work CAPTCHA); google needs JavaScript.
+    # brave left at the 2026.12.4 bump: upstream disabled it because its results came back
+    # behind a cloaking redirect (searxng/searxng#6971), and a re-enabled brave hands the
+    # agent hostless links (measured: http:///go/v1/…). duckduckgo joined in its place — the
+    # same upstream release fixed its engine (#6946), it answers with clean URLs, and if a
+    # residential IP gets a CAPTCHA that only adds an unresponsive engine, which is exactly
+    # the condition that already sends the BFF to ddg-mcp.
+    # The vertical engines only answer their own categories (it, science).
     keep_only:
       - bing
-      - brave
+      - duckduckgo
       - yahoo
+      # Registers only with general.contact_url set; it answers in infoboxes, which the BFF
+      # does not read today.
       - wikipedia
       - github
       - stackoverflow
@@ -31,6 +38,10 @@ engines:
     disabled: false
 
 general:
+  # Required since the 2026.12.4 bump: Wikipedia's engine refuses to register without a
+  # contact and puts it in the User-Agent, as Wikimedia's policy asks. A public URL rather
+  # than a personal address, because this file is in the repo.
+  contact_url: https://github.com/dmarchevsky/lettuce
   instance_name: lettuce-web-search
   enable_metrics: false
 
