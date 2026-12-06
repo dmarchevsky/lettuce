@@ -357,7 +357,9 @@ our code, and what the fix was:
   `agent/skills.ts` (the skills move above), and `tools/impl/send-agent-message.ts` — 126 insertions
   (`antigravity` follow-ups, secret scrubbing, resume persistence), and it is **not on either watched
   array**, so the script's report is silent about the very file the follow-up path in
-  `delegating-to-codex`/`…-claude-code` runs on. Worth adding to `BEHAVIOR_FILES` on the next sync.
+  `delegating-to-codex`/`…-claude-code` runs on. It is on `BEHAVIOR_FILES` now — added at the 0.34.93
+  sync with the two built-in local provider records (`pi-llama-cpp-provider.ts`,
+  `pi-local-endpoint-provider.ts`), whose explicit `compat` #6161 handed to pi-ai's `detectCompat`.
   What genuinely did not move: `settings-path.ts`, `schedule-protocol.ts`, `listener/interrupts.ts`,
   the channel state writers, `permissions/mode.ts`, and the mods paths and sources.
 

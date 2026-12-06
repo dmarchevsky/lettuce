@@ -129,6 +129,16 @@ BEHAVIOR_FILES=(
   # Where a turn's reported usage comes from, including the client-side api_cost_usd the
   # local backend now fills in (bff/src/session/turn-usage.ts reads this shape).
   "src/backend/dev/provider-turn-executor.ts"
+  # The built-in llama-cpp / local-endpoint provider records. #6161 handed their explicit `compat`
+  # (maxTokensField, supportsStore, supportsUsageInStreaming) to pi-ai's detectCompat; a Settings ->
+  # Providers model goes through the mod route instead, so only a `llama.cpp/...` handle trip
+  # would show it here.
+  "src/backend/dev/pi-llama-cpp-provider.ts"
+  "src/backend/dev/pi-local-endpoint-provider.ts"
+  # The follow-up and steering call the delegating-to-codex / …-claude-code agent skills tell an
+  # agent to use, and the call bff/src/codex/policy-mod.ts guards. Silent here means the steer path
+  # moved without a word.
+  "src/tools/impl/send-agent-message.ts"
 )
 
 # The connections serve the catalog bundled in this package: which hosts name
