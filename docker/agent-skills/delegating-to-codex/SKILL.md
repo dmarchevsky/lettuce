@@ -1,6 +1,6 @@
 ---
 name: delegating-to-codex
-description: Load this before handing a self-contained coding job (write or fix code, run tests, refactor, investigate a repo) to a Codex worker with the Agent/Task tool and subagent_type "codex" — it says how to launch one, how to follow up or steer it, and what to do when Codex workers are disabled.
+description: Load this before handing a self-contained coding job (write or fix code, run tests, refactor, investigate a repo) to a Codex worker with the Handoff tool and harness "codex" — it says how to launch one, how to follow up or steer it, and what to do when Codex workers are disabled.
 ---
 
 # Delegating coding work to a Codex worker
@@ -20,16 +20,23 @@ memory, your skills or a conversation with the user — the worker has none of t
 
 ## Launching
 
-Use your Agent/Task tool with `subagent_type: "codex"`, a short `description`, and a `prompt`
-that stands alone: the worker sees nothing of this conversation. Say which directory and files,
-what "done" means (e.g. "tests pass"), and what to report back.
+Use your **Handoff** tool with `harness: "codex"`, `fork_context: false`, a short `description`, and
+a `prompt` that stands alone. Say which directory and files, what "done" means (e.g. "tests pass"),
+and what to report back. `fork_context: false` matters: a Handoff defaults to inheriting this
+conversation's context, which is the opposite of a self-contained job and just spends the worker's
+window on your chat. `Handoff` is the tool for any coding CLI; `Agent` is for a local Letta subagent
+and will not start Codex — the older spelling (`Task`/`Agent` with `subagent_type: "codex"`) is gone
+and upstream refuses it.
 
 - It always runs in the background; its result arrives later as a task notification.
-- Do not use `mcp: { inherit: true }`: it only forwards your per-agent MCP list, which is empty
-  here. If the worker needs web search or another shared MCP server, say so in the prompt and
-  give it the wrapper: `sh /root/.letta/skills/mcp-servers/scripts/mcp.sh` (see the
-  `mcp-servers` skill for its commands). It runs in the same container, so it can call it.
-- Do not pass `agent_id` or `conversation_id` — Codex workers cannot take them.
+- A worker inherits your per-agent MCP list, and in this install that list is empty — the shared
+  servers live behind a wrapper script instead. So if it needs web search or another shared MCP
+  server, say so in the prompt and give it the wrapper:
+  `sh /root/.letta/skills/mcp-servers/scripts/mcp.sh` (see the `mcp-servers` skill for its commands).
+  It runs in the same container, so it can call it. `Handoff`'s `mcp` argument only opts out of, or
+  narrows, what you already inherit; it cannot grant a server you do not have.
+- Do not pass `agent_id` or `conversation_id` — `Handoff` reserves them. A follow-up to a run that
+  already exists goes through `SendAgentMessage` instead.
 
 ## Following up
 

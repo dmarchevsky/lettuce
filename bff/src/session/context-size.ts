@@ -28,7 +28,7 @@ import {
  *
  * Compacting must happen before that, and for a little more reason than one:
  * the summariser is itself a request carrying the whole transcript, with the
- * model's own `max_tokens` (`letta-code src/backend/local/compaction.ts:398`),
+ * model's own `max_tokens` (`letta-code src/backend/local/compaction.ts`),
  * so it needs room for its output too plus its instruction. Hence the budget
  * `max(M + 4 096, reserve)`, and the compact point `T = C − budget`.
  *

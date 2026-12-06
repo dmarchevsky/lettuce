@@ -211,10 +211,12 @@ export function summarizeToolCall(
     }
 
     case "Task":
-    case "Agent": {
+    case "Agent":
+    case "Handoff": {
       const description = str(args, "description") || str(args, "prompt");
       if (!description) return null;
-      const subagent = str(args, "subagent_type");
+      // A Handoff names its runner with `harness`; the older launchers use subagent_type.
+      const subagent = str(args, "harness") || str(args, "subagent_type");
       return {
         headline: description,
         ...(subagent ? { subtitle: subagent } : {}),

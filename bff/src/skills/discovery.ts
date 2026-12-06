@@ -81,6 +81,7 @@ export const LOCAL_AGENT_EXCLUDED_BUNDLED = new Set([
   "managing-shared-memory",
   "music-generation",
   "speech-generation",
+  "video-generation",
   "working-across-computers",
 ]);
 
@@ -236,17 +237,38 @@ export async function discoverSkills(
   return { skills, errors };
 }
 
+/**
+ * Where the packaged skills live, in the order upstream reads them
+ * (`letta-code src/agent/skills.ts` `getBundledSkills`): since 0.34.90 the
+ * layout is `<package>/skills/shared/<name>` (the generation skills) and
+ * `<package>/skills/letta/<name>` (the rest), where it used to be flat.
+ * Each is its own discovery root so a skill keeps its bare directory name as its
+ * id — walked from the parent, every id gains a `shared/` or `letta/` prefix,
+ * and both the hidden set above and everything the UI passes back key on the id.
+ * The flat root is only walked when neither new root holds anything, which is
+ * what keeps a `LETTA_BUNDLED_SKILLS_DIR` pointing at an older tree working.
+ */
+const BUNDLED_SUBDIRS = ["shared", "letta"];
+
 /** Bundled skills for the cache: parsed, filtered, stripped of the private flag. */
 export async function discoverBundled(
   fs: SkillFs,
   root: string = BUNDLED_SKILLS_DIR,
 ): Promise<{ skills: DiscoveredSkill[]; errors: SkillDiscoveryError[] }> {
-  const result = await discoverDir(fs, root, "bundled");
+  const byId = new Map<string, ParsedSkill>();
+  const errors: SkillDiscoveryError[] = [];
+  const absorb = (result: { skills: ParsedSkill[]; errors: SkillDiscoveryError[] }) => {
+    errors.push(...result.errors);
+    for (const skill of result.skills) if (!byId.has(skill.id)) byId.set(skill.id, skill);
+  };
+  for (const subdir of BUNDLED_SUBDIRS)
+    absorb(await discoverDir(fs, `${root}/${subdir}`, "bundled"));
+  if (byId.size === 0) absorb(await discoverDir(fs, root, "bundled"));
   return {
-    skills: sortSkills(result.skills)
+    skills: sortSkills([...byId.values()])
       .filter((skill) => !skill.disableModelInvocation)
       .map(({ disableModelInvocation: _, ...skill }) => skill),
-    errors: result.errors,
+    errors,
   };
 }
 
