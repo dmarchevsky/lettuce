@@ -5,10 +5,15 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
-## [v0.54.2-letta_0.34.90] - 2026-12-05
+## [v0.54.3-letta_0.34.90] - 2026-12-05
 
 ### Fixed
 - SearXNG 2026.10.23 → 2026.12.4 — the search sidecar behind `web_search`. Brave leaves the engine list: upstream disabled it at this release because its results now come back behind a cloaking redirect, so a link from it would lead an agent nowhere. DuckDuckGo takes its place (upstream repaired that engine in the same window), so a search still reaches three engines. The settings now also name a contact URL, which Wikipedia's engine requires to load at all. Search container only; recreating it interrupts a search in flight, nothing else.
+
+## [v0.54.2-letta_0.34.90] - 2026-12-05
+
+### Fixed
+- **Claude Code 2.1.327 → 2.1.337** — ten releases for the coding worker an agent delegates a task to. The two things our worker depends on were checked on both versions rather than assumed: the sign-in preflight answers identically (endpoint token, subscription token, and the new `oat02-` prefix), and the streaming interface it runs over is unchanged, including the line that acknowledges a task was taken. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
 
 ## [v0.54.1-letta_0.34.90] - 2026-12-05
 

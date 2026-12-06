@@ -279,7 +279,7 @@ the app-server's own handshake, the sidecars from the tag compose pulled.
 |---|---|---|
 | `LETTA_CODE_VERSION` | `0.34.90` | the letta-code release — app-server image, channel gateway image, and the `@letta-ai/letta-code` the UI was built against. Set it in the environment if you must, never in `docker/.env`: Compose reads that file ahead of these defaults, so a leftover there wins quietly and survives every later sync |
 | `CODEX_VERSION` | `0.174.0` | the Codex CLI worker |
-| `CLAUDE_CODE_VERSION` | `2.1.327` | the Claude Code CLI worker |
+| `CLAUDE_CODE_VERSION` | `2.1.337` | the Claude Code CLI worker |
 | `GH_VERSION` | `2.102.0` | GitHub CLI, used by the `WatchPR` tool |
 | `WORKSPACE_MCP_VERSION` | `2.5.0` | the workspace MCP server |
 | `SEARXNG_VERSION` | `2026.12.4-e734a72f5` | `searxng/searxng` image tag |
