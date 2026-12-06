@@ -10,14 +10,15 @@
 use_default_settings:
   engines:
     # Engines are kept by what they do from a real IP. Probed from a residential IP
-    # (2026-09-28, image 2026.10.23): bing, brave and yahoo answer; qwant returns CAPTCHA;
-    # mojeek is inactive upstream (proof-of-work CAPTCHA); google needs JavaScript.
-    # brave left at the 2026.12.4 bump: upstream disabled it because its results came back
-    # behind a cloaking redirect (searxng/searxng#6971), and a re-enabled brave hands the
-    # agent hostless links (measured: http:///go/v1/…). duckduckgo joined in its place — the
-    # same upstream release fixed its engine (#6946), it answers with clean URLs, and if a
-    # residential IP gets a CAPTCHA that only adds an unresponsive engine, which is exactly
-    # the condition that already sends the BFF to ddg-mcp.
+    # (2026-09-28, image 2026.10.23): bing, brave and yahoo answer; duckduckgo and qwant
+    # return CAPTCHA; mojeek is inactive upstream (proof-of-work CAPTCHA); google needs
+    # JavaScript. brave left at the 2026.12.4 bump: upstream disabled it because its results
+    # came back behind a cloaking redirect (searxng/searxng#6971), and a re-enabled brave hands
+    # the agent hostless links (measured: http:///go/v1/…). duckduckgo took its place because
+    # the same upstream release fixed its engine (#6946) and it answers with clean URLs —
+    # measured off a datacenter IP (2026-12-06), not re-probed from a home one. If it CAPTCHAs
+    # there it only adds an unresponsive engine, which is exactly the condition that already
+    # sends the BFF to ddg-mcp.
     # The vertical engines only answer their own categories (it, science).
     keep_only:
       - bing

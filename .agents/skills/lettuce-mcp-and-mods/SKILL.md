@@ -106,7 +106,8 @@ Loaded from `AGENTS.md`. Mods are thin and the BFF does the work; MCP is one sha
   - **Search:** the `searxng` sidecar (`docker/searxng`, pinned `SEARXNG_VERSION`, settings
     baked into the image *outside* `/etc/searxng` — that path is a declared VOLUME and compose
     carries an anonymous volume across recreates, so a settings change there would never land).
-    Engines kept: bing, duckduckgo and yahoo. brave was dropped at the 2026.12.4 bump —
+    General-web engines kept: bing, duckduckgo and yahoo (`keep_only` also holds wikipedia and
+    the it/science verticals). brave was dropped at the 2026.12.4 bump —
     upstream disabled it there because its results come back behind a cloaking redirect
     (searxng/searxng#6971), and a re-enabled brave hands the agent hostless URLs; qwant returns
     CAPTCHA; mojeek is inactive upstream (proof-of-work CAPTCHA); google needs JavaScript.
