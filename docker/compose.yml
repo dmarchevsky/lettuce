@@ -96,7 +96,7 @@ services:
       context: codex
       args:
         LETTA_CODE_VERSION: ${LETTA_CODE_VERSION:-0.34.90}
-        CODEX_VERSION: ${CODEX_VERSION:-0.169.1}
+        CODEX_VERSION: ${CODEX_VERSION:-0.174.0}
         GH_VERSION: ${GH_VERSION:-2.102.0}
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.327}
     # Tagged by release, not by pins: what is inside is what the tag's commit
