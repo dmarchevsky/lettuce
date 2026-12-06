@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.54.1-letta_0.34.90] - 2026-12-05
+
+### Fixed
+- cloudflared 2026.10.4 → 2026.12.0 — seven releases for the tunnel container, including a Cloudflare Access bypass fix, a repaired HTTP/2 concurrency limit, and a tunnel that reconnects on its own when the account region changes. The tunnel container only. Recreating it drops the tunnel for a few seconds, so the app is briefly unreachable while everything else keeps running.
+
 ## [v0.54.0-letta_0.34.90] - 2026-12-05
 
 ### Changed
