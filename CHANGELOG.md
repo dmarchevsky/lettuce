@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.54.4-letta_0.34.90] - 2026-12-06
+
+### Fixed
+- **GitHub CLI 2.102.0 → 2.106.1** — the CLI a `WatchPR` watch shells out to for every `gh api` call. The download is checked against the release's own checksums list at build time, and the rebuilt image reports 2.106.1 with `gh api` answering. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
+
 ## [v0.54.3-letta_0.34.90] - 2026-12-05
 
 ### Fixed
