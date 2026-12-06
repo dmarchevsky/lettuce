@@ -71,10 +71,10 @@ services:
     # Codex bump is re-verified like a letta-code bump, never floated. Claude
     # Code likewise (CLAUDE_CODE_VERSION): the shim depends on its
     # `auth status --json` preflight shape and stream-json flags. The default
-    # tracks npm's `latest` dist-tag on purpose: this package also ships a
-    # `stable` tag that trails `latest` by design and a `next` ahead of it, so
-    # `latest` is the channel to read the pin against — `bun run
-    # check-pin-upstream` asks npm for exactly that tag.
+    # tracks npm's `latest` dist-tag, and that is the channel to read it
+    # against: the package also publishes `stable` (behind `latest` today) and
+    # `next` (level with or ahead of it), so neither is the number to compare.
+    # `bun run check-pin-upstream` asks npm for the `latest` tag itself.
     #
     # The GitHub CLI (GH_VERSION) is there for letta-code's WatchPR tool. Its
     # login lives in GH_CONFIG_DIR, under the persisted /root/.letta, so it

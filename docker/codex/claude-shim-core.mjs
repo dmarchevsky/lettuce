@@ -25,9 +25,9 @@ export const CLAUDE_CONFIG_DIR = "/root/.letta/claude";
 /**
  * Satisfies `claude auth status --json` in endpoint mode (the preflight
  * letta-code runs: it needs `loggedIn: true`, which any `ANTHROPIC_AUTH_TOKEN`
- * value gives — measured on 2.1.285, 2.1.289 and 2.1.337) when no token was configured. A proxy that checks the
- * token rejects it at request time, which is the honest failure; a proxy that
- * ignores auth never sees a difference.
+ * value gives — measured on 2.1.285, 2.1.289 and 2.1.337) when no token was
+ * configured. A proxy that checks the token rejects it at request time, which
+ * is the honest failure; a proxy that ignores auth never sees a difference.
  */
 export const PLACEHOLDER_AUTH_TOKEN = "lettuce-placeholder-not-an-anthropic-key";
 

@@ -133,10 +133,10 @@ Loaded from `AGENTS.md`. letta-code spawns the real CLIs; a shim makes them fit 
   - Pin site: `CLAUDE_CODE_VERSION` in compose (a build arg) plus the same literal in the
     `docs/CONFIGURATION.md` defaults table — `check-version-pin` asserts those two agree, and
     `check-pin-upstream` compares the compose one against npm's **`latest`** dist-tag, which is
-    the channel we follow: this package publishes a `stable` tag that trails `latest` on purpose
-    and a `next` ahead of it, so reading any other tag names the wrong version. It is separate
-    from `LETTA_CODE_VERSION`. The shim depends on the preflight shape and the stream-json flags;
-    re-verify on every bump.
+    the channel we follow. The package also publishes `stable` (behind `latest` today) and `next`
+    (level with or ahead of it), so reading either of those names the wrong version. It is
+    separate from `LETTA_CODE_VERSION`. The shim depends on the preflight shape and the
+    stream-json flags; re-verify on every bump.
   - **A shim change ships with the next release, not with a pin bump.** Locally the image tag names
     version pins rather than shim content, so `compose up` without `--build` keeps the old image; the
     release rebuilds and publishes it either way. Either way it recreates `app-server`, and a
@@ -168,7 +168,9 @@ turn):
    cheaper with no image at all: `npm install --prefix <tmp> @anthropic-ai/claude-code@<new>` and run
    `<tmp>/node_modules/.bin/claude` with `HOME` and `CLAUDE_CONFIG_DIR` pointed at a scratch dir, old and new
    side by side, with the full argv letta-code passes and one stream-json message on stdin against a dead
-   `ANTHROPIC_BASE_URL`. Both emit `system/init` and the `command_lifecycle` `started` line that
+   `ANTHROPIC_BASE_URL` — with `ANTHROPIC_AUTH_TOKEN` set to any value (with no auth env at all it stops
+   before the handshake) and under `timeout`, because against a dead URL it retries until it is killed.
+   Both emit `system/init` and the `command_lifecycle` `started` line that
    `acknowledgeInput` waits for, which is the whole handshake short of a real model call.
 4. **For the Codex handshake, keep stdin open.** `{ cat init.ndjson; sleep 6; } | codex app-server --stdio`
    with newline-delimited JSON-RPC; feed it and close stdin and the process returns nothing, which reads like
