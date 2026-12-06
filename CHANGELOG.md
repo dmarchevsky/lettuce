@@ -5,6 +5,13 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.53.1-letta_0.34.70] - 2026-12-05
+
+### Fixed
+- **The Codex worker CLI runs newer.** Codex 0.169.1 → 0.174.0, five upstream releases. The protocol
+  field our shim rewrites is measured unchanged, so a worker run is the thing to re-check after the
+  deploy; the app-server image is rebuilt, so the deploy recreates `app-server`.
+
 ## [v0.53.0-letta_0.34.70] - 2026-12-05
 
 ### Added
