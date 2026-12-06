@@ -106,10 +106,18 @@ Loaded from `AGENTS.md`. Mods are thin and the BFF does the work; MCP is one sha
   - **Search:** the `searxng` sidecar (`docker/searxng`, pinned `SEARXNG_VERSION`, settings
     baked into the image *outside* `/etc/searxng` — that path is a declared VOLUME and compose
     carries an anonymous volume across recreates, so a settings change there would never land).
-    Engines probed from a residential IP: bing, brave and yahoo answer; duckduckgo and qwant
-    return CAPTCHA; mojeek is inactive upstream (proof-of-work CAPTCHA); google needs
-    JavaScript. When SearXNG is down or every engine failed, the BFF falls back to ddg-mcp's
-    `search`, whose browser-TLS fallback SearXNG's duckduckgo engine lacks.
+    General-web engines kept: bing, duckduckgo and yahoo (`keep_only` also holds wikipedia and
+    the it/science verticals). brave was dropped at the 2026.12.4 bump —
+    upstream disabled it there because its results come back behind a cloaking redirect
+    (searxng/searxng#6971), and a re-enabled brave hands the agent hostless URLs; qwant returns
+    CAPTCHA; mojeek is inactive upstream (proof-of-work CAPTCHA); google needs JavaScript.
+    Probed from a residential IP in 2026-09, bing and yahoo answer there; the newer duckduckgo
+    engine is verified on another IP only, so a residential CAPTCHA is still possible — which
+    costs little: a lone unresponsive engine adds nothing to the answer, and the ddg-mcp
+    fallback is what already runs when every engine fails. wikipedia is
+    kept but registers only with `general.contact_url` set, and answers in `infoboxes`, which
+    the BFF does not read. When SearXNG is down or every engine failed, the BFF falls back to
+    ddg-mcp's `search`.
   - **Pages:** ddg-mcp's `fetch_content` in markdown mode (`web-tools/ddg.ts`, MCP SDK, one
     session per call). The sidecar keeps the rate limiter (30 searches / 20 fetches a minute)
     and page cache, and fetches from its own container, not the BFF's.
