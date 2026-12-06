@@ -25,7 +25,7 @@ export const CLAUDE_CONFIG_DIR = "/root/.letta/claude";
 /**
  * Satisfies `claude auth status --json` in endpoint mode (the preflight
  * letta-code runs: it needs `loggedIn: true`, which any `ANTHROPIC_AUTH_TOKEN`
- * value gives — measured on 2.1.285 and 2.1.289) when no token was configured. A proxy that checks the
+ * value gives — measured on 2.1.285, 2.1.289 and 2.1.337) when no token was configured. A proxy that checks the
  * token rejects it at request time, which is the honest failure; a proxy that
  * ignores auth never sees a difference.
  */
@@ -73,7 +73,7 @@ export function isEnabled(settings) {
  * each shim directory is copied into the image on its own and stays
  * self-contained.
  *
- * Forms measured on Claude Code 2.1.327: `--version`, `-v` and `-V` all print it,
+ * Forms measured on Claude Code 2.1.337: `--version`, `-v` and `-V` all print it,
  * so all three pass the gate.
  */
 export function isVersionInvocation(args) {
