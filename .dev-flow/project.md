@@ -134,18 +134,32 @@ status.Bug.done = Done
 
 ## plan
 
-```flow
-verifySteps = required
-```
-
-**Every code plan carries its verification** — a `## Verify` section with a `flow-verify` block (dev-flow's
-plan reference shows the shape): the operator's steps as `- [ ]` lines in the words they will see, and
-`deploy = none | app | full`. `full` is any change to what the app-server image builds (an upstream or CLI
-pin, `docker/codex/`, compose itself) — dev-flow raises it to `full` on its own when the diff reaches
-`fullDeployPaths`, so name it to say what the operator checks inside the rebuilt image. `none` is a host
-script, a pin proved read-only (`docker run --rm <image> --version`), docs — say what they check instead.
-`profiles = google` adds a compose profile to the flow's own instance; `cloudflared` and `telegram` never
-run on one (they would take the machine's tunnel / bot).
+**Every code plan is a spec** (dev-flow's Approve? gate enforces the shape; `--patch`, `--docs` and fold flows
+are exempt): `## Goal`, `## Requirements`, `## Out of scope`, `## Approach`, `## Risks`, `## Verify`.
+- **Requirements** are numbered outcomes someone can check (`R1. Settings → About shows Codex CLI 0.174.0`), not
+  tasks. A sync's requirements are what must still work after the bump, not "bump X". The measurements and probes
+  the plan already ran go under `## Approach` as evidence. What verify finds is the gate's, in
+  `.dev-flow/<slug>/verify.md`, so never append a "Verification record" to plan.md.
+- **`## Verify` holds the `flow-verify` block, and every step names its kind and the requirements it proves.**
+  Every requirement needs at least one step:
+  - `run R1: <command>` — the gate runs it in the worktree after the deploy, with `$DEV_FLOW_PORT`,
+    `$DEV_FLOW_SUFFIX` and `$DEV_FLOW_DATA` set, and exit 0 passes. This is the default for anything a command can decide
+    against the flow's own instance: `curl -fsS http://127.0.0.1:$DEV_FLOW_PORT/…`, `docker exec
+    lettuce$DEV_FLOW_SUFFIX-app-server-1 codex --version | grep -q 0.174.0`, `scripts/review-instance.sh compose
+    exec -T bff …`. LET-9 left two such `docker exec` checks to the operator as looks, and a yolo then recorded
+    them as seen.
+  - `test R1: <file> › <test name>` — a test `bun run verify` runs (`bff/src/x.test.ts › rejects a stale token`).
+  - `look R2: <what the operator sees>` — only what needs a person: a screen, a flow through the UI, in the words
+    on the screen.
+  - `defer R3 (<why>): <what>` — what no review instance can check: the operator's own endpoint or key (a real
+    Codex or Claude worker turn, Google OAuth), the tunnel, the bot, prod data. It is carried as owed to
+    Release?, the PR and Jira, so name it here instead of in prose.
+- `deploy = none | app | full`. `full` is any change to what the app-server image builds (an upstream or CLI
+  pin, `docker/codex/`, compose itself). dev-flow raises it to `full` on its own when the diff reaches
+  `fullDeployPaths`, so name it to say what is checked inside the rebuilt image. `none` is a host script, a
+  pin proved read-only (a `run` step: `docker run --rm <image> --version`), or docs.
+- `profiles = google` adds a compose profile to the flow's own instance. `cloudflared` and `telegram` never
+  run on one, because they would take the machine's tunnel or bot; their checks are `defer` steps.
 
 - [ ] (ui) mockups of every changed surface, rendered at 390 and 1280 by `bun scripts/mockup.ts` and embedded in plan.md
 
@@ -196,8 +210,10 @@ cut at pre-release and a parallel flow can release while this one is open: a pla
 was stale on arrival (the real tag landed one minute before the plan was written) and the correction had to
 be paid at pre-release. And **a step or measurement the plan names as a gate must be closed explicitly, not
 outlived**: a step plan.md names ("capture a real `tool_return_message` with an image part before trusting the
-shape") survives approve, both implement workers and the first Verified? unless the Verified? message lists
-every such step as done or waived — the tier-2 counter carries playbook items only, so nothing else notices.
+shape") survives approve, both implement workers and the first Verified? unless it is a `flow-verify` step: a
+`run` step the gate executes, or a `defer` step it carries as owed. A gate the block cannot hold is listed as
+done or waived in the Verified? message, because the tier-2 counter carries playbook items only and nothing
+else notices.
 The duty reads the same for a plan line's *work* items (one beat later than the steps above, at pre-release):
 a `--patch`/`--docs` flow whose approved line
 promises a slice ("last one: the render-test env") lists every named item as landed or dropped at
@@ -574,8 +590,10 @@ list — a new assertion about a gated surface must go through `featureOn`, or i
 reads it most. Raising the profiles to reach a section is `profiles = …` in the plan's `flow-verify` block — this flow's
 instance only.
 
-- [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so), left up
-      while Verified? is asked with the plan's verify steps, and the operator walked them and said it works
+- [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so). The gate ran the
+      plan's `run`/`test` steps green (`.dev-flow/<slug>/verify.md`). The instance stayed up while Verified? was
+      asked with the `look` steps, and the operator walked them and said it works. A no is recorded with
+      `flow verify --failed="R<n>: …"`, never left in chat.
 - [ ] (ui) `bun run ui-check` screenshots plus a live look at 390 and 1280, reviewed as a whole screen
       — or `LETTUCE_TEST_PASSWORD` is not held: record the container probes and the owed human pass above
 - [ ] the instance was **proven** up before Verified? was asked (`docker ps --filter name=lettuce-<slug>` all
