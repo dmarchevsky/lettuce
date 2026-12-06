@@ -115,7 +115,7 @@ Loaded from `AGENTS.md`. letta-code spawns the real CLIs; a shim makes them fit 
       (see the sandbox note in `AGENTS.md`), so it cannot help here. The exposure is documented
       in Settings and `docs/CONFIGURATION.md`, not mitigated.
   - **The preflight is `claude auth status --json`** and needs `{"loggedIn": true}` on stdout
-    with exit 0 — measured on 2.1.285 and 2.1.289: any `ANTHROPIC_AUTH_TOKEN` value satisfies it,
+    with exit 0 — measured on 2.1.285, 2.1.289 and 2.1.337: any `ANTHROPIC_AUTH_TOKEN` value satisfies it,
     so in endpoint mode the shim injects a placeholder when none was configured (a proxy that
     checks the token fails honestly at request time); `CLAUDE_CODE_OAUTH_TOKEN` alone satisfies it
     too (`authMethod: "oauth_token"`), unvalidated, so a bad or expired subscription token also
@@ -130,10 +130,13 @@ Loaded from `AGENTS.md`. letta-code spawns the real CLIs; a shim makes them fit 
     heuristic. `GET /api/claude/runs[/:sessionId]` parse it leniently (`claude/transcript.ts`;
     the format is internal to Claude Code and may change between versions). The task
     notification carries `agent_id=claude_<session id>`.
-  - Pin site: `CLAUDE_CODE_VERSION` in compose (a build arg; the image tag is the release tag now),
-    like `CODEX_VERSION` — separate from `LETTA_CODE_VERSION` and not checked by
-    `check-version-pin`. The shim depends on the preflight shape and the stream-json flags;
-    re-verify on every bump.
+  - Pin site: `CLAUDE_CODE_VERSION` in compose (a build arg) plus the same literal in the
+    `docs/CONFIGURATION.md` defaults table — `check-version-pin` asserts those two agree, and
+    `check-pin-upstream` compares the compose one against npm's **`latest`** dist-tag, which is
+    the channel we follow. The package also publishes `stable` (behind `latest` today) and `next`
+    (level with or ahead of it), so reading either of those names the wrong version. It is
+    separate from `LETTA_CODE_VERSION`. The shim depends on the preflight shape and the
+    stream-json flags; re-verify on every bump.
   - **A shim change ships with the next release, not with a pin bump.** Locally the image tag names
     version pins rather than shim content, so `compose up` without `--build` keeps the old image; the
     release rebuilds and publishes it either way. Either way it recreates `app-server`, and a
@@ -160,7 +163,15 @@ turn):
 3. **Run the two preflights the way letta-code does**, through the shims in that image, with a stub config
    so the worker switch reads on: `{"enabled": true}` at `CODEX_HOME/lettuce.json` (resp.
    `CLAUDE_CONFIG_DIR/lettuce.json`). `codex --version` and `claude auth status --json` — which must answer
-   `{"loggedIn": true}` — are exactly the two calls upstream makes.
+   `{"loggedIn": true}` — are exactly the two calls upstream makes. For the **shape** question — did the
+   preflight's JSON change, are our stream-json flags still accepted — the same two calls answer one level
+   cheaper with no image at all: `npm install --prefix <tmp> @anthropic-ai/claude-code@<new>` and run
+   `<tmp>/node_modules/.bin/claude` with `HOME` and `CLAUDE_CONFIG_DIR` pointed at a scratch dir, old and new
+   side by side, with the full argv letta-code passes and one stream-json message on stdin against a dead
+   `ANTHROPIC_BASE_URL` — with `ANTHROPIC_AUTH_TOKEN` set to any value (with no auth env at all it stops
+   before the handshake) and under `timeout`, because against a dead URL it retries until it is killed.
+   Both emit `system/init` and the `command_lifecycle` `started` line that
+   `acknowledgeInput` waits for, which is the whole handshake short of a real model call.
 4. **For the Codex handshake, keep stdin open.** `{ cat init.ndjson; sleep 6; } | codex app-server --stdio`
    with newline-delimited JSON-RPC; feed it and close stdin and the process returns nothing, which reads like
    a broken CLI rather than like a closed pipe.
