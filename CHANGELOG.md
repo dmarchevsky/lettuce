@@ -5,10 +5,17 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
-## [v0.53.1-letta_0.34.70] - 2026-12-05
+## [v0.53.2-letta_0.34.70] - 2026-12-05
 
 ### Fixed
 - cloudflared 2026.10.4 → 2026.12.0 — seven releases for the tunnel container, including a Cloudflare Access bypass fix, a repaired HTTP/2 concurrency limit, and a tunnel that reconnects on its own when the account region changes. The tunnel container only. Recreating it drops the tunnel for a few seconds, so the app is briefly unreachable while everything else keeps running.
+
+## [v0.53.1-letta_0.34.70] - 2026-12-05
+
+### Fixed
+- **The Codex worker CLI runs newer.** Codex 0.169.1 → 0.174.0, five upstream releases. The protocol
+  field our shim rewrites is measured unchanged, so a worker run is the thing to re-check after the
+  deploy; the app-server image is rebuilt, so the deploy recreates `app-server`.
 
 ## [v0.53.0-letta_0.34.70] - 2026-12-05
 
