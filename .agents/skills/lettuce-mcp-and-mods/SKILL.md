@@ -113,7 +113,8 @@ Loaded from `AGENTS.md`. Mods are thin and the BFF does the work; MCP is one sha
     CAPTCHA; mojeek is inactive upstream (proof-of-work CAPTCHA); google needs JavaScript.
     Probed from a residential IP in 2026-09, bing and yahoo answer there; the newer duckduckgo
     engine is verified on another IP only, so a residential CAPTCHA is still possible — which
-    costs nothing, since an unresponsive engine is what triggers the fallback. wikipedia is
+    costs little: a lone unresponsive engine adds nothing to the answer, and the ddg-mcp
+    fallback is what already runs when every engine fails. wikipedia is
     kept but registers only with `general.contact_url` set, and answers in `infoboxes`, which
     the BFF does not read. When SearXNG is down or every engine failed, the BFF falls back to
     ddg-mcp's `search`.
