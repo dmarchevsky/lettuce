@@ -29,7 +29,8 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
      re-verify on every version bump. The supervisor also removes `start_google_auth` (else any
      agent can mint a consent link), sets `WORKSPACE_MCP_DISABLE_LOCAL_FILES=true`
      (**load-bearing**: without it tools accept server-side `file_path`, and an agent could
-     mail itself `/creds`), and launches from a clean env so no `WORKSPACE_MCP_*` fallback
+     mail itself `/creds`; since 2.9.0 one of those tools is a Google *contact* photo, so it
+     gates an upload path too), and launches from a clean env so no `WORKSPACE_MCP_*` fallback
      widens it.
   3. **The allowed recipients list** (Settings → Google Workspace, `allowedRecipients` in
      `sidecar.json`; empty = no restriction). Enforced **inside the workspace-mcp process**,
@@ -95,24 +96,44 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
   (`bff/src/google/fixtures/workspace-mcp-<version>.{full,readonly}.json`, captured by running
   the pinned image alone with `--transport streamable-http --single-user --permissions
   gmail:full calendar:full tasks:full contacts:full --disabled-tools start_google_auth`, env
-  `WORKSPACE_MCP_HOST=0.0.0.0`, a dummy client **and `USER_GOOGLE_EMAIL` set to any address** —
+  `WORKSPACE_MCP_HOST=0.0.0.0`, **`WORKSPACE_MCP_DISABLE_LOCAL_FILES=true`** (what the supervisor
+  always sets — see below), a dummy client **and `USER_GOOGLE_EMAIL` set to any address** —
   listing needs no token; repeat with every level `readonly` for the second file). **A freshly recorded pair
   is not formatter-clean**: finish with `bunx biome check --write bff/src/google/fixtures`, or the next
   flow's first `flow check` fails in `lint` over two JSON files — the committed pair is clean, so a red
   `lint` after a re-record is the new recording, not the tooling. Recording
   without that env is the trap: every tool then comes back *requiring* the account and the fixture
   pins a requirement the deployment never has, which reads as a breaking upstream change. A test
-  asserts no listed tool requires it. `google/tools.test.ts` checks every mapped tool,
+  asserts no listed tool requires it, and another that no listed tool offers a server-side
+  `file_path` — which holds only because the recording sets `WORKSPACE_MCP_DISABLE_LOCAL_FILES`, the
+  flag that keeps `manage_contact`'s photo `file_path` off the deployed tool list as well.
+  `google/tools.test.ts` checks every mapped tool,
   argument and read/write marking against the fixture. **Refresh the fixture on every
   `WORKSPACE_MCP_VERSION` bump.** The 2.1.0 → 2.5.0 bump moved none of what the policy
   mirrors — `auth/permissions.py` (the level table, and `SERVICE_DENIED_ACTIONS`),
   `auth/credential_store.py` (the token file an existing grant is stored in) and the CLI flags are
-  byte-identical across those releases, so a connection survives the upgrade; diff those three
-  files between the two images to know whether a future bump needs a reconnect. What 2.5.0 did
+  byte-identical from 2.1.0 through 2.9.0 except the one row below, so a connection survives the
+  upgrade; diff those three files between the two images to know whether a future bump needs a
+  reconnect. What 2.5.0 did
   move: `create_calendar` became `manage_calendar`, which also shares a calendar over the Calendar
   ACL API, and the guard does not model `calendars/<id>/acl` — so sharing is **refused** while an
   allowed-recipients list is set; and Gmail now builds sends and drafts the way Gmail web does, so
-  a send is the test of the guard's address parser, not an optional extra. Everything else Google
+  a send is the test of the guard's address parser, not an optional extra. What **2.9.0** moves:
+  no tool renamed or removed (112 names, and the recorded 35/19 pair alike), credential store and
+  denials unchanged — but `auth/scopes.py` added `contacts.other.readonly` to the
+  `contacts:readonly` level **in 2.7.0**, for `search_contacts source: "other"`. `policy.ts` does
+  not mirror that row (it says why in its header): the tool does not require the scope at call time,
+  nothing curated passes `source`, and mirroring it would make every existing Contacts grant read
+  as covering nothing — Contacts dark until a reconnect, for a parameter no caller sends. Upstream
+  also went additive-only where we touch it: Gmail sends and drafts gained `priority`,
+  `manage_contact` gained contact photos (`set_photo`/`delete_photo`, `photo_base64` and a
+  server-side `file_path` the flag above hides), and `manage_event` gained a `move` action (with
+  `only_if_no_attendees`) whose `events/<id>/move` endpoint the guard does not model — so a move is
+  **refused** while an allowed-recipients list is set, like sharing. None of it is exposed by a
+  curated tool; that is a change of its own. The trap this leaves: our table is now **narrower**
+  than upstream's, and the sidecar filters with upstream's — so the day a listed tool starts
+  *requiring* `contacts.other.readonly`, it will be offered and fail. That is the moment to mirror
+  the row and say in the changelog that Contacts needs a reconnect. Everything else Google
   offers (labels, filters, focus time…) is reachable through the MCP
   bridge.
 
