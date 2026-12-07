@@ -9,8 +9,8 @@ import {
 } from "../mcp-bridge/catalog.ts";
 import type { ListedTool, McpClientPort } from "../mcp-bridge/client.ts";
 import { bridgeHandlers, resolveTool, toolsForAgent } from "../mcp-bridge/tools.ts";
-import fullFixture from "./fixtures/workspace-mcp-2.5.0.full.json";
-import readonlyFixture from "./fixtures/workspace-mcp-2.5.0.readonly.json";
+import fullFixture from "./fixtures/workspace-mcp-2.9.0.full.json";
+import readonlyFixture from "./fixtures/workspace-mcp-2.9.0.readonly.json";
 import {
   availableGoogleTools,
   CURATED_GOOGLE_TOOLS,
@@ -47,7 +47,7 @@ async function catalogOf(listing: ListedTool[], servers: McpServer[] = [google])
 // ── The fixture is the contract with workspace-mcp ──────────────────────────
 // Recorded from the pinned image (WORKSPACE_MCP_VERSION) — refresh it on every
 // bump; these tests are what then say whether the curated mappings still fit.
-describe("curated Google tools against workspace-mcp 2.5.0", () => {
+describe("curated Google tools against workspace-mcp 2.9.0", () => {
   const byName = new Map(full.map((t) => [t.name, t]));
 
   test("every tool a curated tool needs exists", () => {
@@ -65,6 +65,21 @@ describe("curated Google tools against workspace-mcp 2.5.0", () => {
     for (const tool of full) {
       const required = (tool.inputSchema as { required?: string[] } | undefined)?.required ?? [];
       expect(required, tool.name).not.toContain("user_google_email");
+    }
+  });
+
+  test("no listed tool offers a server-side file path", () => {
+    // The pair is recorded with WORKSPACE_MCP_DISABLE_LOCAL_FILES=true, which is the only way
+    // the supervisor ever launches the sidecar: a tool that takes a path on the server's disk is
+    // a tool that can mail /creds to its sender. 2.9.0 added exactly one such parameter
+    // (`manage_contact`'s `file_path`, for a contact photo), and the flag is what hides it.
+    for (const listing of [full, readonly]) {
+      for (const tool of listing) {
+        const properties = (
+          tool.inputSchema as { properties?: Record<string, unknown> } | undefined
+        )?.properties;
+        expect(Object.keys(properties ?? {}), tool.name).not.toContain("file_path");
+      }
     }
   });
 

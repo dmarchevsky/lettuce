@@ -45,7 +45,8 @@ reconnect link instead of hunting for a sign-in tool it deliberately does not ha
   We rely on its `--permissions` filtering its own tool list by the granted scopes, its single-user
   credential store (`<email>.json`, first file found), and its reading `USER_GOOGLE_EMAIL` so the model
   never supplies an account. `bff/src/google/policy.ts` mirrors its level table and must be re-verified
-  on every `WORKSPACE_MCP_VERSION` bump.
+  on every `WORKSPACE_MCP_VERSION` bump; it differs from upstream in exactly one row, recorded in the
+  level-table requirement below.
 - Google is the authority on the grant: it decides which scopes a consent returns, honours only the
   scopes the token carries, and can revoke access from the account side at any time. A revoke is
   grant-wide — it kills every refresh token that account issued to this client.
@@ -60,7 +61,8 @@ reconnect link instead of hunting for a sign-in tool it deliberately does not ha
 The policy SHALL be one level per service — gmail, calendar, tasks, contacts, or off — and the BFF
 SHALL ask Google for exactly the scopes that level implies plus the identity scopes, while the sidecar
 SHALL be launched with the matching `--permissions` arguments, so the same table decides both the token
-and the tool list.
+and the tool list. Upstream's rows are used verbatim except that `contacts:readonly` deliberately does
+not ask for `contacts.other.readonly`.
 
 #### Scenario: A read-only Gmail level offers no send
 
@@ -78,6 +80,14 @@ and the tool list.
 
 - **WHEN** a stored or submitted level is not one of that service's levels
 - **THEN** the save is refused rather than rendered into `--permissions` the sidecar would ignore
+
+#### Scenario: Contacts read-only asks for the read scope only
+
+- **WHEN** the operator sets contacts to `readonly` and connects
+- **THEN** the consent asks for `contacts.readonly` plus identity and not `contacts.other.readonly`,
+  because nothing this app offers searches Google's unsaved "other contacts", the sidecar does not
+  require the scope for its contacts reads, and asking for it would leave every existing Contacts
+  grant short of what the level implies — hiding the tools until a reconnect
 
 ### Requirement: The stored token never keeps a scope the policy does not want
 
