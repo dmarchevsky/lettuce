@@ -86,8 +86,9 @@ withholds two of them from a standing yolo, and both are still asked in chat:
 
 Only a Release? answer, or a yolo given **at** the Release? checkpoint, is the ask AGENTS.md's *Hard rules*
 require for *that flow's* merge and tag. No yolo buys anything outside its own flow (another flow's tag, a
-prod deploy), and none covers a version that changed after it was given — if the derived version differs
-from the one stated when the yolo or Release? was answered, state the new one back and wait.
+prod deploy). A word given **does** cover a number a parallel release moved after it: the release call is a
+bump class, never a number, and when another flow tags first the gate re-cuts the prep itself (`release prep
+re-cut: <old> → <new>`) — say the new tag in your report; do not ask it again.
 
 A `flow-guard` rule also matches a pipe: `docker compose logs bff | grep up` (or `… | grep stop`) trips the
 `up` deny or the lifecycle confirm. Save compose output to a file, then grep the file.
@@ -636,6 +637,7 @@ by the agent is not seen by the human.
 ```flow
 versionFile = VERSION
 versionTag = {version}
+versionSites = docker/compose.yml
 changelog = CHANGELOG.md
 releases = true
 artifact = docker buildx imagetools inspect ghcr.io/dmarchevsky/lettuce-bff:{tag}
@@ -646,8 +648,10 @@ why `versionTag` is a bare `{version}` — do not let the doctor re-add the `v`.
 user-facing functionality, PATCH for everything else that ships. The version is cut here, per feature:
 **one commit** bumps VERSION and renames `## [Unreleased]` to `## [v…] - <date>`, leaving an empty
 `## [Unreleased]` above it — `check-release-hygiene` fails the branch when the two disagree, so a rename
-without a bump is red. Parallel branches collide on `VERSION` and `CHANGELOG.md`: merge `main` in and
-re-derive the version before asking Release?, because the gate refuses a tag that already exists.
+without a bump is red. Parallel branches collide on `VERSION`, `CHANGELOG.md` and the compose image-tag
+literals (`versionSites`): when another flow tagged first, `flow release` merges `main` in and re-cuts all
+three one step of the class past the newest tag, folding anything `main` holds under `## [Unreleased]` into
+this release's section. Merge `main` by hand only when the gate stops on a conflict beyond the release literal.
 
 **The bump class is the operator's release call, made at Approve? and recorded there**
 (`flow approve --confirmed --version=<class>`). This paragraph is the one statement of the rule:
@@ -711,9 +715,10 @@ builds, and what CI compares against `VERSION` after the merge. `sync-upstream` 
       three-way merge attaches your added lines to the renamed block, so an unversioned flow's entry can land
       under an already-tagged heading and nothing checks it — diff `CHANGELOG.md` against `origin/main` and
       confirm your own lines are still under `## [Unreleased]`
-- [ ] (versioned) the operator confirmed this exact tag, after being told the commit range and whether
-      `app-server` gets recreated (an `app-server` recreate kills every in-flight turn; the BFF drain
-      covers only bff)
+- [ ] (versioned) the operator was told the commit range and whether `app-server` gets recreated (an
+      `app-server` recreate kills every in-flight turn; the BFF drain covers only bff) — in the Verified?
+      message, or with Release? when the gate asks it. The tag itself is the gate's to count: a number a
+      parallel release moved is no new question
 
 ## release
 
@@ -723,8 +728,9 @@ yolo = until-release
 ```
 
 **`yolo = until-release` is the machine-readable half of the yolo rule in `## global`,** and it is weaker
-than it sounds: it only stops a standing yolo from answering Release? for you — it never says whether the
-question is needed at all, because `release.ask` defaults to `on-change`: Release? answers itself when
+than it sounds: it only stops a standing yolo from answering Release? for you — and only when that yolo also
+answered Verified? (a Verified? the operator gave themselves lets the gate decide as on any flow; dev-flow ≥
+0.107.0) — it never says whether the question is needed at all, because `release.ask` defaults to `on-change`: Release? answers itself when
 everything since Verified? is release prep, docs or tests, and the gate says so in its output. So the agent-side
 rule is: **never replay a plan- or verify-stage yolo onto `flow release` as a pre-answer — run the gate and let
 it decide.** Prose alone did not hold here: the block used to carry only `merge = merge`, so a plan-stage yolo
