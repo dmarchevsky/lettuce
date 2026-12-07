@@ -5,6 +5,21 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.54.8-letta_0.34.93] - 2026-12-07
+
+### Fixed
+- **Google's sidecar runs newer.** workspace-mcp 2.5.0 → 2.9.0, four upstream releases. An existing
+  Google connection survives it untouched — the token format and every tool the agents use are
+  unchanged across that range, so nothing is revoked and nobody is asked to reconnect — and its tool
+  list was re-recorded, which is what Settings → Google Workspace and the Gmail, Calendar, Tasks and
+  Contacts tools are checked against. Through the general Google tools an agent can now set or clear a
+  contact's photo, mark a message high or low priority as it sends, and move an event to another
+  calendar; the last is refused while an allowed-recipients list is set, because moving an event mails
+  its attendees and the recipient guard does not model that endpoint, so it fails closed. And Contacts
+  read-only deliberately keeps asking for the scope Google widened upstream in 2.7.0: mirroring it
+  would have left every existing Contacts grant short of what its own level asks for, hiding those
+  tools until a reconnect bought a search no Google tool here makes.
+
 ## [v0.54.7-letta_0.34.93] - 2026-12-07
 
 ### Changed
