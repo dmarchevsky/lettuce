@@ -145,6 +145,10 @@ answerers = 557058:1361862d-a99f-4253-85e3-cc326f703ee4
 
 ## plan
 
+```flow
+specs = openspec
+```
+
 **Every code plan is a spec** (dev-flow's Approve? gate enforces the shape; `--patch`, `--docs` and fold flows
 are exempt): `## Goal`, `## Requirements`, `## Out of scope`, `## Approach`, `## Risks`, `## Verify`.
 - **Requirements** are numbered outcomes someone can check (`R1. Settings → About shows Codex CLI 0.174.0`), not

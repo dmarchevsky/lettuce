@@ -32,3 +32,5 @@ docker/secrets/
 .pi/.goals-pool-snapshot.json
 .pi/plans/
 .pi/local-secrets/
+# OpenSpec changes live in .dev-flow/<slug>/plan/ (dev-flow stages them here only to run the CLI)
+openspec/changes/
