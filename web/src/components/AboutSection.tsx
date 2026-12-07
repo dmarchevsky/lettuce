@@ -8,7 +8,7 @@ import {
   saveUpdateCheckEnabled,
   type UpdateStatus,
 } from "../lib/updates.ts";
-import { ToggleRow } from "./MenuRow.tsx";
+import { Icon } from "./Icon.tsx";
 import { toast } from "./Toast.tsx";
 
 interface Props {
@@ -28,16 +28,22 @@ interface Props {
  * as given — the BFF decides which of them exist, because it knows which profile
  * tokens are on and what the app-server image really holds (`bff/src/deployment.ts`).
  *
- * The one control here is the update check's switch, and the one thing the pane
- * cannot know on its own is whether a newer release exists, so it asks the BFF
- * (`bff/src/updates/`), which asks GitHub at most every few hours. The answer is
- * reported and never acted on: upgrading is `scripts/update.sh` on the host,
- * and a container cannot recreate the stack it is running in.
+ * Everything the update check has to say fits in one row of that sheet: its answer,
+ * the way to ask again, and the switch that turns it on, because the answer, the
+ * age line and the switch each in a row of their own cost the pane four rows to
+ * state one fact. The answer is the newest tag when there is a newer one — a link to
+ * that release, and nothing beside it — and a word for every other case; a switched-off
+ * check says nothing in words at all, since the box is the whole statement. The age of
+ * the answer is the button's tooltip, and a press the throttle answered from the cache
+ * says it out loud. The answer is reported and never acted on: upgrading is
+ * `scripts/update.sh` on the host, and a container cannot recreate the stack it is
+ * running in.
  */
 export function AboutSection({ user, signin, version, components }: Props) {
   const [updates, setUpdates] = useState<UpdateStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [checking, setChecking] = useState(false);
+  /** Which press is in flight: a check asks GitHub, a save only writes the switch. */
+  const [busy, setBusy] = useState<"check" | "save" | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -58,7 +64,7 @@ export function AboutSection({ user, signin, version, components }: Props) {
   }, []);
 
   const recheck = useCallback(async () => {
-    setChecking(true);
+    setBusy("check");
     try {
       const answer = await checkForUpdatesNow();
       setUpdates(answer);
@@ -77,18 +83,18 @@ export function AboutSection({ user, signin, version, components }: Props) {
         "bad",
       );
     } finally {
-      setChecking(false);
+      setBusy(null);
     }
   }, []);
 
   const toggle = useCallback(async (next: boolean) => {
-    setChecking(true);
+    setBusy("save");
     try {
       setUpdates(await saveUpdateCheckEnabled(next));
     } catch (error) {
       toast(`Could not save: ${error instanceof Error ? error.message : String(error)}`, "bad");
     } finally {
-      setChecking(false);
+      setBusy(null);
     }
   }, []);
 
@@ -97,14 +103,11 @@ export function AboutSection({ user, signin, version, components }: Props) {
     ["Sign-in", SIGNIN_LABELS[signin]],
     ["lettuce", version ?? "—"],
   ];
-  // Until the first answer arrives there is nothing to show, so the row says what
-  // is happening rather than leaving a hole for the length of a slow request.
-  const shown =
-    updatingRow(updates, checking) ??
-    (loading
-      ? { row: "checking…" as ReactNode, note: "asking GitHub now", checkable: false }
-      : null);
-  if (shown) rows.push(["Update", shown.row]);
+  // One row, and only once there is an answer to speak from: a BFF that will not
+  // answer shows the fact sheet and says nothing about updates, rather than
+  // claiming a switch is on. Until the first answer arrives the row says what is
+  // happening, so a slow request is not a hole in the sheet.
+  const update = updates ? updateAnswer(updates, busy === "check") : loading ? PENDING : null;
 
   return (
     <>
@@ -115,15 +118,52 @@ export function AboutSection({ user, signin, version, components }: Props) {
             <span>{value}</span>
           </li>
         ))}
+        {update ? (
+          <li className="row-between pad update-row">
+            <span className="muted">Update</span>
+            <span className="update-tail">
+              <span className="update-value">
+                {typeof update.answer === "string" ? (
+                  <span className="update-state">{update.answer}</span>
+                ) : (
+                  update.answer
+                )}
+              </span>
+              {update.askable ? (
+                <button
+                  type="button"
+                  className="button ghost compact"
+                  disabled={busy !== null}
+                  title={update.age ?? undefined}
+                  onClick={() => void recheck()}
+                >
+                  Check now
+                </button>
+              ) : null}
+              {update.enabled === null ? null : (
+                /* The switch is a box, not a checkbox: the app draws its own boxes and
+                   says their state with aria-pressed, as the menu rows and the tools
+                   chips do — `role="checkbox"` on a button is what Biome's
+                   useSemanticElements refuses, and the platform box is what the app
+                   exists not to render. */
+                <button
+                  type="button"
+                  className="update-switch"
+                  aria-pressed={update.enabled}
+                  aria-label={SWITCH_LABEL}
+                  title={`${SWITCH_LABEL} — ${SWITCH_HINT}`}
+                  disabled={busy !== null}
+                  onClick={() => void toggle(!update.enabled)}
+                >
+                  <span className={`menu-row-box${update.enabled ? " on" : ""}`} aria-hidden="true">
+                    {update.enabled ? <Icon name="check" /> : null}
+                  </span>
+                </button>
+              )}
+            </span>
+          </li>
+        ) : null}
       </ul>
-      {shown?.note ? (
-        <UpdateNote
-          text={shown.note}
-          checking={checking}
-          checkable={shown.checkable}
-          onCheck={recheck}
-        />
-      ) : null}
 
       {/* What this deployment runs. The BFF decides which rows exist — it knows
           which profile tokens are on and what the app-server image really has —
@@ -141,105 +181,66 @@ export function AboutSection({ user, signin, version, components }: Props) {
           </ul>
         </>
       ) : null}
-
-      {/* Both the row and its switch speak for a setting, so neither renders without
-          an answer to speak from: a BFF that will not answer shows the fact sheet and
-          says nothing about updates, rather than claiming a switch is on. */}
-      {updates ? (
-        <>
-          <p className="section-note">Update check</p>
-          <div className="pad-x">
-            <ToggleRow
-              title="Ask GitHub for a newer release"
-              description="One request every six hours at most; nothing is downloaded. Off, the row above is gone."
-              checked={updates.enabled}
-              disabled={checking}
-              onChange={(next) => void toggle(next)}
-            />
-          </div>
-        </>
-      ) : loading ? (
-        <p className="section-note">Update check</p>
-      ) : null}
     </>
   );
 }
 
+const SWITCH_LABEL = "Ask GitHub for a newer release";
+const SWITCH_HINT = "one request every six hours at most; nothing is downloaded";
+
+/** What the one row says, and what it offers to do about it. */
+interface UpdateRow {
+  /** The answer: the newer tag as a link, a word, or nothing when the check is off. */
+  answer: ReactNode;
+  /** Whether `Check now` could accomplish anything. */
+  askable: boolean;
+  /** The switch's state, or null while nothing has been said about it. */
+  enabled: boolean | null;
+  /** How old the answer is, which is the button's tooltip and the toast's first words. */
+  age: string | null;
+}
+
+/** The first request is on its way, and its answer has not said anything yet. */
+const PENDING: UpdateRow = { answer: "checking…", askable: false, enabled: null, age: null };
+
 /**
- * What each state the BFF can answer is worth in the pane: the word in the row, the
- * line under it, and whether `Check now` would accomplish anything. A build with no
- * release tag has no action — asking again answers the same — and `off` has no row.
+ * What each state the BFF can answer is worth in the row: the word (or the linked
+ * tag), whether `Check now` would accomplish anything, and how old the answer is.
+ * A build with no release tag has no action — asking answers the same — and neither
+ * does off: the BFF reports `off` even to a forced read, so the row offers the box
+ * and nothing else.
  */
-const STATES: Record<
-  Exclude<UpdateStatus["state"], "off">,
-  { word: string; checkable: boolean; note: "age" | string }
-> = {
-  available: { word: "available", checkable: true, note: "age" },
-  current: { word: "up to date", checkable: true, note: "age" },
-  unreachable: { word: "couldn't check", checkable: true, note: "age" },
-  unknown: { word: "couldn't check", checkable: true, note: "age" },
-  development: {
-    word: "development build",
-    checkable: false,
-    note: "no release tag to compare, so nothing is asked",
-  },
-};
-
-function updatingRow(
-  updates: UpdateStatus | null,
-  checking: boolean,
-): { row: ReactNode; note: string; checkable: boolean } | null {
-  if (!updates?.enabled) return null;
-  if (checking) return { row: "checking…", note: "asking GitHub now", checkable: false };
-  if (updates.state === "off") return null;
-  const shown = STATES[updates.state];
-  const note = shown.note === "age" ? ageNote(updates) : shown.note;
-  if (updates.state !== "available") return { row: shown.word, note, checkable: shown.checkable };
-  // The one state worth a link: the release page is where the answer to "should I?" is.
+function updateAnswer(updates: UpdateStatus, asking: boolean): UpdateRow {
+  const age = updates.checked_at ? `checked ${ago(updates.checked_at)}` : null;
+  if (!updates.enabled || updates.state === "off") {
+    return { answer: null, askable: false, enabled: false, age };
+  }
+  if (asking) return { answer: "checking…", askable: false, enabled: true, age };
+  if (updates.state === "development") {
+    return { answer: "development build", askable: false, enabled: true, age };
+  }
+  if (updates.state === "available" && updates.latest) {
+    const tag = updates.latest;
+    return {
+      // The one state worth a link: the release page is where the answer to "should I?" is.
+      answer: updates.url ? (
+        <a className="link inline" href={updates.url} target="_blank" rel="noreferrer" title={tag}>
+          {tag}
+        </a>
+      ) : (
+        tag
+      ),
+      askable: true,
+      enabled: true,
+      age,
+    };
+  }
+  // `unreachable` and `unknown` keep the last answer rather than blanking it, but the
+  // word says it may be stale; an `available` with no tag to name is the same case.
   return {
-    row: updates.url ? (
-      <a className="link" href={updates.url} target="_blank" rel="noreferrer">
-        {updates.latest} {shown.word}
-      </a>
-    ) : (
-      `${updates.latest} ${shown.word}`
-    ),
-    note,
-    checkable: shown.checkable,
+    answer: updates.state === "current" ? "up to date" : "couldn't check",
+    askable: true,
+    enabled: true,
+    age,
   };
-}
-
-function ageNote(updates: UpdateStatus): string {
-  return updates.checked_at ? `checked ${ago(updates.checked_at)}` : "not checked yet";
-}
-
-/** The age of the last attempt and the way to make it younger. */
-function UpdateNote({
-  text,
-  checking,
-  checkable,
-  onCheck,
-}: {
-  text: string;
-  checking: boolean;
-  checkable: boolean;
-  onCheck: () => void;
-}) {
-  return (
-    <div className="pad-x">
-      <div className="row-between">
-        <span className="muted small">{text}</span>
-        {checkable ? (
-          <button
-            type="button"
-            className="button ghost compact"
-            disabled={checking}
-            onClick={onCheck}
-          >
-            Check now
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
 }
