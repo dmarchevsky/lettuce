@@ -20,12 +20,26 @@ export type GoogleService = (typeof GOOGLE_SERVICES)[number];
 const G = "https://www.googleapis.com/auth/";
 
 /**
- * workspace-mcp 2.5.0 `SERVICE_PERMISSION_LEVELS`, restricted to the four
+ * workspace-mcp 2.9.0 `SERVICE_PERMISSION_LEVELS`, restricted to the four
  * services exposed here. Each entry lists the scopes that level ADDS. Re-check
  * on every WORKSPACE_MCP_VERSION bump: a drifted table means the sidecar hides
  * tools the token could use, or — worse — offers tools the token cannot. The
- * table (and `SERVICE_DENIED_ACTIONS`) is byte-identical from 2.1.0 through
- * 2.5.0; 2.5.0 only adds a `+` level-union syntax we do not use.
+ * gmail, calendar and tasks rows and `SERVICE_DENIED_ACTIONS` are byte-identical
+ * from 2.1.0 through 2.9.0 (2.5.0 only adds a `+` level-union syntax we do not
+ * use), so a connection survives those bumps.
+ *
+ * One row differs from upstream on purpose. From 2.7.0 workspace-mcp adds
+ * `contacts.other.readonly` at `contacts:readonly`, for `search_contacts`
+ * `source: "other"` (Gmail's unsaved "other contacts"). This table does not ask
+ * for it: the scope is not what the tool requires at call time (its own
+ * requirement is `contacts.readonly`), nothing in the curated surface passes
+ * `source`, and `coveredPermissions` counts a level as covered only when the
+ * grant holds every scope the level implies — so adding it would report every
+ * existing Contacts grant as covering nothing, hide the Contacts tools and
+ * demand a reconnect to buy a parameter no caller sends. A `source: "other"`
+ * call through the bridge fails closed with Google's own refusal. Widen it here
+ * when a tool this app uses needs the scope, and say so in the changelog: every
+ * grant held then reads as one level lower until the operator reconnects.
  */
 export const PERMISSION_LEVELS = {
   gmail: [
