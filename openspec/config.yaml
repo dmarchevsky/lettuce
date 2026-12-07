@@ -1,0 +1,42 @@
+schema: spec-driven
+
+# Project context handed to every OpenSpec artifact in this repo.
+# Constraints an agent cannot infer by reading the code — the code is elsewhere.
+context: |
+  Lettuce is a self-hosted personal assistant: one local Letta agent (memory, crons,
+  skills) driven from a mobile-first web UI we own end to end. No Letta Cloud, no cloud
+  LLM providers.
+
+  AGENTS.md at the repo root is the authority on architecture and the hard rules; read it
+  before writing anything here, and a spec that contradicts it is the spec's fault. Task-scoped
+  mechanics live in `.agents/skills/lettuce-*/SKILL.md`, and incident history in
+  `docs/upstream-notes.md`.
+
+  Upstream `letta-code` is read-only and never patched: specs describe behavior at *our*
+  boundary — the BFF (Bun/Hono), the SPA, the compose stack and Settings — and state what an
+  upstream guarantee means for us, never how upstream works. The BFF owns exactly one upstream
+  WebSocket and multiplexes every browser session over it, so session lifetime is a product
+  promise, not an implementation detail.
+
+  A spec states as-built behavior: what the running system does today, named from a route,
+  a screen, a setting or an env var. No aspirational requirements. Write artifacts in English.
+
+  Work discipline: every change happens in a dev-flow worktree on a feature branch and lands
+  through a PR into `main`; an OpenSpec change's artifacts ride the same branch and PR as the
+  code they plan. Done means the operator clicked through it in a container — `bun run verify`
+  is the offline half, never the whole gate. A `web/` change needs `bun run build:bff` before
+  any container test because `web/dist` is baked into the bff image.
+
+rules:
+  proposal:
+    - Name the Settings screen or UI surface the change touches, and whether it is desktop, phone, or both.
+    - Say which compose profiles and feature tokens (`COMPOSE_PROFILES`) the change depends on, since a missing token turns the whole integration off whatever the Settings switch says.
+    - State explicitly whether the change ships code (needs a rebuilt image) or is docs-only.
+  specs:
+    - One observable outcome per requirement, phrased from the browser, the agent, or an operator running a command — not from an internal function.
+    - Cite the enforcing path (`bff/src/…`, `web/src/…`, `docker/compose.yml`, an env var) in the requirement text or in a `## Where it lives` section.
+    - Where upstream defines the behavior, name the guarantee we rely on rather than restating its internals.
+  design:
+    - Respect the one-WebSocket invariant and the one-state-root rule (everything durable under `LETTA_STATE_DIR`) as given, not as options.
+  tasks:
+    - 'End with the repo''s own gates: `bun run verify`, then the container pass in the flow''s review instance (`flow verify`).'

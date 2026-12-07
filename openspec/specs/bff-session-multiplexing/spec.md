@@ -1,0 +1,238 @@
+# bff-session-multiplexing
+
+## Purpose
+
+The BFF is the only thing in this deployment that talks to the letta app-server, and it holds exactly
+one WebSocket there: opened at boot, re-subscribed after every drop, never closed because a browser
+went away. Every browser session multiplexes over that single connection, which turns "my phone
+backgrounded the tab" into a non-event: the turn keeps running, its frames are journalled, and the
+tab catches up on return instead of losing the work. This capability is the set of promises that
+single connection buys the user — turns that survive a dropped tab, replay of what was missed,
+resumption of interrupted turns after an app-server restart, a redeploy that drains before it exits,
+and a retry loop that treats an absent app-server as an ordinary Tuesday rather than a crash.
+
+## Where it lives
+
+- `bff/src/upstream/connection.ts` — `UpstreamConnection` (the one socket, backoff, owner syncs, the
+  reconnect re-subscribe and the periodic scope sweep) and `HandshakeTolerantClient` (the permanent
+  socket `error` listener that keeps a failed handshake out of the process).
+- `bff/src/session/registry.ts` — browser sessions, `request_id` translation, the fan-out of
+  unsolicited frames, `handleResume` (`__bff_resume` → `__bff_resume_result`), and the fact that a
+  browser `close` only removes the session.
+- `bff/src/session/buffer.ts` — the global monotonic ring buffer (`scopeKeyOf`, `MAX_REPLAY_FRAMES`
+  = 1000, `resyncRequired`).
+- `bff/src/session/inflight.ts` — the journal of forwarded-but-unanswered requests and the
+  `not_sent` / `delivery_uncertain` codes on `__bff_error`.
+- `bff/src/shutdown.ts` — `drainActiveTurns`, with `SHUTDOWN_DRAIN_TIMEOUT_SECONDS` in
+  `docker/compose.yml` and the matching `stop_grace_period`.
+- `bff/src/index.ts` — `/ws` (origin check, session resolution, the `4401` "signed out" close),
+  `GET /readyz` (`app-server connecting|disconnected`), the boot line `App-server: <url>`, and the
+  one place `onFrame` hands every upstream frame to the consumers and then the browsers.
+- `web/src/lib/session-client.ts` — `from_seq` resume, `lastSeq`, link states, and the
+  `resyncing` transition on `resync_required`.
+- The app-server's WebSocket is reached at the container's own loopback
+  (`LETTA_APP_SERVER_URL=ws://…:4500` in `docker/compose.yml`); `bff` and `channel-gateway` join its
+  network namespace (`network_mode: "service:app-server"`) and it publishes no port of its own.
+
+## Upstream boundary
+
+- Turn ownership, queued messages, pending approvals and terminals belong to the app-server
+  *connection* that created them (`letta-code`
+  `src/websocket/listener/connection-lifecycle.ts`). That is why the BFF's connection is permanent:
+  with another subscribed connection always present, none of that cleanup runs.
+- Since letta-code 0.34.2, queued messages are process-owned and run when a subscribed connection
+  returns; the BFF relies on that rather than re-sending queues itself.
+- A `sync` carrying a runtime scope is what subscribes a connection to that scope and replays its
+  state; `resume_interrupted_turn` marks the sender as the conversation's execution owner
+  (`listener/recovery-sync.ts`, `sync-replay.ts`). There is no wildcard subscribe, which is why the
+  BFF enumerates scopes.
+- Incident history: `docs/upstream-notes.md#bff-redeploy-drain` and
+  `docs/upstream-notes.md#bff-ws-error-crash-story`.
+
+## Requirements
+
+### Requirement: A browser disconnect never reaches the app-server
+
+The BFF SHALL hold exactly one WebSocket to the app-server, opened at boot and never closed in
+response to a browser event, so an in-flight turn survives any number of tabs closing, backgrounding
+or reloading.
+
+#### Scenario: Phone backgrounds the tab mid-turn
+
+- **WHEN** a turn is running and the browser drops its `/ws` socket
+- **THEN** the agent keeps working and the turn's frames keep arriving at the BFF
+- **AND** the app-server observes no disconnect, so the turn is not cancelled and its pending
+  approvals are not rejected
+- **AND** the tab shows the answer when it comes back
+
+#### Scenario: Many sessions, one upstream connection
+
+- **WHEN** any number of browser sessions open, disconnect and reconnect over the life of the BFF
+  process
+- **THEN** the BFF opens no second upstream socket and never closes the one it has
+- **AND** the BFF log prints `Upstream connected: letta-code …` once per app-server socket
+  re-establishment, not once per browser
+
+#### Scenario: A browser's own request ids stay inside the BFF
+
+- **WHEN** a browser sends a command carrying its own `request_id`
+- **THEN** the BFF allocates the upstream `request_id` and forwards the command under it
+- **AND** the browser receives its answer with the `request_id` it sent, so it never learns the
+  upstream one
+
+### Requirement: Frames a session missed replay from the BFF ring buffer
+
+Every unsolicited upstream frame SHALL be stamped with a BFF-assigned monotonic sequence number and
+kept in a bounded ring buffer, so a returning session can ask for exactly what it missed with
+`__bff_resume {from_seq}`.
+
+#### Scenario: A tab returns after a short absence
+
+- **WHEN** a session reconnects and sends `__bff_resume` with the last sequence it saw
+- **THEN** the BFF answers `__bff_resume_result {from_seq, latest_seq, replayed, resync_required:
+  false}`
+- **AND** it then replays the buffered frames newer than `from_seq`, narrowed to the scopes that
+  session has subscribed, in sequence order and each carrying the same sequence it was buffered under
+- **AND** the client's link state returns to live
+
+#### Scenario: A replay is capped
+
+- **WHEN** the frames needed to cover a session's gap exceed `MAX_REPLAY_FRAMES` (1000) or have
+  already been evicted from the ring
+- **THEN** the BFF sends no frames and answers `resync_required: true` instead of streaming a huge
+  catch-up that would stall every other session
+
+### Requirement: A gap the buffer cannot cover rebuilds from conversation history
+
+When the BFF answers `resync_required: true`, the web client SHALL rebuild the conversation from
+`conversation_messages_list` rather than treat a partial replay as complete.
+
+#### Scenario: The tab was away longer than the buffer
+
+- **WHEN** a tab returns after the ring has overwritten what it missed, or after a BFF restart
+  cleared it
+- **THEN** the client sees `resync_required: true`, moves its link state to `resyncing`, and reloads
+  the transcript with `conversation_messages_list` (cursor `next_before` / `has_more`)
+- **AND** a message the user sent that the app-server stored is retired by its `otid` rather than
+  shown twice
+
+### Requirement: Queued user messages run when a subscribed connection is present
+
+Because the BFF's connection is the only subscribed connection and it never closes, user messages
+queued behind a running turn SHALL run when the turn ahead of them finishes, whether or not a
+browser is attached at that moment.
+
+#### Scenario: A second message sent from a tab that then closes
+
+- **WHEN** the user sends a message while a turn is in flight and closes the tab before it is
+  answered
+- **THEN** the queued message runs when the running turn finishes
+- **AND** its answer is present when the tab reloads the conversation
+
+### Requirement: The BFF's own syncs are owner syncs and the browser's are not
+
+The BFF SHALL mark its reconnect re-subscribe and its periodic scope sweep as the conversation's
+execution owner by sending `resume_interrupted_turn: true`, and SHALL leave browser-originated
+`sync` commands as observer syncs without that flag.
+
+#### Scenario: The app-server restarted with a turn left waiting on unsafe calls
+
+- **WHEN** the app-server comes back and the BFF re-subscribes the scope it owned
+- **THEN** the interrupted turn resumes at once with its replay-unsafe pending tool calls denied,
+  instead of waiting for a user message a cron or Telegram conversation may never receive
+
+#### Scenario: A browser syncs the conversation it is looking at
+
+- **WHEN** a browser sends `sync` for its scope
+- **THEN** the command is relayed without `resume_interrupted_turn` and cannot resume or restart a
+  turn on its own
+
+#### Scenario: A conversation no browser has ever opened
+
+- **WHEN** a cron or channel-gateway turn runs in a conversation no browser has touched
+- **THEN** the periodic sweep (agent list, then each agent's conversation list) finds the scope and
+  owner-syncs it, so its events reach the BFF and its push triggers fire
+
+### Requirement: A bff redeploy drains in-flight turns before it exits
+
+On SIGTERM the BFF SHALL wait until no conversation reports a turn in progress, up to
+`SHUTDOWN_DRAIN_TIMEOUT_SECONDS`, before closing its upstream socket, and a second signal SHALL end
+the wait immediately.
+
+#### Scenario: Redeploy while a turn is running
+
+- **WHEN** `bff` is redeployed while a conversation is processing
+- **THEN** the BFF logs `Draining before shutdown: waiting on …` and exits only after the turn
+  finishes
+- **AND** no "Conversation is still busy because run … remained active" error push arrives about five
+  minutes later
+
+#### Scenario: A turn that never ends
+
+- **WHEN** the drain timeout expires with a turn still running (one parked on an unanswered approval
+  keeps its scope active too)
+- **THEN** the BFF logs the timeout and exits rather than holding the deploy open forever
+
+### Requirement: A refused upstream handshake is retried, never fatal
+
+A failed handshake to the app-server SHALL be logged and retried with backoff (500 ms doubling to a
+15 s ceiling) for as long as the process lives, and SHALL NOT end the BFF process.
+
+#### Scenario: The app-server is not listening yet
+
+- **WHEN** the BFF starts before the app-server's WebSocket accepts connections, as on a cold
+  container start
+- **THEN** each attempt fails, the first and every twentieth is logged with the socket's own reason,
+  and the process stays up
+- **AND** the attempt that succeeds re-subscribes every known scope and runs a sweep for scopes never
+  seen
+
+#### Scenario: The operator asks whether the app-server is reachable
+
+- **WHEN** the operator fetches `GET /readyz`
+- **THEN** a connected upstream answers `ok`
+- **AND** a connecting or disconnected one answers `app-server connecting` or
+  `app-server disconnected` with a 503, instead of the generic failure a browser would see
+
+### Requirement: A browser cannot reach the app-server directly
+
+The app-server's WebSocket SHALL be reachable only from inside its own network namespace with the BFF
+as its only client, so no browser can authenticate to it or hold a connection to it and the BFF is
+mandatory.
+
+#### Scenario: Something off-container tries to open the app-server socket
+
+- **WHEN** a client outside the app-server's network namespace attempts a WebSocket connection
+- **THEN** there is no published port to reach it on — `docker/compose.yml` publishes only the BFF's
+  port
+- **AND** an unauthenticated upgrade carrying an `Origin` is refused outright, which is what a
+  browser sends unasked
+
+#### Scenario: The app-server lives on another host
+
+- **WHEN** `LETTA_APP_SERVER_TOKEN` is set for an off-loopback `LETTA_APP_SERVER_URL`
+- **THEN** the BFF authenticates the upgrade with `Authorization: Bearer <token>`, a header a browser
+  cannot set on a WebSocket
+- **AND** the BFF says at boot what a remote app-server costs — the loopback-only tool callbacks, the
+  sidecars, the agent workspaces and the coding-worker CLIs are absent there
+
+### Requirement: A command whose answer the socket lost gets a verdict
+
+After the upstream socket reconnects, the BFF SHALL settle every forwarded request it still has no
+answer for: an idempotent read from its allow-list, or an `input` carrying a `client_message_id`, is
+re-sent once under the same BFF `request_id`; anything else is reported to the browser as an unknown
+outcome rather than left to time out.
+
+#### Scenario: A safe read was in flight when the socket dropped
+
+- **WHEN** the upstream socket dies with an allow-listed read unanswered and then reconnects
+- **THEN** the BFF re-sends it exactly once, after the re-subscribe so the command is routed, and the
+  browser receives one answer
+
+#### Scenario: A write was in flight when the socket dropped
+
+- **WHEN** the unanswered request was a write with no de-dupe key — an approval answer, for instance
+- **THEN** nothing is re-sent, and the browser is told the outcome is unknown
+- **AND** a user message so affected shows its delivery note distinguishing `not_sent` from
+  `delivery_uncertain`, and its `Send again` reuses the same `client_message_id` so a message that
+  did land is not delivered twice
