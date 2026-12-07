@@ -42,7 +42,8 @@ interface Props {
 export function AboutSection({ user, signin, version, components }: Props) {
   const [updates, setUpdates] = useState<UpdateStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [checking, setChecking] = useState(false);
+  /** Which press is in flight: a check asks GitHub, a save only writes the switch. */
+  const [busy, setBusy] = useState<"check" | "save" | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -63,7 +64,7 @@ export function AboutSection({ user, signin, version, components }: Props) {
   }, []);
 
   const recheck = useCallback(async () => {
-    setChecking(true);
+    setBusy("check");
     try {
       const answer = await checkForUpdatesNow();
       setUpdates(answer);
@@ -82,18 +83,18 @@ export function AboutSection({ user, signin, version, components }: Props) {
         "bad",
       );
     } finally {
-      setChecking(false);
+      setBusy(null);
     }
   }, []);
 
   const toggle = useCallback(async (next: boolean) => {
-    setChecking(true);
+    setBusy("save");
     try {
       setUpdates(await saveUpdateCheckEnabled(next));
     } catch (error) {
       toast(`Could not save: ${error instanceof Error ? error.message : String(error)}`, "bad");
     } finally {
-      setChecking(false);
+      setBusy(null);
     }
   }, []);
 
@@ -106,7 +107,7 @@ export function AboutSection({ user, signin, version, components }: Props) {
   // answer shows the fact sheet and says nothing about updates, rather than
   // claiming a switch is on. Until the first answer arrives the row says what is
   // happening, so a slow request is not a hole in the sheet.
-  const update = updates ? updateAnswer(updates, checking) : loading ? PENDING : null;
+  const update = updates ? updateAnswer(updates, busy === "check") : loading ? PENDING : null;
 
   return (
     <>
@@ -132,7 +133,7 @@ export function AboutSection({ user, signin, version, components }: Props) {
                 <button
                   type="button"
                   className="button ghost compact"
-                  disabled={checking}
+                  disabled={busy !== null}
                   title={update.age ?? undefined}
                   onClick={() => void recheck()}
                 >
@@ -151,7 +152,7 @@ export function AboutSection({ user, signin, version, components }: Props) {
                   aria-pressed={update.enabled}
                   aria-label={SWITCH_LABEL}
                   title={`${SWITCH_LABEL} — ${SWITCH_HINT}`}
-                  disabled={checking}
+                  disabled={busy !== null}
                   onClick={() => void toggle(!update.enabled)}
                 >
                   <span className={`menu-row-box${update.enabled ? " on" : ""}`} aria-hidden="true">
@@ -209,12 +210,12 @@ const PENDING: UpdateRow = { answer: "checking…", askable: false, enabled: nul
  * does off: the BFF reports `off` even to a forced read, so the row offers the box
  * and nothing else.
  */
-function updateAnswer(updates: UpdateStatus, checking: boolean): UpdateRow {
+function updateAnswer(updates: UpdateStatus, asking: boolean): UpdateRow {
   const age = updates.checked_at ? `checked ${ago(updates.checked_at)}` : null;
   if (!updates.enabled || updates.state === "off") {
     return { answer: null, askable: false, enabled: false, age };
   }
-  if (checking) return { answer: "checking…", askable: false, enabled: true, age };
+  if (asking) return { answer: "checking…", askable: false, enabled: true, age };
   if (updates.state === "development") {
     return { answer: "development build", askable: false, enabled: true, age };
   }

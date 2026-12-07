@@ -3357,6 +3357,9 @@ try {
       "about reports the update check in words",
       /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S*)/.test(updateText) &&
         !/Update check/.test(updateText) &&
+        // The age of the answer is the button's tooltip now, not a line of the pane
+        // (innerText does not carry title attributes, so this can only catch a row).
+        !/checked /.test(updateText) &&
         !/state["']?\s*[:=]/.test(updateText),
       updateText,
     );
@@ -3366,25 +3369,42 @@ try {
     // rather than a native checkbox, so it is named by its accessible name and not by
     // a sentence on screen.
     const updateRow = page.locator(".settings-pane .update-row");
-    const compact = await updateRow.evaluate((li) => {
-      const list = li.closest("ul");
-      const sibling = list?.querySelector("li:not(.update-row)");
-      const button = li.querySelector(".button.compact");
-      return {
-        rows: list?.querySelectorAll("li").length ?? 0,
-        switchPressed: li.querySelector(".update-switch")?.getAttribute("aria-pressed") ?? "",
-        switchName: li.querySelector(".update-switch")?.getAttribute("aria-label") ?? "",
-        orphanSwitch: document.querySelectorAll(".settings-pane .menu-list.toggle-row").length,
-        grewBy: sibling
-          ? Math.round(li.getBoundingClientRect().height - sibling.getBoundingClientRect().height)
-          : 99,
-        buttonH: button ? Math.round(button.getBoundingClientRect().height) : 0,
-        clipped: li.scrollWidth - li.clientWidth,
-      };
-    });
+    const oneRow = (await updateRow.count()) === 1;
+    // Count before measuring it: `evaluate` on a locator that matches nothing waits
+    // out its timeout and throws, and a throw here would take the rest of the section
+    // down rather than report one failed check.
+    const compact = oneRow
+      ? await updateRow.evaluate((li) => {
+          const list = li.closest("ul");
+          const sibling = list?.querySelector("li:not(.update-row)");
+          const button = li.querySelector(".button.compact");
+          return {
+            rows: list?.querySelectorAll("li").length ?? 0,
+            switchPressed: li.querySelector(".update-switch")?.getAttribute("aria-pressed") ?? "",
+            switchName: li.querySelector(".update-switch")?.getAttribute("aria-label") ?? "",
+            orphanSwitch: document.querySelectorAll(".settings-pane .menu-list.toggle-row").length,
+            grewBy: sibling
+              ? Math.round(
+                  li.getBoundingClientRect().height - sibling.getBoundingClientRect().height,
+                )
+              : 99,
+            buttonH: button ? Math.round(button.getBoundingClientRect().height) : 0,
+            clipped: li.scrollWidth - li.clientWidth,
+          };
+        })
+      : {
+          rows: 0,
+          switchPressed: "",
+          switchName: "",
+          orphanSwitch: 0,
+          grewBy: 99,
+          buttonH: 0,
+          clipped: 99,
+        };
     check(
       "the answer, the button and the switch are one compact row",
-      (await updateRow.count()) === 1 &&
+      oneRow &&
+        compact.rows === 4 &&
         compact.orphanSwitch === 0 &&
         compact.switchPressed === "true" &&
         compact.switchName === "Ask GitHub for a newer release" &&

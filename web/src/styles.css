@@ -5397,6 +5397,9 @@ textarea.mono {
    and the switch each in a row of their own cost the pane four rows to state one fact.
    The answer shrinks first — the word and the two controls are what a reader needs — so
    only a tag long enough to run out of room is ever truncated. */
+.update-row {
+  gap: 8px;
+}
 .update-row .update-tail {
   display: flex;
   align-items: center;
@@ -5428,6 +5431,9 @@ textarea.mono {
   width: 26px;
   height: 26px;
   padding: 0;
+  /* A bare plate like every other box the app draws: a button carries the platform's
+     outset border unless its own rule says otherwise. */
+  border: none;
   background: none;
   cursor: pointer;
 }

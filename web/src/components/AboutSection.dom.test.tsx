@@ -118,6 +118,12 @@ test("one row holds the answer, the way to re-ask and the switch", async () => {
   // The box is a button that says its state with aria-pressed, like every other
   // box in the app; there is no platform checkbox anywhere in the DOM.
   expect(f.toggle()?.getAttribute("aria-pressed")).toBe("true");
+  // The sentence the row no longer shows is still sayable: named to a reader, and
+  // told to anyone who hovers.
+  expect(f.toggle()?.getAttribute("aria-label")).toBe("Ask GitHub for a newer release");
+  expect(f.toggle()?.getAttribute("title")).toBe(
+    "Ask GitHub for a newer release — one request every six hours at most; nothing is downloaded",
+  );
   // The app has no native checkbox anywhere, and this row is no exception.
   expect(f.handle.all("input[type=checkbox]").length).toBe(0);
   f.handle.unmount();
@@ -205,6 +211,32 @@ test("switched off, the row keeps its place with no word and no button", async (
   expect(f.checkButton()).toBeNull();
   expect(f.toggle()?.getAttribute("aria-pressed")).toBe("false");
   f.handle.unmount();
+});
+
+test("saving the switch does not claim GitHub is being asked", async () => {
+  // The row says `checking…` while a check is in flight, because that is what is
+  // happening. Saving the switch is not, so the answer stays as it was.
+  const previous = globalThis.fetch;
+  let release: ((value: Response) => void) | null = null;
+  let asks = 0;
+  globalThis.fetch = (async () => {
+    asks += 1;
+    if (asks === 1) return Response.json(STATES.current);
+    return new Promise<Response>((resolve) => (release = resolve));
+  }) as unknown as typeof globalThis.fetch;
+  const handle = await mount(
+    <AboutSection user={{ email: "owner@example.com" }} signin="password" version={BASE.running} />,
+  );
+  await settle();
+  const answer = () => handle.find(".update-row .update-value")?.textContent?.trim() ?? null;
+  expect(answer()).toBe("up to date");
+  await click(handle.find(".update-switch")!);
+  await settle();
+  expect(answer()).toBe("up to date");
+  await settle(() => release?.(Response.json({ ...STATES.current, enabled: false, state: "off" })));
+  expect(answer()).toBe("");
+  globalThis.fetch = previous;
+  handle.unmount();
 });
 
 test("`Check now` asks again and shows the new answer", async () => {
