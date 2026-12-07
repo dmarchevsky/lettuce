@@ -3301,6 +3301,10 @@ try {
       );
     }
 
+    // Open its own pane rather than inheriting whatever the block above happened to
+    // leave open — the About checks moved to a section of their own, and a block that
+    // polls a pane it never opened just burns its timeout on the previous one.
+    await openSection("Providers & models");
     // Providers: the operator's own named providers, each with a type chip and
     // its base URL, or the empty state. Wait for the section to SETTLE rather than
     // for one node: the registry answers fast but the same load awaits an
