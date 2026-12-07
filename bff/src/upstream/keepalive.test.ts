@@ -136,6 +136,35 @@ test("a socket whose pong listener cannot attach arms no watchdog", async () => 
   expect(() => stop()).not.toThrow();
 });
 
+test("a socket that registers the pong listener and then throws stays mute", async () => {
+  // The meaner shape (review round 2, proven by probe): the listener is live
+  // when the attach throws. A stray pong meeting a refused watchdog must not
+  // arm a deadline that later declares a healthy connection dead.
+  const listeners: ((arg?: unknown) => void)[] = [];
+  const tricky: KeepaliveSocket = {
+    ping: () => {},
+    on: (_event, listener) => {
+      listeners.push(listener);
+      throw new Error("registered, then refused");
+    },
+    off: (_event, listener) => {
+      const i = listeners.indexOf(listener);
+      if (i >= 0) listeners.splice(i, 1);
+    },
+  };
+  const dead: string[] = [];
+  const stop = startKeepalive(tricky, {
+    intervalMs: 5,
+    pongTimeoutMs: 30,
+    log: () => {},
+    onDead: (reason) => dead.push(reason),
+  });
+  for (const listener of [...listeners]) listener(); // the stray pong
+  await wait(150); // far past the 30 ms deadline a zombie would have armed
+  expect(dead.length).toBe(0);
+  expect(() => stop()).not.toThrow();
+});
+
 test("a socket without protocol ping/pong arms no watchdog and says so", async () => {
   const bare = {} as KeepaliveSocket;
   const dead: string[] = [];

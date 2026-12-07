@@ -123,6 +123,14 @@ export function startKeepalive(socket: KeepaliveSocket, options: KeepaliveOption
     // Attaching is the last place a shy socket can refuse the watchdog, and
     // refusing back is the only safe answer: a watchdog that cannot hear pongs
     // would declare a healthy connection dead at exactly its timeout.
+    // stopped=true first in case the socket registered the listener on its
+    // way to throwing — a live listener meeting a stopped watchdog is mute.
+    stopped = true;
+    try {
+      socket.off?.("pong", onPong);
+    } catch {
+      /* the socket threw on the way in; it may throw on the way out too */
+    }
     options.log(
       `keepalive: could not attach the pong listener (${error instanceof Error ? error.message : String(error)}); running no watchdog`,
     );
