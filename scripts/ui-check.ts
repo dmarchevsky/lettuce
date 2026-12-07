@@ -115,6 +115,7 @@ const SECTION_TITLES = [
   "Context gauge",
   "Enter on a touch device",
   "Settings deep link",
+  "About update row",
   "Image generation settings",
   "Memory link graph",
   "Form controls share one height",
@@ -3300,74 +3301,10 @@ try {
       );
     }
 
-    // The release tag the BFF bakes in (VERSION → /api/status → About). Assert
-    // the shape, not a literal: the value is whatever the running image carries,
-    // and a stale image is deploy-check's problem, not this one's.
-    await openSection("About");
-    const aboutText = await page.locator(".settings-pane").innerText();
-    check(
-      "about shows the lettuce release tag",
-      /lettuce\s+v\d+\.\d+\.\d+-letta_\d+\.\d+\.\d+/.test(aboutText),
-      aboutText,
-    );
-
-    // The component list the BFF builds (/api/status → components). letta-code is
-    // the row that always exists once the app-server has said hello; the rest
-    // depend on which profiles this machine runs, so the shape is what is
-    // asserted, not the numbers.
-    check(
-      "about lists components with versions",
-      /Components/.test(aboutText) && /letta-code\s+\d+\.\d+\.\d+/.test(aboutText),
-      aboutText,
-    );
-
-    // The update row, asserted against the state the BFF actually reports rather
-    // than a guess: which word is true depends on what GitHub published since this
-    // image was built, and the row only exists while the operator's switch is on.
-    // So the check reads the switch, forces it on for the duration, and puts it
-    // back — otherwise a machine where the check is disabled fails for being off.
-    const updateAsk = (body?: string) =>
-      page.evaluate(
-        (b) =>
-          fetch(b ? "/api/updates/settings" : "/api/updates", {
-            method: b ? "PUT" : "GET",
-            headers: b ? { "content-type": "application/json" } : {},
-            body: b,
-          }).then((r) => r.json() as Promise<Record<string, unknown>>),
-        body,
-      );
-    const switchWas = await updateAsk();
-    if (switchWas.enabled !== true) {
-      await updateAsk(JSON.stringify({ checkEnabled: true }));
-      // The pane reads the answer once on mount, so re-open it to make it ask
-      // again rather than staring at the row the off switch removed.
-      await openSection("Providers & models");
-      await openSection("About");
-    }
-    // Read raw newlines, not a joined one-liner: the assertion below asks that a
-    // state word follow the row's label, and a printed separator is not whitespace.
-    const updateDeadline = Date.now() + 20_000;
-    let updateText = await page.locator(".settings-pane").innerText();
-    for (;;) {
-      if (!/Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
-      await page.waitForTimeout(500);
-      updateText = await page.locator(".settings-pane").innerText();
-    }
-    check(
-      "about reports the update check in words",
-      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
-        updateText,
-      ) &&
-        /Ask GitHub for a newer release/.test(updateText) &&
-        !/state["']?\s*[:=]/.test(updateText),
-      updateText,
-    );
-    if (switchWas.enabled !== true) {
-      await updateAsk(JSON.stringify({ checkEnabled: false }));
-    }
-
+    // Open its own pane rather than inheriting whatever the block above happened to
+    // leave open — the About checks moved to a section of their own, and a block that
+    // polls a pane it never opened just burns its timeout on the previous one.
     await openSection("Providers & models");
-
     // Providers: the operator's own named providers, each with a type chip and
     // its base URL, or the empty state. Wait for the section to SETTLE rather than
     // for one node: the registry answers fast but the same load awaits an
@@ -4316,6 +4253,142 @@ try {
     check("the param is stripped", !page.url().includes("settings="), page.url());
     await page.close();
   }
+
+  // Settings → About, both sizes, and the ONE row the update check is allowed to
+  // take. Reached by its deep link, because the pane is a fact sheet: it needs no
+  // agent and no conversation, so even a fresh review instance with nothing in it can
+  // prove all of it. The update row is asserted against the state the BFF actually
+  // reports rather than a guess: which word is true depends on what GitHub published
+  // since this image was built, and the row only speaks while the switch is on, so
+  // the check forces the switch on for its duration and puts it back afterwards.
+  if (await go("About update row"))
+    for (const [label, viewport] of [
+      ["desktop", DESKTOP],
+      ["phone", PHONE],
+    ] as const) {
+      const page = await open(browser, viewport);
+      const openAbout = async () => {
+        await page.goto(`${ORIGIN}/?settings=about`, { waitUntil: "networkidle" });
+        await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
+      };
+      await openAbout();
+      const about = () => page.locator(".settings-pane").innerText();
+      const aboutText = await about();
+      // The release tag the BFF bakes in (VERSION → /api/status → About). Assert the
+      // shape, not a literal: the value is whatever the running image carries, and a
+      // stale image is deploy-check's problem, not this one's.
+      check(
+        `about shows the lettuce release tag (${label})`,
+        /lettuce\s+v\d+\.\d+\.\d+-letta_\d+\.\d+\.\d+/.test(aboutText),
+        aboutText,
+      );
+      // The component list the BFF builds (/api/status → components). letta-code is
+      // the row that always exists once the app-server has said hello; the rest
+      // depend on which profiles this machine runs, so the shape is what is
+      // asserted, not the numbers.
+      check(
+        `about lists components with versions (${label})`,
+        /Components/.test(aboutText) && /letta-code\s+\d+\.\d+\.\d+/.test(aboutText),
+        aboutText,
+      );
+
+      const updateAsk = (body?: string) =>
+        page.evaluate(
+          (b) =>
+            fetch(b ? "/api/updates/settings" : "/api/updates", {
+              method: b ? "PUT" : "GET",
+              headers: b ? { "content-type": "application/json" } : {},
+              body: b,
+            }).then((r) => r.json() as Promise<Record<string, unknown>>),
+          body,
+        );
+      const switchWas = await updateAsk();
+      if (switchWas.enabled !== true) {
+        await updateAsk(JSON.stringify({ checkEnabled: true }));
+        // The pane reads the answer once on mount, so re-open it rather than stare
+        // at the row the off switch left out.
+        await openAbout();
+      }
+      // Read raw newlines, not a joined one-liner: the assertion below asks that the
+      // answer follow the row's label, and a printed separator is not whitespace.
+      const updateDeadline = Date.now() + 20_000;
+      let updateText = await about();
+      for (;;) {
+        if (!/Update\s*checking/.test(updateText) || Date.now() > updateDeadline) break;
+        await page.waitForTimeout(500);
+        updateText = await about();
+      }
+      check(
+        `about reports the update check in words (${label})`,
+        /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S*)/.test(
+          updateText,
+        ) &&
+          !/Update check/.test(updateText) &&
+          // The age of the answer is the button's tooltip now, not a line of the pane
+          // (innerText carries no title attributes, so this only catches a row).
+          !/checked /.test(updateText) &&
+          !/state["']?\s*[:=]/.test(updateText),
+        updateText,
+      );
+      // One row, and a compact one: the answer, the button and the switch share the
+      // line the rest of the fact sheet uses, so the pane spends no further rows on
+      // the same fact — no heading, no age line, no description. The switch is the
+      // app's own box rather than a native checkbox, so it is named by its accessible
+      // name and not by a sentence on screen.
+      const updateRow = page.locator(".settings-pane .update-row");
+      const oneRow = (await updateRow.count()) === 1;
+      // Count before measuring it: `evaluate` on a locator that matches nothing waits
+      // out its timeout and throws, and a throw here would take the rest of the
+      // section down rather than report one failed check.
+      const compact = oneRow
+        ? await updateRow.evaluate((li) => {
+            const list = li.closest("ul");
+            const sibling = list?.querySelector("li:not(.update-row)");
+            const button = li.querySelector(".button.compact");
+            return {
+              rows: list?.querySelectorAll("li").length ?? 0,
+              switchPressed: li.querySelector(".update-switch")?.getAttribute("aria-pressed") ?? "",
+              switchName: li.querySelector(".update-switch")?.getAttribute("aria-label") ?? "",
+              orphanSwitch: document.querySelectorAll(".settings-pane .menu-list.toggle-row")
+                .length,
+              grewBy: sibling
+                ? Math.round(
+                    li.getBoundingClientRect().height - sibling.getBoundingClientRect().height,
+                  )
+                : 99,
+              buttonH: button ? Math.round(button.getBoundingClientRect().height) : 0,
+              clipped: li.scrollWidth - li.clientWidth,
+            };
+          })
+        : {
+            rows: 0,
+            switchPressed: "",
+            switchName: "",
+            orphanSwitch: 0,
+            grewBy: 99,
+            buttonH: 0,
+            clipped: 99,
+          };
+      check(
+        `the answer, the button and the switch are one compact row (${label})`,
+        oneRow &&
+          compact.rows === 4 &&
+          compact.orphanSwitch === 0 &&
+          compact.switchPressed === "true" &&
+          compact.switchName === "Ask GitHub for a newer release" &&
+          compact.grewBy <= 8 &&
+          compact.buttonH <= 30 &&
+          compact.clipped <= 0,
+        compact,
+      );
+      const aboutClip = await overflow(page);
+      check(`about has nothing clipped (${label})`, aboutClip.clipped.length === 0, aboutClip);
+      await shot(page, `settings-about-${label}`);
+      if (switchWas.enabled !== true) {
+        await updateAsk(JSON.stringify({ checkEnabled: false }));
+      }
+      await page.close();
+    }
 
   // Settings → Image generation, both sizes. The section only exists while the
   // `images` compose token is on (the BFF 404s its routes otherwise), so what a

@@ -7,6 +7,16 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ### Changed
 - **Track Jira `PR` and `Issue` issues in a flow** — both types now move through the same Plan → Done statuses a Task does.
+
+## [v0.54.6-letta_0.34.93] - 2026-12-07
+
+### Fixed
+- **Settings → About spent four rows on one fact.** The update check had a status line, an age line carrying its `Check now` button, a heading and a two-line description; now it is one row of the same list the versions live in — `Update · up to date · Check now · ☑` — and the two sentences moved into tooltips, the button's saying how long ago the answer is and the box's what the switch asks for. Switching it off leaves a bare box rather than the word "off". The check itself is untouched: one lookup of this repo's releases, at most one request every six hours, nothing downloaded.
+
+## [v0.54.5-letta_0.34.93] - 2026-12-07
+
+### Fixed
+- **letta-code 0.34.90 → 0.34.93.** Coding workers give up honestly now: a Codex or Claude run whose worker transport drops, or whose backend reports the turn failed, ends with that error instead of sitting there forever, and a delegated worker's earliest progress lines stay in its transcript. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 - **Describe the app's current behavior as specs** — `openspec/` now holds 18 capabilities and 142 checkable requirements.
 
 ## [v0.54.4-letta_0.34.90] - 2026-12-06
