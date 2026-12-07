@@ -85,7 +85,8 @@ not ask for `contacts.other.readonly`.
 
 - **WHEN** the operator sets contacts to `readonly` and connects
 - **THEN** the consent asks for `contacts.readonly` plus identity and not `contacts.other.readonly`,
-  because nothing this app offers searches Google's unsaved "other contacts", the sidecar does not
+  because no curated Google tool searches Google's unsaved "other contacts" (the general bridge
+  can pass that parameter, and Google refuses the call without the scope), the sidecar does not
   require the scope for its contacts reads, and asking for it would leave every existing Contacts
   grant short of what the level implies — hiding the tools until a reconnect
 

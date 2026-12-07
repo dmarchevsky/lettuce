@@ -70,16 +70,30 @@ describe("curated Google tools against workspace-mcp 2.9.0", () => {
 
   test("no listed tool offers a server-side file path", () => {
     // The pair is recorded with WORKSPACE_MCP_DISABLE_LOCAL_FILES=true, which is the only way
-    // the supervisor ever launches the sidecar: a tool that takes a path on the server's disk is
-    // a tool that can mail /creds to its sender. 2.9.0 added exactly one such parameter
-    // (`manage_contact`'s `file_path`, for a contact photo), and the flag is what hides it.
+    // the supervisor ever launches the sidecar (pinned in docker/google-mcp's own tests): a tool
+    // that takes a path on the server's disk is a tool that can mail /creds to its sender.
+    // 2.9.0 added exactly one such parameter — `manage_contact`'s `file_path`, for a contact
+    // photo — and the flag is what hides it. Checked on the whole serialized listing, so a path
+    // parameter hides in a nested schema and is still caught here.
     for (const listing of [full, readonly]) {
       for (const tool of listing) {
-        const properties = (
-          tool.inputSchema as { properties?: Record<string, unknown> } | undefined
-        )?.properties;
-        expect(Object.keys(properties ?? {}), tool.name).not.toContain("file_path");
+        expect(JSON.stringify(tool), tool.name).not.toContain("file_path");
       }
+    }
+  });
+
+  test("no curated tool reaches Google's unsaved other-contacts search", () => {
+    // The one reason not to mirror upstream's `contacts:readonly` row is that nothing we offer
+    // can ask for `source: "other"`, which is the call that needs `contacts.other.readonly`.
+    // If that ever changes, the consent must widen with it — see `PERMISSION_LEVELS`.
+    for (const curated of CURATED_GOOGLE_TOOLS) {
+      const parameters = curated.spec.parameters as { properties?: Record<string, unknown> };
+      expect(Object.keys(parameters.properties ?? {}), curated.spec.name).not.toContain("source");
+    }
+    const contactTool = CURATED_GOOGLE_TOOLS.find((c) => c.spec.name === "contacts_list");
+    const built = contactTool?.build({ query: "Ada" });
+    if (typeof built !== "string" && built) {
+      expect(Object.keys(built.arguments)).not.toContain("source");
     }
   });
 

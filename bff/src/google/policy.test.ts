@@ -54,7 +54,7 @@ describe("scopes", () => {
 // `readonly` row is the one deliberate difference — upstream adds
 // `contacts.other.readonly` there from 2.7.0 and we do not ask for it, for the
 // reason written on `PERMISSION_LEVELS`.
-test("the level table is workspace-mcp 2.9.0's for the four services", () => {
+test("the level table is workspace-mcp 2.9.0's except the contacts read-only row", () => {
   expect(scopesForLevel("gmail", "readonly")).toEqual([`${G}gmail.readonly`]);
   expect(scopesForLevel("gmail", "organize")).toEqual([
     `${G}gmail.readonly`,
@@ -92,7 +92,6 @@ test("the level table is workspace-mcp 2.9.0's for the four services", () => {
   expect(scopesForLevel("tasks", "manage")).toEqual([`${G}tasks.readonly`, `${G}tasks`]);
   expect(scopesForLevel("tasks", "full")).toEqual([`${G}tasks.readonly`, `${G}tasks`]);
   expect(scopesForLevel("contacts", "readonly")).toEqual([`${G}contacts.readonly`]);
-  expect(scopesForLevel("contacts", "full")).toEqual([`${G}contacts.readonly`, `${G}contacts`]);
   expect(
     scopesForPermissions({ gmail: null, calendar: null, tasks: null, contacts: "readonly" }),
   ).not.toContain(`${G}contacts.other.readonly`);

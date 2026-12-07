@@ -4,6 +4,11 @@ Run at image build (Dockerfile), so a workspace-mcp or googleapiclient bump that
 moves the hook point fails the build instead of leaving the guard a no-op.
 """
 
+# Pyright on the host has no virtualenv for this file: `google_auth_httplib2`, `googleapiclient`,
+# `google.oauth2` and `core.utils` exist only inside the sidecar image, and this suite runs only
+# there (the repo has no host-side Python type gate). And `decide()` returns `str | None` on
+# purpose — handing it to `assertIn` IS the assertion, because None is the outcome under test.
+# pyright: reportMissingImports=false, reportArgumentType=false, reportOptionalSubscript=false
 import base64
 import json
 import os
@@ -232,15 +237,22 @@ class CalendarTest(unittest.TestCase):
             self.assertIsNotNone(decide(method, f"{base}/{path}", "{}", ALLOWED, no_fetch), path)
         self.assertIsNone(decide("GET", f"{base}/calendars/primary/acl", None, ALLOWED, no_fetch))
 
-    def test_event_move_is_refused_while_a_list_is_set(self):
+    def test_event_move_notifying_nobody_is_still_refused(self):
         # workspace-mcp 2.9.0 gave manage_event a `move` action, and the endpoint it calls
-        # (events/<id>/move) notifies attendees with sendUpdates it chooses. The guard does not
-        # model it, so it fails closed: a move that could mail someone off the list is refused
-        # whatever sendUpdates says, and moving stays possible by turning the list off.
+        # (events/<id>/move) takes sendUpdates from the caller. The guard does not model it, so a
+        # move is refused while a list is set whatever sendUpdates says. The quietest possible move
+        # is the case that could plausibly slip past; the URL generally is covered by
+        # test_unknown_calendar_writes_refused.
         move = "https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1/move"
-        dest = "?destination=other@group.calendar.google.com"
-        for query in (f"{dest}&sendUpdates=none", dest):
-            self.assertIsNotNone(decide("POST", move + query, "{}", ALLOWED, no_fetch), query)
+        self.assertIsNotNone(
+            decide(
+                "POST",
+                f"{move}?destination=other@group.calendar.google.com&sendUpdates=none",
+                "{}",
+                ALLOWED,
+                no_fetch,
+            )
+        )
 
     def test_calendar_quiet_writes_pass(self):
         base = "https://www.googleapis.com/calendar/v3"
@@ -323,6 +335,14 @@ class SupervisorTest(unittest.TestCase):
         self.addCleanup(os.unlink, handle.name)
         with mock.patch.object(supervisor, "POLICY", handle.name):
             return supervisor.read_policy()
+
+    def test_server_side_file_paths_are_refused(self):
+        # Load-bearing twice over: an agent mailing itself /creds, and (since 2.9.0) a contact
+        # photo read off the sidecar's disk. The recorded fixtures are recorded with this same
+        # flag, which is why nothing in them advertises a server-side path.
+        self.assertEqual(
+            supervisor.environment_for(self.read({}))["WORKSPACE_MCP_DISABLE_LOCAL_FILES"], "true"
+        )
 
     def test_list_reaches_the_launcher(self):
         policy = self.read({"allowedRecipients": ["friend@example.com"]})

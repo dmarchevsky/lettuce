@@ -127,10 +127,13 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
   as covering nothing — Contacts dark until a reconnect, for a parameter no caller sends. Upstream
   also went additive-only where we touch it: Gmail sends and drafts gained `priority`,
   `manage_contact` gained contact photos (`set_photo`/`delete_photo`, `photo_base64` and a
-  server-side `file_path` the flag above hides), and `manage_event` gained a `move` action whose
-  `events/<id>/move` endpoint the guard does not model — so a move is **refused** while an
-  allowed-recipients list is set, like sharing. None of it is exposed by a curated tool; that is a
-  change of its own. Everything else Google
+  server-side `file_path` the flag above hides), and `manage_event` gained a `move` action (with
+  `only_if_no_attendees`) whose `events/<id>/move` endpoint the guard does not model — so a move is
+  **refused** while an allowed-recipients list is set, like sharing. None of it is exposed by a
+  curated tool; that is a change of its own. The trap this leaves: our table is now **narrower**
+  than upstream's, and the sidecar filters with upstream's — so the day a listed tool starts
+  *requiring* `contacts.other.readonly`, it will be offered and fail. That is the moment to mirror
+  the row and say in the changelog that Contacts needs a reconnect. Everything else Google
   offers (labels, filters, focus time…) is reachable through the MCP
   bridge.
 
