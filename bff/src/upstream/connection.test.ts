@@ -13,6 +13,7 @@ import {
   type UpstreamClientOptions,
   UpstreamConnection,
 } from "./connection.ts";
+import type { KeepaliveSocket } from "./keepalive.ts";
 
 const INFO = {
   letta_code_version: "0.0.0-test",
@@ -20,11 +21,42 @@ const INFO = {
   protocol_version: 1,
 } as unknown as AppServerInfoResponseMessage;
 
+/**
+ * The ws-style socket half of a connected client, for the LET-18 watchdog:
+ * it counts protocol pings and lets a test decide whether any pong answers.
+ */
+class FakeKeepaliveSocket implements KeepaliveSocket {
+  pings = 0;
+  /** When set, every ping is answered with a pong (the healthy far end). */
+  autoPong = false;
+  private readonly pongListeners: ((arg?: unknown) => void)[] = [];
+  ping(): void {
+    this.pings += 1;
+    if (this.autoPong) this.pong();
+  }
+  on(event: string, listener: (arg?: unknown) => void): void {
+    if (event === "pong") this.pongListeners.push(listener);
+  }
+  off(event: string, listener: (arg?: unknown) => void): void {
+    if (event !== "pong") return;
+    const i = this.pongListeners.indexOf(listener);
+    if (i >= 0) this.pongListeners.splice(i, 1);
+  }
+  pong(): void {
+    for (const listener of [...this.pongListeners]) listener();
+  }
+}
+
 /** The far end, on demand: what it answers, and everything it was asked. */
 class FakeClient implements UpstreamClient {
   readonly sent: Record<string, unknown>[] = [];
   readonly requests: Record<string, unknown>[] = [];
   connects = 0;
+  /**
+   * The keepalive surface (LET-18): a fake socket that can answer pongs, or
+   * null for "this client exposes no raw socket", which must run no watchdog.
+   */
+  keepalive: FakeKeepaliveSocket | null = null;
   closes = 0;
   /** Served to `agent_list`. */
   agents: { id: string }[] = [{ id: "agent-1" }];
@@ -62,6 +94,9 @@ class FakeClient implements UpstreamClient {
   }
   failureDetail(): string | null {
     return this.socketDetail;
+  }
+  keepaliveSocket(): KeepaliveSocket | null {
+    return this.keepalive;
   }
   close(): void {
     this.closes += 1;
@@ -646,5 +681,105 @@ test("a reconnect listener runs after the re-subscribe and never on the first co
   expect(calls[0]?.generation).toBe(2);
   // Every known scope was synced before the listener ran — that is the ordering.
   expect(calls[0]?.synced).toBeGreaterThanOrEqual(4);
+  upstream.stop();
+});
+
+/** A connection whose keepalive cadence is shortened to milliseconds. */
+function makeKeepaliveConnection(
+  client: FakeClient,
+  keepalive: { pingMs: number; pongTimeoutMs: number },
+) {
+  const states: string[] = [];
+  const logs: string[] = [];
+  const frames: WsProtocolMessage[] = [];
+  const upstream = new UpstreamConnection({
+    url: "ws://fake:4500",
+    onFrame: (frame) => frames.push(frame),
+    onStateChange: (state) => states.push(state),
+    log: (message) => logs.push(message),
+    createClient: () => client,
+    syncPacing: { pacingMs: 0 },
+    keepalive,
+  });
+  return { upstream, states, logs, frames };
+}
+
+test("keepalive expiry disconnects once and reconnects through the retry path", async () => {
+  const client = new FakeClient();
+  client.pages = [[{ id: "conv-1" }]];
+  const socket = new FakeKeepaliveSocket();
+  client.keepalive = socket;
+  const { upstream, states, logs, frames } = makeKeepaliveConnection(client, {
+    pingMs: 20,
+    pongTimeoutMs: 120,
+  });
+  upstream.start();
+  await waitFor("the first connect", () => upstream.getState() === "connected");
+  expect(states).toEqual(["connected"]);
+
+  // Silence is what the watchdog is for: no pong answers, the connection is
+  // declared dead ONCE.
+  await waitFor("the dead verdict", () => logs.join("\n").includes("keepalive expired"));
+  // From here every ping is answered, so the replacement connection is watched
+  // but can never expire: the assertions below cannot race a second expiry.
+  socket.autoPong = true;
+
+  // …and the ordinary retry loop brings it back — no second socket, one
+  // generation bump, and the known scopes are re-synced.
+  await waitFor(
+    "the reconnect",
+    () => upstream.getGeneration() === 2 && upstream.getState() === "connected",
+    6000,
+  );
+  expect(states).toEqual(["connected", "disconnected", "connecting", "connected"]);
+  expect(logs.join("\n")).toContain("keepalive expired");
+  expect(client.closes).toBe(1); // the dead socket was closed, once
+  expect(client.connects).toBe(2); // and exactly one replacement opened
+  await waitFor(
+    "the re-subscribe",
+    () => client.syncedScopes().filter((key) => key === "agent-1::conv-1").length === 2,
+  );
+  // R3's other half: a whole expiry cycle and its reconnect produced not one
+  // protocol frame — ping/pong are control frames, invisible to the router.
+  expect(frames.length).toBe(0);
+  upstream.stop();
+});
+
+test("a client without a keepalive socket runs no watchdog", async () => {
+  const client = new FakeClient(); // keepalive stays null: no raw socket
+  const { upstream, states, logs } = makeKeepaliveConnection(client, {
+    pingMs: 20,
+    pongTimeoutMs: 60,
+  });
+  upstream.start();
+  await waitFor("the first connect", () => upstream.getState() === "connected");
+
+  // Far past any deadline: the fail-open must leave a healthy connection up.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(upstream.getState()).toBe("connected");
+  expect(upstream.getGeneration()).toBe(1);
+  expect(states).toEqual(["connected"]);
+  expect(logs.join("\n")).toContain("no watchdog");
+  upstream.stop();
+});
+
+test("requestShutdown suppresses keepalive expiry", async () => {
+  const client = new FakeClient();
+  client.keepalive = new FakeKeepaliveSocket();
+  const { upstream, states, logs } = makeKeepaliveConnection(client, {
+    pingMs: 20,
+    pongTimeoutMs: 100,
+  });
+  upstream.start();
+  await waitFor("the first connect", () => upstream.getState() === "connected");
+
+  // The drain owns the close from here: a keepalive expiry must not tear down
+  // the connection out from under turns still in flight (shutdown drain).
+  upstream.requestShutdown();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(upstream.getState()).toBe("connected");
+  expect(upstream.getGeneration()).toBe(1);
+  expect(states).toEqual(["connected"]);
+  expect(logs.join("\n")).toContain("during shutdown drain");
   upstream.stop();
 });

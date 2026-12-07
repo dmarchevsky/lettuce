@@ -12,6 +12,7 @@ import WebSocket from "ws";
 import { isLoopbackHostname } from "../auth/origin.ts";
 import { errorMessage } from "../errors.ts";
 import { scopeKeyOf } from "../session/buffer.ts";
+import { type KeepaliveSocket, startKeepalive } from "./keepalive.ts";
 
 export type UpstreamState = "connecting" | "connected" | "disconnected";
 
@@ -30,6 +31,12 @@ export interface UpstreamClient {
    * `createAppServerClient`); a test fake need not implement it.
    */
   failureDetail?(): string | null;
+  /**
+   * The raw WebSocket, for the keepalive watchdog (LET-18). Present on the
+   * production client only; a test fake may omit it, and then that connection
+   * runs no watchdog — the deliberate fail-open of `keepalive.ts`.
+   */
+  keepaliveSocket?(): KeepaliveSocket | null;
   connect(): Promise<unknown>;
   close(): void;
   onMessage(handler: (message: WsProtocolMessage) => void): () => void;
@@ -64,6 +71,9 @@ export interface UpstreamOptions {
   /** How often the periodic sweep runs. Tests shorten it to exercise the
    * overlap guard without waiting five minutes; production leaves it alone. */
   sweepIntervalMs?: number;
+  /** Overrides the keepalive cadence (LET-18). Only tests need it: the
+   * defaults are a real app-server's ping/pong discipline. */
+  keepalive?: { pingMs?: number; pongTimeoutMs?: number };
 }
 
 /** What a socket-level error event actually says, under either runtime. */
@@ -114,6 +124,7 @@ function describeSocketError(event: unknown): string {
  */
 class HandshakeTolerantClient implements UpstreamClient {
   private lastError: string | null = null;
+  private readonly realClient: AppServerClient;
   /**
    * The same client as this class's own seam. One boundary cast, for the command
    * and option types the seam states loosely on purpose: the caller owns
@@ -123,6 +134,7 @@ class HandshakeTolerantClient implements UpstreamClient {
   private readonly upstream: UpstreamClient;
 
   constructor(client: AppServerClient) {
+    this.realClient = client;
     this.upstream = client as unknown as UpstreamClient;
     // `socket.on` is optional in upstream's own `AppServerSocketLike` because a
     // browser WebSocket has no EventEmitter API; the one built above always does.
@@ -133,6 +145,15 @@ class HandshakeTolerantClient implements UpstreamClient {
 
   failureDetail(): string | null {
     return this.lastError;
+  }
+
+  keepaliveSocket(): KeepaliveSocket | null {
+    // SAFETY: the real ws socket under real ws and bun's ws shim always
+    // carries protocol `ping`/`pong` (measured on bun 1.3, see keepalive.ts);
+    // upstream's `AppServerSocketLike` type just does not name `ping`, so the
+    // assertion names the invariant the type cannot express. Consumers still
+    // capability-check before use — the fail-open of keepalive.ts.
+    return this.realClient.socket as unknown as KeepaliveSocket | null;
   }
 
   connect(): Promise<unknown> {
@@ -252,6 +273,16 @@ export function remoteAppServerNotice(
 
 const INITIAL_RETRY_MS = 500;
 const MAX_RETRY_MS = 15_000;
+/**
+ * The keepalive cadence (LET-18): a protocol ping every 20 s, and a dead
+ * verdict when no pong answers within 45 s. The timeout sits far above the
+ * app-server's documented main-thread freeze (a ~3.5 s fsync-bound owner sync)
+ * and inside the server's own 90 s tolerance for a silent client
+ * (letta-code `src/websocket/app-server.ts`) — well short of the minutes a
+ * stalled turn would otherwise take to expose a half-dead socket.
+ */
+export const KEEPALIVE_PING_MS = 20_000;
+export const KEEPALIVE_PONG_TIMEOUT_MS = 45_000;
 /**
  * How often one long outage repeats itself in the log. Backoff caps at 15 s, so
  * an app-server that stays down would otherwise print four lines a minute forever
@@ -410,6 +441,14 @@ export class UpstreamConnection {
   private sweepInFlight = false;
   /** Whether the post-connect sweep has finished — see the initial budget. */
   private initialSweepDone = false;
+  /** Detaches the keepalive watchdog of the current connection (LET-18). */
+  private keepaliveStop: (() => void) | null = null;
+  /**
+   * Set at the top of process shutdown, before the drain (see
+   * `requestShutdown()`): from that moment the drain owns the close, and a
+   * keepalive expiry must not cancel the turns the drain is waiting on.
+   */
+  private shutdownRequested = false;
 
   private readonly reconnectListeners: ((generation: number) => void | Promise<void>)[] = [];
 
@@ -451,6 +490,7 @@ export class UpstreamConnection {
   /** Only for process shutdown. Never call this in response to a browser event. */
   stop(): void {
     this.stopped = true;
+    this.stopKeepalive();
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     if (this.sweepTimer) clearInterval(this.sweepTimer);
@@ -458,6 +498,17 @@ export class UpstreamConnection {
     this.client?.close();
     this.client = null;
     this.setState("disconnected");
+  }
+
+  /**
+   * Call at the top of process shutdown, **before** the drain
+   * (`bff/src/shutdown.ts`): closing the connection during the drain would
+   * cancel the very turns the drain is waiting for, so from now on a keepalive
+   * expiry reports itself suppressed and stays its hands off — the drain's own
+   * `stop()` is the only closer left.
+   */
+  requestShutdown(): void {
+    this.shutdownRequested = true;
   }
 
   /**
@@ -591,12 +642,9 @@ export class UpstreamConnection {
 
     this.client = client;
     client.onMessage((message) => this.options.onFrame(message));
-    client.onDisconnect(() => {
-      this.log("Upstream connection closed; reconnecting");
-      this.client = null;
-      this.setState("disconnected");
-      this.scheduleRetry();
-    });
+    client.onDisconnect(() =>
+      this.handleUpstreamClosed("Upstream connection closed; reconnecting"),
+    );
 
     void client
       .connect()
@@ -610,6 +658,9 @@ export class UpstreamConnection {
           `Upstream connected: letta-code ${this.info.letta_code_version}, ` +
             `backend=${this.info.backend}, protocol=${this.info.protocol_version}`,
         );
+        // The `info()` round trip just answered, so life is proven right now;
+        // keep it proven from here on (LET-18).
+        this.startKeepaliveFor(client);
         // Re-subscribe to every scope we owned before the drop, so the
         // app-server routes their events back to us.
         await this.resubscribe();
@@ -946,5 +997,72 @@ export class UpstreamConnection {
       this.retryTimer = null;
       this.connect();
     }, delay);
+  }
+
+  /**
+   * Arm the keepalive watchdog for this connection (LET-18). A client without
+   * `keepaliveSocket()` — a test fake, or a future shape change — runs no
+   * watchdog and says so once: the fail-open of `keepalive.ts`. Ping/pong are
+   * protocol control frames, invisible to the frame router, the replay buffer
+   * and every browser.
+   */
+  private startKeepaliveFor(client: UpstreamClient): void {
+    this.stopKeepalive();
+    const socket = client.keepaliveSocket?.();
+    if (!socket) {
+      this.log("keepalive: upstream client exposes no raw socket; running no watchdog");
+      return;
+    }
+    this.keepaliveStop = startKeepalive(socket, {
+      intervalMs: this.options.keepalive?.pingMs ?? KEEPALIVE_PING_MS,
+      pongTimeoutMs: this.options.keepalive?.pongTimeoutMs ?? KEEPALIVE_PONG_TIMEOUT_MS,
+      log: (message) => this.log(message),
+      onDead: (reason) => {
+        // A watchdog outlived its own connection, or the process is already
+        // stopping: neither is anything to tear down or shout about. Note that
+        // the watchdog has already stopped itself by the time onDead runs, so
+        // the suppressed branch leaves this generation unprobed for the rest
+        // of the drain — by design: the drain owns the close from
+        // `requestShutdown()` on, even if the socket dies mid-drain (the drain
+        // then waits its full timeout rather than 503-ing; R4).
+        if (this.stopped || this.client !== client) return;
+        if (this.shutdownRequested) {
+          this.log(
+            `keepalive: expired (${reason}) during shutdown drain; the drain owns the close`,
+          );
+          return;
+        }
+        // Close the half-dead socket from our side before walking the ordinary
+        // gone-path: upstream's client swallows later close events once it was
+        // closed explicitly, so the dead generation can never flap the state
+        // of the replacement socket.
+        try {
+          client.close();
+        } catch (error) {
+          this.log(`keepalive: closing the dead socket failed: ${errorMessage(error)}`);
+        }
+        this.handleUpstreamClosed(`Upstream keepalive expired (${reason}); reconnecting`);
+      },
+    });
+  }
+
+  private stopKeepalive(): void {
+    this.keepaliveStop?.();
+    this.keepaliveStop = null;
+  }
+
+  /**
+   * The single "this socket is gone" path: the close event and the keepalive's
+   * dead verdict run the same bookkeeping, so a dead socket is always followed
+   * by exactly one state change and one scheduled retry. Recovery is entirely
+   * the existing reconnect: `connect()` → `resubscribe()` owner syncs
+   * (`resume_interrupted_turn`) → `onReconnect` listeners.
+   */
+  private handleUpstreamClosed(reason: string): void {
+    this.log(reason);
+    this.stopKeepalive();
+    this.client = null;
+    this.setState("disconnected");
+    this.scheduleRetry();
   }
 }

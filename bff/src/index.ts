@@ -2484,6 +2484,9 @@ const interrupted = new Promise<void>((resolve) => {
 
 async function shutdown(signal: string): Promise<void> {
   log(`Received ${signal}, shutting down`);
+  // From here the drain owns the close: a keepalive expiry mid-drain would
+  // cancel the very turns the drain is waiting on (LET-18).
+  upstream.requestShutdown();
   await drainActiveTurns({
     activeScopes: () => (upstream.isReady() ? registry.activeScopes() : []),
     timeoutMs: config.shutdownDrainTimeoutMs,

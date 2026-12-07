@@ -5,8 +5,13 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.54.7-letta_0.34.93] - 2026-12-07
+
 ### Changed
 - **Track Jira `PR` and `Issue` issues in a flow** — both types now move through the same Plan → Done statuses a Task does.
+
+### Fixed
+- **The BFF now notices a dead app-server on its own.** A TCP connection that says OPEN but answers nothing — a server that vanished without a close, a network that black-holes — used to leave the BFF believing the link healthy until the next turn stalled: no offline pill, no reconnect, nothing. The BFF now protocol-pings the app-server every 20 s and, after 45 s of silence, closes the dead socket and reconnects through its ordinary resubscribe path; the status pill reads "App-server offline" within a minute and recovers by itself. The pings and pongs are WebSocket control frames, invisible to the protocol and to every browser.
 
 ## [v0.54.6-letta_0.34.93] - 2026-12-07
 
