@@ -5,7 +5,10 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
-### Changed
+## [v0.54.5-letta_0.34.93] - 2026-12-07
+
+### Fixed
+- **letta-code 0.34.90 → 0.34.93.** Coding workers give up honestly now: a Codex or Claude run whose worker transport drops, or whose backend reports the turn failed, ends with that error instead of sitting there forever, and a delegated worker's earliest progress lines stay in its transcript. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 - **Describe the app's current behavior as specs** — `openspec/` now holds 18 capabilities and 142 checkable requirements.
 
 ## [v0.54.4-letta_0.34.90] - 2026-12-06
