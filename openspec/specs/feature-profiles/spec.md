@@ -27,8 +27,10 @@ integration off wholesale without destroying the configuration that was saved un
   (web tools, pi tools, image generation), which is how "off" reaches the agent's tool list.
 - `bff/src/web-tools/routes.ts`, `bff/src/google/routes.ts`, `bff/src/codex/routes.ts`,
   `bff/src/claude/routes.ts`, `bff/src/channels/routes.ts`, `bff/src/images/routes.ts`,
-  `bff/src/pi/routes.ts` — each refuses its own routes with 404 `… is off: COMPOSE_PROFILES` while its
-  token is absent.
+  `bff/src/pi/routes.ts` — each refuses the routes that configure or dispatch with 404
+  `… is off: COMPOSE_PROFILES` while its token is absent; the read routes (a settings `GET`, run history)
+  stay open, which is the pattern, not an oversight — though `bff/src/pi/routes.ts`'s `piEnabled` comment
+  says "everything here", which overstates what the gate covers.
 - `bff/src/google/service.ts` — `effective()` and `profileEnabled`: token off means the stored
   settings render as disabled while the stored file is left alone.
 - `docker/codex/shim-core.mjs` / `claude-shim-core.mjs` — `isEnabled(settings)` gates execution on
@@ -108,6 +110,21 @@ a payload with no `features` field as all features on.
 - **WHEN** a signed-out browser polls `/api/status`
 - **THEN** it gets `access`, `signin` and `setup_required` and no `features` at all, so the sign-in
   screen renders and the deployment's feature set is not public
+
+### Requirement: A token off closes what configures and dispatches, never the record
+
+While a feature's token is absent the BFF SHALL answer 404 with `<feature> is off: COMPOSE_PROFILES` on
+the routes that write that feature's settings, and SHALL keep answering the routes that read stored
+settings and past runs, so switching a feature off at the profile level never hides what already ran.
+
+#### Scenario: A coding token off, reads still open
+
+- **WHEN** `codex` is not in `COMPOSE_PROFILES` and a browser asks `GET /api/codex/settings` or
+  `GET /api/codex/runs`
+- **THEN** both answer from the BFF's own store — the stored switch reads `enabled: false`, because the
+  connect-time reapply wrote it — while `PUT /api/codex/settings` answers 404
+- **AND** `claude` and `pi` follow the same shape, and `/api/status`'s `coding_installed` still lists both
+  CLIs because the image holds them whatever the token says
 
 ### Requirement: The UI hides what the deployment cannot configure
 

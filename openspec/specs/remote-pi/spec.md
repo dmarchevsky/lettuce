@@ -225,9 +225,10 @@ tool called anyway SHALL explain the token rather than try to run.
 - **THEN** the run readers keep answering from the BFF's own store (`GET /api/pi/runs`,
   `/api/pi/runs/:runId`, its `status` and its `files`) — what the 404 gate covers is the routes that
   configure and dispatch, so the operator keeps the record of what ran
-- **AND** this is what the code does today rather than a settled intent: the `piEnabled` dependency is
-  documented at `bff/src/pi/routes.ts` as answering 404 "on everything here", so whether the run readers
-  should be gated too is an open question, not a promise
+- **AND** this is the house pattern, not a `pi` quirk: `codex`, `claude` and `google` keep their read
+  routes answering while their token is off and 404 only what writes their settings — the rule is
+  `feature-profiles`'s, and `bff/src/pi/routes.ts`'s `piEnabled` comment ("404 on everything here") is
+  the thing that is out of date, not the behavior
 
 ### Requirement: A run only ever reaches a pinned host, and Settings says what is wrong before a run has to
 

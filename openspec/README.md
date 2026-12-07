@@ -13,7 +13,7 @@ every skill there be named in `AGENTS.md`, and that file ships within bytes of i
 ## The baseline
 
 `specs/` was written from the shipped code, the project skills and `docs/` — as-built, not aspirational.
-Eighteen capabilities, 141 requirements, each requirement carrying at least one scenario, so every
+Eighteen capabilities, 142 requirements, each requirement carrying at least one scenario, so every
 scenario is a candidate test that nobody has run yet.
 
 | Capability | What it owns |
