@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **Track Jira `PR` and `Issue` issues in a flow** — both types now move through the same Plan → Done statuses a Task does.
+
 ## [v0.54.6-letta_0.34.93] - 2026-12-07
 
 ### Fixed
