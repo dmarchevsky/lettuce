@@ -191,8 +191,8 @@ A failed handshake to the app-server SHALL be logged and retried with backoff (5
 
 - **WHEN** the operator fetches `GET /readyz`
 - **THEN** a connected upstream answers `ok`
-- **AND** a connecting or disconnected one answers `app-server connecting` or
-  `app-server disconnected` with a 503, instead of the generic failure a browser would see
+- **AND** a connecting or disconnected one answers 503 naming which of the two it is; what deployment
+  makes of that answer is `state-and-deployment`'s claim
 
 ### Requirement: A browser cannot reach the app-server directly
 
@@ -205,8 +205,8 @@ mandatory.
 - **WHEN** a client outside the app-server's network namespace attempts a WebSocket connection
 - **THEN** there is no published port to reach it on — `docker/compose.yml` publishes only the BFF's
   port
-- **AND** an unauthenticated upgrade carrying an `Origin` is refused outright, which is what a
-  browser sends unasked
+- **AND** the only credential the app-server accepts on an upgrade is the `Authorization: Bearer` header
+  the BFF sends, a header no browser can set on a WebSocket
 
 #### Scenario: The app-server lives on another host
 

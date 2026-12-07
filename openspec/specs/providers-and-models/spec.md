@@ -31,6 +31,11 @@ itself, and the local provider timeout that bounds prefill and nothing else.
   watchdog counts.
 - `bff/src/session/context-size.ts` — the declared context window behind the point where upstream
   compacts a conversation.
+- `bff/src/session/context-watchdog.ts` — `ContextWatchdog` (fed by `turn_finished` frames),
+  `isContextExhaustionError`, `effectiveContextLimit`, `CONTEXT_COMPACT_COOLDOWN_MS`; its ratio is
+  `contextWatchdogRatio` in `bff/src/config.ts`, read from `CONTEXT_WATCHDOG_RATIO` (default `0.9`, `0`
+  off, documented in `docs/CONFIGURATION.md`), and it measures against the smaller of that window and
+  `context-size.ts`'s compact point.
 - `docker/compose.yml` — `LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS` for `app-server` (the default
   five minutes raised to thirty), and `LETTA_STREAM_STALL_STATUS_TIMEOUT_MS`, which is a different
   reconciler and unrelated to the LLM timeout.
@@ -224,3 +229,35 @@ it.
   value is a startup error rather than a silently ignored setting
 - **AND** the change reaches the running app-server only by recreating it, which drops the BFF's
   permanent upstream connection and every turn in flight
+
+### Requirement: The BFF compacts a conversation its own provider refused for being full
+
+After a turn ends, the BFF SHALL compare that turn's last `context_tokens` against the scope's window and
+compact the conversation itself through `conversation_compact` when the share reaches
+`CONTEXT_WATCHDOG_RATIO`, or whenever the turn ended with an error that reads like a full context —
+whatever the share. One conversation SHALL compact at most once a minute.
+
+#### Scenario: The declared window is a lie
+
+- **WHEN** a local endpoint refuses the request because the prompt plus the promised output exceeds what
+  it serves, long before upstream's own trigger on the window the operator typed
+- **THEN** the turn ends with the provider's words and the watchdog compacts that conversation right
+  afterwards, so the next turn fits
+- **AND** the same happens proactively when a turn merely reaches the ratio, with the log line naming the
+  percentage and the window it measured against
+
+#### Scenario: Measured against the honest number
+
+- **WHEN** the sizer in `context-size.ts` has worked out a smaller room for the scope than the window in
+  force claims
+- **THEN** the share is computed against the smaller of the two, since an inflated denominator is how a
+  conversation ends up past its own compaction point while every number looks fine
+
+#### Scenario: Compaction is impossible
+
+- **WHEN** the app-server refuses the compact command, or the upstream connection is not up when the
+  verdict arrives
+- **THEN** nothing is shown in the conversation — the user keeps seeing the provider's refusal as the turn
+  error (`conversation-transcript` owns that rendering) and can run `/compact`, the same verb — while the
+  only record of the attempt is the BFF log line saying it could not compact, and the next turn is refused
+  again

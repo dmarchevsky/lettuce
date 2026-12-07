@@ -13,17 +13,17 @@ every skill there be named in `AGENTS.md`, and that file ships within bytes of i
 ## The baseline
 
 `specs/` was written from the shipped code, the project skills and `docs/` — as-built, not aspirational.
-Sixteen capabilities, 124 requirements, each requirement carrying at least one scenario, so every
+Eighteen capabilities, 141 requirements, each requirement carrying at least one scenario, so every
 scenario is a candidate test that nobody has run yet.
 
 | Capability | What it owns |
 | --- | --- |
 | `bff-session-multiplexing` | the one upstream WebSocket and what it buys the user |
-| `access-and-signin` | the route axis and the method axis, and the boot refusals when they disagree |
+| `access-and-signin` | the route axis and the method axis, the boot refusals, and HTTP rate limits |
 | `feature-profiles` | `COMPOSE_PROFILES` as the one feature list, real and virtual tokens |
 | `state-and-deployment` | `LETTA_STATE_DIR`, the named volumes, and how an image gets shipped |
-| `providers-and-models` | endpoints, model lists, the step limit, the prefill timeout |
-| `conversation-transcript` | what a conversation shows and the live-only data behind it |
+| `providers-and-models` | endpoints, model lists, the step limit, the context watchdog, the prefill timeout |
+| `conversation-transcript` | what a conversation shows, the live-only data, and how a turn settles into a push |
 | `agent-management` | agents and presets, per-agent tool access, what is *not* isolated |
 | `workspace-files` | the file protocol's quirks, the trash, agent apps, installed tools |
 | `memory-and-persona` | the Memory tab, `persona.md`, and memfs git as the record |
@@ -32,8 +32,14 @@ scenario is a candidate test that nobody has run yet.
 | `mcp-and-web-tools` | the shared MCP list, the call bridge, the search sidecars |
 | `google-workspace` | the OAuth consent invariants, the creds volumes, the curated tools |
 | `coding-workers` | codex and Claude handoffs, their shims, config and runs |
+| `remote-pi` | driving `pi` on a host over ssh, entirely BFF-local |
+| `image-generation` | the image endpoint and key, the agent's draw tool, where the pictures land |
 | `telegram-channels` | the channel-gateway, its namespace, and what Settings writes |
 | `ui-layout` | the Agent-tab-versus-Settings split, the rail, the phone bar, pin and archive |
+
+Deliberately **not** here: the repo's own working process — the worktree rule, dev-flow's gates, the
+tag and changelog rules, "never push `main` without asking". Those are how a change is made, not what the
+product does, and `AGENTS.md` is their record.
 
 `AGENTS.md` stays the authority. Where this directory and `AGENTS.md` disagree, `AGENTS.md` is right and
 this is a bug to fix here.

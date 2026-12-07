@@ -3,9 +3,11 @@ schema: spec-driven
 # Project context handed to every OpenSpec artifact in this repo.
 # Constraints an agent cannot infer by reading the code — the code is elsewhere.
 context: |
-  Lettuce is a self-hosted personal assistant: one local Letta agent (memory, crons,
-  skills) driven from a mobile-first web UI we own end to end. No Letta Cloud, no cloud
-  LLM providers.
+  Lettuce is a self-hosted personal assistant: one local Letta agent (memory, crons, skills)
+  driven from a mobile-first web UI we own end to end. Self-hosting is the default and the
+  supported shape — one local model endpoint, no Letta Cloud — but that is a product choice, not
+  a prohibition in the code: `PROVIDER_TYPES` is the pi-ai catalog and Settings offers whatever
+  it lists.
 
   AGENTS.md at the repo root is the authority on architecture and the hard rules; read it
   before writing anything here, and a spec that contradicts it is the spec's fault. Task-scoped
@@ -35,6 +37,8 @@ rules:
   specs:
     - One observable outcome per requirement, phrased from the browser, the agent, or an operator running a command — not from an internal function.
     - Cite the enforcing path (`bff/src/…`, `web/src/…`, `docker/compose.yml`, an env var) in the requirement text or in a `## Where it lives` section.
+    - Separate what the code offers from what a deployment chooses: a default or a policy is a requirement about the default, never a claim that the other option is impossible.
+    - Own one claim per capability and point at a sibling spec for a neighbour's — the same obligation worded twice is the first thing to drift.
     - Where upstream defines the behavior, name the guarantee we rely on rather than restating its internals.
   design:
     - Respect the one-WebSocket invariant and the one-state-root rule (everything durable under `LETTA_STATE_DIR`) as given, not as options.

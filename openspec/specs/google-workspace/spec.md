@@ -220,17 +220,12 @@ the grant; a refresh that later works SHALL clear the mark.
 - **THEN** the agent is told the sign-in is fine, not to ask for a reconnect, and given the console link
   for that API — and the grant is not marked lost
 
-### Requirement: Google writes are refused while the sign-in method authenticates nobody
+### Requirement: Google consent is authorised by its own single-use state
 
-`GET /api/google/reconnect` and the OAuth callback SHALL be authorised by their own single-use state
-rather than only a cookie, and every route that changes Google access SHALL answer 403 while
-`SIGNIN=none`, unless `GOOGLE_ALLOW_INSECURE_SIGNIN=true`.
-
-#### Scenario: An agent gives itself a session
-
-- **WHEN** `SIGNIN=none` and something with a minted loopback session tries to save the Google policy
-- **THEN** the write is refused with a message naming `SIGNIN=password` or the override variable, while
-  reads still render the pane
+`GET /api/google/reconnect` and the OAuth callback SHALL be authorised by a single-use consent state of
+their own rather than by a cookie alone, so a consent link cannot be replayed or completed by someone
+who did not ask for it. (Refusing Google writes while the sign-in method authenticates nobody is
+`access-and-signin`'s claim, not this one.)
 
 #### Scenario: A reconnect link is opened
 

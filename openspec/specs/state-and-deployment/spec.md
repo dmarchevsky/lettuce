@@ -75,7 +75,8 @@ not read or edit cannot live there.
 - **THEN** losing `bff-auth` means the first visitor sets a new sign-in password; losing
   `google-policy` / `google-creds` means reconnecting Google from Settings; and losing `bff-data` means
   re-subscribing push, re-picking pins and archives, re-uploading avatar faces, re-entering the image
-  generation key and the http/sse MCP tokens — none of which rebuild themselves
+  generation key, the http/sse MCP tokens and the remote-Pi profiles and their captured run output —
+  none of which rebuild themselves
 - **AND** the two Google volumes are mounted by the BFF and the google-mcp sidecar only, never by
   `app-server` or `channel-gateway`
 
@@ -151,14 +152,15 @@ that has not set `LETTA_IMAGE_NS` cannot pull and therefore builds.
 
 ### Requirement: Health means the upstream connection is live, and deploy-check reads it unauthenticated
 
-`GET /readyz` SHALL answer `ok` only while the BFF's single upstream connection is established, and
-`bun run deploy-check` SHALL treat anything else as a failed deployment.
+`GET /readyz` SHALL answer `ok` only while the BFF's single upstream connection is established — that
+state is `bff-session-multiplexing`'s claim — and `bun run deploy-check` SHALL treat anything else as a
+failed deployment.
 
 #### Scenario: The app-server is not there yet
 
 - **WHEN** the BFF is up but its upstream socket is still connecting or disconnected
-- **THEN** `/readyz` answers 503 `app-server connecting` or `app-server disconnected`, and
-  deploy-check reports the stack unhealthy rather than green-on-port
+- **THEN** `/readyz` answers 503 rather than `ok`, and deploy-check reports the stack unhealthy rather
+  than green-on-port
 - **AND** it is deliberately unauthenticated, unlike `/api/status`, which no longer reports upstream
   state to an anonymous caller
 

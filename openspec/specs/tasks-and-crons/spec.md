@@ -27,6 +27,8 @@ wrote it is gone.
   14, bounded head/tail reads (a run's event log may reach 256 MiB) and the retention prune.
 - `bff/src/runs/task-routes.ts` — `GET /api/task-runs` and `GET /api/task-runs/:taskId/events`, with no
   readiness gate on purpose: these files outlive the app-server process.
+- `bff/src/push/turn-watcher.ts` — `TurnOutcomeWatcher`, the settle behind a background turn's push. The
+  obligation is `conversation-transcript`'s; only who drives it is this capability's.
 - `bff/src/runs/attribution.ts` — `agentIdFromCwd` (a run's owner is the workspace it ran in),
   `splitRunsByAgent` and the `other` count behind "N other runs".
 - `bff/src/push/turn-watcher.ts` — `TurnOutcomeWatcher`: `SETTLE_MS` 5 s, `MAX_HOLD_MS` 30 min, the
@@ -228,25 +230,14 @@ SHALL offer launching a subagent as a suggestion-list field, not a fixed enum.
 - **THEN** the type field is free text with suggestions (an unknown type comes back as a server error
   naming the valid ones), and the launch needs a description and a prompt
 
-### Requirement: Background completion reaches the user as one settled push, and none while they watch
+### Requirement: A background turn is notified by the transcript's settle, not by a second one
 
-`TurnOutcomeWatcher` SHALL hold a finished turn's web push until the scope has nothing processing, queued
-or in a subagent for five seconds (capped at thirty minutes) and SHALL drop it entirely when a visible
-session is watching that conversation — what the notification says is the transcript capability's claim.
+The web-push settle for a finished background turn — its hold, its cap, its suppression while a session
+watches, and what its body says — SHALL be the one requirement in `conversation-transcript`, so a
+background run and a browser turn cannot drift into two different definitions of "done".
 
-#### Scenario: The operator is looking at it
+#### Scenario: A background run finishes with nobody watching
 
-- **WHEN** the hold expires while a browser session is subscribed to that scope
-- **THEN** no push is sent and the BFF logs that it suppressed one, so a suppressed and a broken
-  notification are distinguishable from the log
-
-#### Scenario: A subagent never finishes
-
-- **WHEN** a scope still has a subagent in flight thirty minutes after the last turn ended
-- **THEN** the push goes anyway with that turn's outcome, rather than being swallowed by the busy scope
-
-#### Scenario: The turn failed
-
-- **WHEN** the settled turn carried an error
-- **THEN** the push body names the failure's first line, clipped to 120 characters, since the transcript
-  keeps no copy of it
+- **WHEN** a subagent or cron turn ends while no browser session holds that scope
+- **THEN** exactly one push arrives, settled and worded as `conversation-transcript` specifies, and the
+  BFF's log shows the watcher rather than a second notifier sending it

@@ -187,11 +187,13 @@ SHALL correlate the abort so a press with nothing to stop is visible rather than
 - **THEN** the UI shows `Nothing to stop — the agent is not running.` and clears its "processing" state
   instead of waiting for frames that will never come
 
-### Requirement: A turn notification waits until the agent is actually done
+### Requirement: A turn notification settles before it arrives, and is dropped while the user watches
 
 A web-push notification for a finished turn SHALL be held until the conversation has had nothing
 processing, nothing queued to run, and no running or pending subagent for five seconds, and SHALL
-report the last turn's outcome — capped at thirty minutes so a stuck subagent cannot swallow it.
+report the last turn's outcome — capped at thirty minutes so a stuck subagent cannot swallow it. This
+is the one settle every surface shares, background runs included, and the notification SHALL be dropped
+entirely while a visible session is watching that conversation.
 
 #### Scenario: One request spans several turns
 
@@ -204,6 +206,17 @@ report the last turn's outcome — capped at thirty minutes so a stuck subagent 
 - **WHEN** the stream of the last turn carried an `AskUserQuestion` receipt
 - **THEN** the notification says the agent asked a question and is waiting for an answer, rather than
   reporting a completed turn
+
+#### Scenario: The operator is already watching
+
+- **WHEN** the hold expires while a browser session is subscribed to that conversation
+- **THEN** no push is sent and the BFF logs that it suppressed one, so a suppressed notification and a
+  broken one stay distinguishable from the log
+
+#### Scenario: A subagent never finishes
+
+- **WHEN** the scope still has a subagent in flight thirty minutes after the last turn ended
+- **THEN** the push goes anyway with that turn's outcome, rather than being swallowed by a busy scope
 
 #### Scenario: The turn failed
 

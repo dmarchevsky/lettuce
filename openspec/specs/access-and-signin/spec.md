@@ -33,6 +33,10 @@ stranger may learn from an unauthenticated request.
 - `bff/src/index.ts` — `/api/status` (what an anonymous caller gets), the `4401` close,
   `revokeSessions()`, the `ALLOWED_USERS`-set-but-unused boot note, and the boot lines
   `Sign-in: <label>` / `Access: <route>`.
+- `bff/src/http-rate-limit.ts` + the `httpLimiter` / `throttleAs` block in `bff/src/index.ts` — the HTTP
+  token bucket (`take` → a `retry-after` hint or null), `DEFAULT_HTTP_CAPACITY` and
+  `DEFAULT_HTTP_REFILL_PER_SECOND`, mounted on `/api/*` and `/push/*` after the session middleware, and on
+  `/auth/*` as its own anonymous bucket (`bff/src/http-rate-limit.test.ts`).
 - `docker/compose.yml` — `ACCESS`, `SIGNIN`, `BFF_BIND`/`BFF_PORT` (the published port),
   `LETTA_HOST_BIND` (the same value seen from inside), `ALLOWED_USERS`, `SESSION_SECRET`,
   `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOW_INSECURE_SIGNIN`, and the `bff-auth`
@@ -276,3 +280,34 @@ sign-in surface to a caller with no session.
   screen and not enough to fingerprint the deployment
 - **AND** those same fields plus `user.email` for a session are all the method carries: `password` and
   `none` both report the fixed identity `owner`, so nothing downstream branches on the method
+
+### Requirement: HTTP routes are throttled per identity, and the unauthenticated `/auth` routes share a bucket of their own
+
+`/api/*` and `/push/*` SHALL draw from a token bucket keyed by the signed-in identity (capacity
+`DEFAULT_HTTP_CAPACITY`, refilling `DEFAULT_HTTP_REFILL_PER_SECOND`), and `/auth/*` from one anonymous
+bucket; an exhausted caller SHALL get `429 Too many requests` with a `retry-after` naming the seconds
+until a token is back.
+
+#### Scenario: A scripted flood
+
+- **WHEN** one client issues more requests than its bucket holds — a Files download makes the app-server
+  read a whole file and the BFF hold it, so this is the amplification the limit exists for
+- **THEN** the surplus is refused with 429 and `retry-after`, and the caller's later requests succeed once
+  tokens refill
+- **AND** health probes sit outside the throttled prefixes, so an orchestrator polling them never spends a
+  user's bucket
+
+#### Scenario: Why the anonymous bucket is the one that matters under SIGNIN=password
+
+- **WHEN** nobody is signed in — which is every request until the password is proved, and every request
+  from someone who does not know it
+- **THEN** there is no identity to key on, so a stranger can spend only the shared anonymous buckets and
+  can never exhaust the signed-in owner's; and because the method gives every session the fixed identity
+  `owner`, the per-user bucket is that one owner's, not a per-device one
+
+#### Scenario: Signing in must not be reachable by flooding the status poll
+
+- **WHEN** `/auth/*` had to share the bucket that every anonymous `/api/status` poll spends
+- **THEN** anyone able to reach the port could keep the owner from signing in just by asking for the status
+  page fast enough, so `/auth/*` answers from its own bucket — and its 429 is a separate clock from the
+  password-aware lockout in `auth/password.ts`, not the same pause twice
