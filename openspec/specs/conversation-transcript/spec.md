@@ -1,0 +1,247 @@
+# conversation-transcript
+
+## Purpose
+
+A conversation is what the operator actually reads, and most of what makes it readable is not stored
+anywhere by the app-server. Local models narrate between tool calls and emit bare newlines; every tool
+call arrives wearing the shape of an approval whether it needs one or not; a question is an
+asynchronous receipt rather than a blocked tool; a failed turn and a turn's token usage exist only as
+live frames. The web client groups, keys, splits and promotes those frames into a transcript, and the
+BFF remembers the handful of facts the app-server never writes down so that a reload does not
+lose them. This capability is what a conversation shows, and how the live-only data survives a tab
+closing, a reload, a device switch, or the whole BFF restarting.
+
+## Where it lives
+
+- `web/src/lib/messages.ts` — `groupTranscript` (blank text dropped, narration folded into one run per
+  turn, only a turn's last text is an answer), the `return:<tool_call_id>` key for tool returns,
+  `readQuestionReceipt`, `promoteChannelSends`, `splitErrorDetail`, `mergeTurnErrors`,
+  `mergeStreamIntoHistory` (retires the local echo by `otid`).
+- `web/src/components/QuestionCard.tsx` and `web/src/components/ApprovalSheet.tsx` — the question form
+  and the real approval prompt; `AskUserQuestion` never opens the sheet.
+- `web/src/state/use-conversation.ts` — the transcript's live store, the `Stopping` notice, and the
+  refetches of `/api/turn-usage` and `/api/turn-errors`.
+- `bff/src/session/turn-errors.ts` — the last few terminal errors per scope, `GET /api/turn-errors`,
+  in memory only.
+- `bff/src/session/turn-usage.ts` — one `usage_statistics` delta folded per scope,
+  `GET /api/turn-usage`, with the last finished turn persisted on `bff-data`
+  (`CONTEXT_USAGE_FILE`, default `/app/data/context-usage.json`).
+- `bff/src/push/turn-watcher.ts` — turn settling (`SETTLE_MS` 5 s, `MAX_HOLD_MS` 30 min), the
+  question-and-waiting title, the error excerpt.
+- `bff/src/session/inflight.ts` + `web/src/lib/delivery.ts` — the delivery note under a message that
+  never got an answer (`not_sent` vs `delivery_uncertain`, and `Send again`).
+- `web/src/lib/auth-probe.ts` and `bff/src/index.ts` — signed-out versus offline: the `4401` close after
+  `__bff_auth_required`, and `GET /api/status` with `redirect: "manual"`.
+- `web/src/lib/markdown-stream.ts` — only the unsettled tail of a streaming bubble is re-parsed.
+
+## Upstream boundary
+
+- A failed turn is live-only upstream: a `loop_error` stream delta and `turn_finished.error`, neither
+  written to the message store, so `conversation_messages_list` has no trace of it. Hence the BFF's
+  error log.
+- Token usage is live-only too: `turn_finished.usage` appears only with CLI `execution_settings` this
+  deployment never sets, so the numbers come from the per-step `usage_statistics` delta. pi-ai reports
+  `prompt_tokens` net of the prompt cache, which arrives separately as `cached_input_tokens`.
+- Since letta-code 0.34.1 `AskUserQuestion` is the async variant: it returns an immediate receipt and
+  is no longer classified as an interactive approval, so it never raises a `control_request`. The answer
+  comes back as an ordinary user message carrying a `<task-notification>` block.
+- Every tool call arrives as `approval_request_message`; the approval that needs a human is the
+  separate `control_request` frame. `tool_return_message` has two shapes (a live delta carrying both the
+  singular fields and a `tool_returns[]` array, history carrying only singular ones), and
+  `tool_returns` is absent from `protocol_v2.ts`, so typecheck cannot catch drift there.
+- Stop cannot cancel a local generation upstream — the provider stream's `AbortController` is wired to
+  nothing — so cancellation completing is not something this app can promise; saying so honestly is.
+  See `docs/upstream-notes.md#stop-cancellation-call-chain`.
+
+## Requirements
+
+### Requirement: Text between tool calls folds into the turn's work
+
+The transcript SHALL drop blank assistant text, treat text that more work follows within the same turn
+as narration, and present a turn's steps as one run headed by its latest narration line, so that only
+the turn's last text reads as an answer.
+
+#### Scenario: A local model that narrates between calls
+
+- **WHEN** a turn arrives as thinking, a tool call, a newline, another tool call, then a final sentence
+- **THEN** the newline is not rendered, the tool calls are one run, and only the final sentence is
+  shown as the answer
+
+#### Scenario: The newest text while a turn is still working
+
+- **WHEN** a text part has just arrived live and no step has followed it yet
+- **THEN** it is shown as the answer, and is re-folded into narration as soon as a step follows it
+
+#### Scenario: A run with nothing left in it
+
+- **WHEN** a filter hides a turn's whole run of steps, or its narration was the only content
+- **THEN** what renders is those messages themselves, not an empty fold headed "0 steps"
+
+### Requirement: Every tool call is a transcript step; only a real approval opens the sheet
+
+Every tool call SHALL arrive as an approval-request message and SHALL be rendered as an ordinary step,
+and the approval sheet SHALL open only for a call the app-server actually asks a human to approve.
+
+#### Scenario: An auto-approved call
+
+- **WHEN** a tool call runs without needing approval
+- **THEN** it appears as a step labelled with the tool's name (or "Tool" when no name came through),
+  with no prompt or blocking UI
+
+#### Scenario: A call that needs approval
+
+- **WHEN** the app-server sends a `control_request` asking for approval
+- **THEN** the approval sheet opens with what the call wants, and answering it is the only way that
+  call proceeds
+- **AND** if the browser's socket drops in the meantime, the pending request is replayed when the tab
+  returns, so the card is not silently lost
+
+### Requirement: An AskUserQuestion is a card whose answer can come later, from anywhere
+
+An `AskUserQuestion` call SHALL render as a standalone question card built from its asynchronous
+receipt, never as an approval, and the pending question SHALL survive a tab closing, a reconnect and a
+history rebuild.
+
+#### Scenario: The agent asks a question and the tab closes
+
+- **WHEN** a turn posts an `AskUserQuestion` receipt and the operator closes the tab before answering
+- **THEN** reopening the conversation still shows the question card, because the receipt is persisted
+  like any tool return
+- **AND** the question is never folded into a run of steps
+
+#### Scenario: The answer arrives from another device
+
+- **WHEN** the answer is sent from a different device, or as a Telegram message, and arrives as an
+  ordinary user message carrying the response block
+- **THEN** the original card flips to read-only showing the answers, and the turn continues
+
+#### Scenario: Skip
+
+- **WHEN** the operator dismisses the card without answering
+- **THEN** the response is recorded as dismissed with no answers, and the card is read-only
+
+### Requirement: A corrected tool return replaces the running snapshot, not the row
+
+Tool returns SHALL be keyed by `return:<tool_call_id>` on both the live and the history path, so the
+later frame for one call corrects its status in the same row instead of adding a second one.
+
+#### Scenario: A command that fails after looking successful
+
+- **WHEN** one call emits a running snapshot reporting success and later a canonical frame reporting
+  failure
+- **THEN** the step ends showing the corrected status, with one row for the call
+
+### Requirement: A failed turn is readable and stays visible after a reload
+
+A provider failure SHALL reach the transcript as readable text with its machine payload behind a
+disclosure, and the fact that a turn failed SHALL survive a reload because the BFF remembers it.
+
+#### Scenario: A provider error that arrives as JSON
+
+- **WHEN** a turn ends with an error whose detail is a JSON body (a local server's refusal, for
+  instance)
+- **THEN** the headline is the payload's own `message` and the raw body is available behind a
+  disclosure, rather than a wall of JSON in the bubble
+
+#### Scenario: Reload after a failure
+
+- **WHEN** a turn failed and the operator reloads the conversation
+- **THEN** the client fetches `GET /api/turn-errors?agent_id=…&conversation_id=…` and slots the
+  remembered errors back into the rebuilt transcript by date
+- **AND** if the BFF itself restarted, the errors are gone (they are held in memory) while the last
+  finished turn's usage is not, because that one is persisted on `bff-data`
+
+### Requirement: Token usage is folded in the BFF so every device agrees
+
+Per-turn token usage SHALL be folded once per conversation by the BFF from every step's usage delta and
+served at `GET /api/turn-usage`, so the context gauge reads the same on every device rather than being
+accumulated in one browser's local storage.
+
+#### Scenario: The gauge during and after a turn
+
+- **WHEN** a turn takes several model calls
+- **THEN** the gauge's numbers are the sum over those steps, with the turn in flight included alongside
+  the last finished one, and the web client refetches on each usage delta and on `turn_finished`
+- **AND** a subagent's usage deltas are not added to the parent conversation's numbers
+
+#### Scenario: A prompt that is almost entirely cache
+
+- **WHEN** a call evaluates 790 prompt tokens and reuses 84k from the prompt cache in an 85k window
+- **THEN** the gauge shows the cache split — prompt tokens net of cache, cached tokens reported
+  separately — so a near-full context behind a tiny prompt reads as a cache hit, not a bug
+
+### Requirement: Stop says what it cannot do
+
+Pressing Stop SHALL report honestly that a local generation cannot be cancelled mid-flight, and the app
+SHALL correlate the abort so a press with nothing to stop is visible rather than silent.
+
+#### Scenario: Stop during prefill
+
+- **WHEN** the operator presses Stop while the model is still evaluating the prompt
+- **THEN** the transcript shows `Stopping — the response already in flight may still finish first.`
+- **AND** the turn ends when the model's next chunk arrives, not when the button was pressed
+
+#### Scenario: Stop with nothing running
+
+- **WHEN** Stop is pressed and the app-server answers that there is no active turn or pending approval
+- **THEN** the UI shows `Nothing to stop — the agent is not running.` and clears its "processing" state
+  instead of waiting for frames that will never come
+
+### Requirement: A turn notification settles before it arrives, and is dropped while the user watches
+
+A web-push notification for a finished turn SHALL be held until the conversation has had nothing
+processing, nothing queued to run, and no running or pending subagent for five seconds, and SHALL
+report the last turn's outcome — capped at thirty minutes so a stuck subagent cannot swallow it. This
+is the one settle every surface shares, background runs included, and the notification SHALL be dropped
+entirely while a visible session is watching that conversation.
+
+#### Scenario: One request spans several turns
+
+- **WHEN** a single request runs several turns in a row
+- **THEN** exactly one notification arrives, carrying the last turn's outcome, once the conversation
+  goes quiet
+
+#### Scenario: The turn asked a question
+
+- **WHEN** the stream of the last turn carried an `AskUserQuestion` receipt
+- **THEN** the notification says the agent asked a question and is waiting for an answer, rather than
+  reporting a completed turn
+
+#### Scenario: The operator is already watching
+
+- **WHEN** the hold expires while a browser session is subscribed to that conversation
+- **THEN** no push is sent and the BFF logs that it suppressed one, so a suppressed notification and a
+  broken one stay distinguishable from the log
+
+#### Scenario: A subagent never finishes
+
+- **WHEN** the scope still has a subagent in flight thirty minutes after the last turn ended
+- **THEN** the push goes anyway with that turn's outcome, rather than being swallowed by a busy scope
+
+#### Scenario: The turn failed
+
+- **WHEN** the last turn finished with an error
+- **THEN** the notification carries the error's first line, clipped to 120 characters, and its title
+  names the agent
+
+### Requirement: An expired login does not look like being offline
+
+The client SHALL distinguish "this browser is no longer signed in" from "the server cannot be reached",
+and SHALL show `signed-out` rather than an endless reconnect when the login has expired.
+
+#### Scenario: This app's session expired
+
+- **WHEN** the browser opens `/ws` without a valid session
+- **THEN** the upgrade is accepted, a `__bff_auth_required` frame is sent, and the socket closes with
+  code 4401 — a signal the browser can read, unlike a refused upgrade's bare 1006
+- **AND** the link state becomes `signed-out`
+
+#### Scenario: Cloudflare Access expired the login at the edge
+
+- **WHEN** two consecutive socket attempts fail to open and a probe of `GET /api/status` with
+  `redirect: "manual"` returns an opaque redirect, a 401/403, or `authenticated: false`
+- **THEN** the link state becomes `signed-out`, the page reloads on its own at most once every five
+  minutes to pass through the Access login, and after that the indicator offers a **Sign in again**
+  button
+- **AND** a probe that fails with a network error keeps ordinary offline behaviour and the ordinary
+  reconnect backoff

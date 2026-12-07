@@ -1,0 +1,263 @@
+# providers-and-models
+
+## Purpose
+
+Everything about *which model answers* is decided in two screens: Settings → Providers & models,
+where the operator points the app at model endpoints they run or hold a key for, and the model
+pickers (a conversation's runtime, an agent's default) where a handle is chosen. The BFF is the one
+holding the app-server connection, so it is also the one that knows what is actually served right now,
+which models each endpoint has been narrowed to show, and what a model that reports no capabilities of
+its own can really do. This capability covers that surface plus the two runtime bounds that decide
+whether a turn is allowed to keep calling the model: the per-agent model call limit the BFF enforces
+itself, and the local provider timeout that bounds prefill and nothing else.
+
+## Where it lives
+
+- `bff/src/providers/routes.ts` — `GET|POST|DELETE /api/providers`, `POST /api/providers/models`
+  (probe an endpoint), `PUT /api/providers/connection-models`, `GET|PUT|DELETE /api/model-caps`.
+- `bff/src/providers/registry.ts` — `PROVIDER_TYPES` (local and cloud scoped types from pi-ai's own
+  catalog) and `parseProviderBody`, which turns a form into a provider or refuses with a reason.
+- `bff/src/providers/store.ts` — `ModelCapsStore`: the endpoints the operator added, the per-model
+  capability declarations, and the per-connection set of models left out of the list. Keys are
+  write-only; no route echoes one back.
+- `bff/src/providers/sight.ts` — the BFF's mirror of what is served: which prefixes exist, which are
+  connected (`connected.is_connected`), at which base URL, and what the whole list is even when a
+  browser's copy is narrowed.
+- `bff/src/providers/allowlist.ts` + `filterServedModels` in `bff/src/index.ts` — the narrowing applied
+  to `list_models` frames on the way to browsers.
+- `bff/src/agents/step-limit.ts` (`AgentStepLimitStore`, `GET|PUT /api/agents/step-limit/:agentId`,
+  `/app/data/agent-step-limits.json`) and `bff/src/session/step-limit-watchdog.ts` (the enforcement).
+- `bff/src/session/turn-usage.ts` — one `usage_statistics` delta per model step, which is what the
+  watchdog counts.
+- `bff/src/session/context-size.ts` — the declared context window behind the point where upstream
+  compacts a conversation.
+- `bff/src/session/context-watchdog.ts` — `ContextWatchdog` (fed by `turn_finished` frames),
+  `isContextExhaustionError`, `effectiveContextLimit`, `CONTEXT_COMPACT_COOLDOWN_MS`; its ratio is
+  `contextWatchdogRatio` in `bff/src/config.ts`, read from `CONTEXT_WATCHDOG_RATIO` (default `0.9`, `0`
+  off, documented in `docs/CONFIGURATION.md`), and it measures against the smaller of that window and
+  `context-size.ts`'s compact point.
+- `docker/compose.yml` — `LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS` for `app-server` (the default
+  five minutes raised to thirty), and `LETTA_STREAM_STALL_STATUS_TIMEOUT_MS`, which is a different
+  reconciler and unrelated to the LLM timeout.
+- Web: `web/src/components/ModelPicker.tsx`, `ProvidersSection.tsx`, `ConnectionPickerSheet.tsx`,
+  `web/src/lib/provider-registry.ts`, and the model field in `web/src/components/AgentGeneralSection.tsx`.
+
+## Upstream boundary
+
+- Model serving is entirely upstream's: the app-server owns `list_models`, `list_connect_providers`,
+  `connect_provider` / `disconnect_provider`, `update_model`, the provider mod registration surface, and
+  compaction against the window it is given. This spec describes what the BFF and the UI add on top.
+- Upstream keys its own connections on the provider id and can hold exactly one per type, which is why
+  a named provider of ours is registered by the providers mod rather than by `connect_provider`; a type
+  whose catalog names models `vendor/model` (the hosted routers) is the exception and goes through the
+  app-server's own connection because the mod cannot register an id containing `/`.
+- Upstream's own turn cap (`execution_settings.max_turns` on `runtime_start`) rides the runtime a
+  browser opens, so it would leave cron and Telegram turns uncapped — the reason the step limit is the
+  BFF's.
+- The timeout lives in upstream's local provider fetch (`LETTA_CODE_OPENAI_COMPATIBLE_TIMEOUT_MS`,
+  `OPENAI_COMPATIBLE_TIMEOUT_MS` or `LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS`, most specific first, with a
+  stored `timeout` on the provider record outranking them); `createLocalProviderFetch` is dead code.
+  See `.agents/skills/lettuce-runtime-and-ops` and `docs/upstream-notes.md#llm-timeout-internals`.
+
+## Requirements
+
+### Requirement: A provider is a named endpoint the operator adds in Settings
+
+Settings → Providers & models SHALL add a provider as a named endpoint with a handle prefix of its
+own, so two endpoints of one type can coexist and every model behind it is addressed
+`<prefix>/<model>`.
+
+#### Scenario: Add a local endpoint
+
+- **WHEN** the operator adds a provider of a local type (llama.cpp, Ollama, LM Studio, an
+  OpenAI-compatible endpoint), names it, and points it at a reachable base URL
+- **THEN** the provider is saved, the providers mod is re-rendered and reloaded, and its models appear
+  in the model pickers under the name's slug as prefix
+- **AND** a name that cannot become a handle prefix, a base URL that does not start with `http(s)://`,
+  or a provider with no model picked is refused with the reason, not a 500
+
+#### Scenario: A prefix already spoken for
+
+- **WHEN** the new provider's prefix already belongs to another provider of ours, or to a connection the
+  app-server already has live
+- **THEN** the save is refused with 409 and says which one already answers to that name
+
+#### Scenario: Keys are write-only
+
+- **WHEN** the operator opens the provider list or the edit form
+- **THEN** no route returns a stored API key or header value — the list carries `hasKey` and header
+  names only, and leaving the key field blank on an edit keeps the stored key
+- **AND** a probe of an endpoint sends the key in the POST body, never in a URL
+
+### Requirement: What an endpoint serves is learned by probing it and by the live connection
+
+The operator SHALL be able to see what an endpoint says it serves before saving it, and the served list
+of a live connection SHALL come from the app-server's own model list rather than from what a browser
+last asked for.
+
+#### Scenario: Test before saving
+
+- **WHEN** the operator hits Test on an endpoint in the form
+- **THEN** the BFF asks the endpoint directly and returns its model list, split into ids a named
+  provider can register and ids it cannot
+- **AND** a failed probe answers with what the endpoint said
+
+#### Scenario: Only a connected endpoint offers its catalog
+
+- **WHEN** the browser asks to narrow the models of a connection type the app-server does not currently
+  hold live
+- **THEN** the request is refused with 409 `<prefix> is not connected` rather than silently storing a
+  pick
+
+### Requirement: Connection state is `connected.is_connected`
+
+Whether a provider is connected SHALL be read from the `connected.is_connected` field of the
+app-server's provider rows — not a field of another name — and a provider named by several rows SHALL
+count as connected when any row naming it is.
+
+#### Scenario: Several rows, one provider
+
+- **WHEN** `list_connect_providers` answers with more than one row naming the same provider (an
+  API-key row and an OAuth row, say)
+- **THEN** the provider shows as connected if at least one of those rows reports
+  `connected.is_connected === true`, whatever order the rows arrived in
+- **AND** its base URL is taken from a live row, and a prefix with no live row reports no base URL
+
+### Requirement: The model list a browser sees can be narrowed, and later additions still appear
+
+What the operator unticks for a connection SHALL be stored as the set of models left out, so a model
+the endpoint gains afterwards is served without further action.
+
+#### Scenario: Untick a model
+
+- **WHEN** the operator narrows a connection's models to a picked subset
+- **THEN** `list_models` frames relayed to browsers no longer carry the models left out, and the model
+  pickers stop offering them
+- **AND** the BFF's own mirror still holds the endpoint's whole list, so the picker can be re-opened
+  and the set re-picked
+
+#### Scenario: The endpoint gains a model
+
+- **WHEN** a connected endpoint starts serving a model the catalog did not list when the pick was made
+- **THEN** that model is served and selectable with no change to the stored pick
+
+### Requirement: A model is chosen per conversation and per agent through `update_model`
+
+Switching a model SHALL go through the app-server's `update_model` command: scoped to the
+conversation for a live conversation, and scoped to the sentinel `default` conversation for an agent's
+own default, which the app-server treats as the agent itself.
+
+#### Scenario: Switch the model of the conversation on screen
+
+- **WHEN** the operator picks another handle in the conversation's model sheet
+- **THEN** the BFF relays `update_model` for that scope carrying `model_id` and `model_handle`, and the
+  conversation's header shows the handle the app-server answered with
+- **AND** a handle no longer in the refreshed list still goes through by handle alone
+
+#### Scenario: Set an agent's default model
+
+- **WHEN** the operator changes the model field on the Agent tab and saves
+- **THEN** the change is applied with `update_model` scoped to the `default` conversation, so the
+  context window is preserved and the provider type is inferred, instead of a bare `agent_update`
+  that skips both
+
+### Requirement: Capabilities a silent endpoint does not report are declared per model
+
+For an endpoint that reports no capabilities of its own, the operator SHALL be able to declare vision,
+thinking, the context window and the maximum output per model, and that declaration SHALL be what the
+providers mod tells the app-server.
+
+#### Scenario: Declare a context window
+
+- **WHEN** the operator declares a context window for a declared model and saves
+- **THEN** the providers mod is re-rendered and reloaded, and every agent on that model is retuned so
+  a conversation compacts before the endpoint refuses the request
+- **AND** the save answers with the mod's state (`reloaded`, `reload-pending` when no agent exists yet,
+  or `failed`) rather than claiming success it cannot prove
+
+#### Scenario: A model that cannot be declared
+
+- **WHEN** a declaration is attempted for a model whose id the providers mod cannot register (it
+  contains a `/`), or the same prefix also serves such a model
+- **THEN** the save is refused with a message saying the connection reports its own capabilities and
+  must be edited through its own row
+
+### Requirement: The per-agent model call limit is enforced by the BFF
+
+An agent's **Model call limit** (Agent → General) SHALL be enforced by the BFF counting model calls in
+each turn on the permanent connection, so it applies to turns started from anywhere — the browser, a
+cron job, Telegram — and not only to the runtime a browser happens to have open.
+
+#### Scenario: A turn runs past the limit
+
+- **WHEN** a turn's counted model calls reach the agent's limit and that step asked for tool calls
+- **THEN** the BFF aborts the turn with its `run_id` and every consumer sees the finish rewritten as
+  `stop_reason: "max_steps"` with the error `Model call limit reached (<n>/<limit> calls)`, in the live
+  transcript, in the turn-error log and in the failure push
+- **AND** the user messages the stop parked are released again
+
+#### Scenario: A final answer is never stopped
+
+- **WHEN** the step at the limit answered without asking for any tool
+- **THEN** the turn is left alone and ends as an answer
+
+#### Scenario: Change the limit while a turn runs
+
+- **WHEN** the operator saves a new limit (`PUT /api/agents/step-limit/:agentId`, a positive integer or
+  `null` for none)
+- **THEN** it takes effect from that agent's next model call, with no restart and no mod reload
+- **AND** a step whose model call failed or was retried is not counted
+
+### Requirement: The local provider timeout bounds prefill, not generation
+
+The local model timeout SHALL cover connect, queueing and prompt evaluation and stop counting once
+tokens start arriving, so a long generation is never cut off and a stalled stream is never rescued by
+it.
+
+#### Scenario: A cold first turn survives
+
+- **WHEN** the first turn after a restart has to evaluate a whole prompt against a cold llama.cpp cache
+- **THEN** the turn is allowed the configured window (`LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS`, raised from
+  the five-minute default to thirty in `docker/compose.yml`) instead of being cut off mid-prefill
+- **AND** a timeout so raised is classified as retryable, while a backend fault such as a lost GPU
+  ends the turn as a local backend error
+
+#### Scenario: The operator changes the timeout
+
+- **WHEN** the timeout env or its value changes
+- **THEN** the value is read as milliseconds, `600s`, `10m` or `false` to disable, and an unparseable
+  value is a startup error rather than a silently ignored setting
+- **AND** the change reaches the running app-server only by recreating it, which drops the BFF's
+  permanent upstream connection and every turn in flight
+
+### Requirement: The BFF compacts a conversation its own provider refused for being full
+
+After a turn ends, the BFF SHALL compare that turn's last `context_tokens` against the scope's window and
+compact the conversation itself through `conversation_compact` when the share reaches
+`CONTEXT_WATCHDOG_RATIO`, or whenever the turn ended with an error that reads like a full context —
+whatever the share. One conversation SHALL compact at most once a minute.
+
+#### Scenario: The declared window is a lie
+
+- **WHEN** a local endpoint refuses the request because the prompt plus the promised output exceeds what
+  it serves, long before upstream's own trigger on the window the operator typed
+- **THEN** the turn ends with the provider's words and the watchdog compacts that conversation right
+  afterwards, so the next turn fits
+- **AND** the same happens proactively when a turn merely reaches the ratio, with the log line naming the
+  percentage and the window it measured against
+
+#### Scenario: Measured against the honest number
+
+- **WHEN** the sizer in `context-size.ts` has worked out a smaller room for the scope than the window in
+  force claims
+- **THEN** the share is computed against the smaller of the two, since an inflated denominator is how a
+  conversation ends up past its own compaction point while every number looks fine
+
+#### Scenario: Compaction is impossible
+
+- **WHEN** the app-server refuses the compact command, or the upstream connection is not up when the
+  verdict arrives
+- **THEN** nothing is shown in the conversation — the user keeps seeing the provider's refusal as the turn
+  error (`conversation-transcript` owns that rendering) and can run `/compact`, the same verb — while the
+  only record of the attempt is the BFF log line saying it could not compact, and the next turn is refused
+  again
