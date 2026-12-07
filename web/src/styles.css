@@ -5392,6 +5392,50 @@ textarea.mono {
   font-size: 16px;
 }
 
+/* Settings → About's update row: the answer, the way to re-ask it and the switch that
+   turns the check on or off are ONE row of the fact sheet, because the answer, its age
+   and the switch each in a row of their own cost the pane four rows to state one fact.
+   The answer shrinks first — the word and the two controls are what a reader needs — so
+   only a tag long enough to run out of room is ever truncated. */
+.update-row .update-tail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /* The row is one line by definition, so nothing in it breaks: neither the button
+     nor a two-word answer ever wraps. */
+  white-space: nowrap;
+}
+.update-row .update-value {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.update-row .update-state {
+  flex: none;
+}
+.update-row .update-value .link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The menu row's checkbox as a control of its own, at the compact control's floor — the
+   same scale as the `Check now` button beside it, which this pane already ships. */
+.update-switch {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.update-switch:disabled {
+  opacity: var(--disabled);
+  cursor: default;
+}
+
 /* Settings → Providers & models. The base URL gets its own line because a row
    that keeps it beside Edit/Remove truncates the one part of it that matters —
    the host — on a phone. */

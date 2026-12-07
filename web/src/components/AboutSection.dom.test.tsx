@@ -7,7 +7,8 @@ import { ToastLayer } from "./Toast.tsx";
 /**
  * What About shows about updates — a claim no source read can settle, since it is
  * a mount plus a fetch: the row's word per state, the link, when the button is
- * there to press, and what the switch sends.
+ * there to press, and what the switch sends. All of it is one row now, so all of it
+ * is read out of `.update-row`.
  */
 
 const BASE = {
@@ -97,39 +98,53 @@ async function setup(options: Options = {}) {
   return {
     handle,
     calls,
-    /** The `Update` row's value cell, or null when there is no such row. */
-    update: () =>
-      handle
-        .all(".list > li")
-        .find((li) => (li.querySelector("span")?.textContent ?? "").trim() === "Update")
-        ?.lastElementChild?.textContent?.trim() ?? null,
-    link: () => handle.find("a.link"),
-    note: () => handle.find(".pad-x .row-between span")?.textContent?.trim() ?? "",
+    /** The update row, or null when there is nothing to say about updates. */
+    row: () => handle.find(".update-row"),
+    /** What the row answers, in words (the tag or the state word). */
+    update: () => handle.find(".update-row .update-value")?.textContent?.trim() ?? null,
+    link: () => handle.find(".update-row .update-value a"),
     checkButton: () => handle.button("Check now"),
-    toggle: () => handle.find(".menu-row"),
+    /** The switch: a box the app draws, never a native checkbox. */
+    toggle: () => handle.find(".update-switch"),
+    /** Everything after the label, in order: what one row has to hold. */
+    tail: () => handle.find(".update-row .update-tail")?.textContent?.trim() ?? null,
   };
 }
 
-test("a newer release reads as its tag, linked to the release page", async () => {
+test("one row holds the answer, the way to re-ask and the switch", async () => {
   const f = await setup({ status: "available" });
-  expect(f.update()).toBe("v0.52.0-letta_0.34.70 available");
+  expect(f.row()?.className).toContain("update-row");
+  expect(f.tail()).toBe("v0.52.0-letta_0.34.70Check now");
+  // The box is a button that says its state with aria-pressed, like every other
+  // box in the app; there is no platform checkbox anywhere in the DOM.
+  expect(f.toggle()?.getAttribute("aria-pressed")).toBe("true");
+  // The app has no native checkbox anywhere, and this row is no exception.
+  expect(f.handle.all("input[type=checkbox]").length).toBe(0);
+  f.handle.unmount();
+});
+
+test("a newer release is the linked tag and nothing else", async () => {
+  const f = await setup({ status: "available" });
+  expect(f.update()).toBe("v0.52.0-letta_0.34.70");
   expect(f.link()?.getAttribute("href")).toBe(
     "https://github.com/dmarchevsky/lettuce/releases/tag/v0.52.0-letta_0.34.70",
   );
-  expect(f.note()).toBe("checked 2 h ago");
+  // No `available` word beside it, and the age is the button's tooltip, not a line.
+  expect(f.link()?.getAttribute("title")).toBe("v0.52.0-letta_0.34.70");
+  expect(f.checkButton()?.getAttribute("title")).toBe("checked 2 h ago");
   f.handle.unmount();
 });
 
 test("the newest release, and one that could not be asked, are different words", async () => {
   const current = await setup({ status: "current" });
   expect(current.update()).toBe("up to date");
-  expect(current.note()).toBe("checked 2 h ago");
+  expect(current.link()).toBeNull();
   current.handle.unmount();
 
   const failed = await setup({ status: "unreachable" });
   expect(failed.update()).toBe("couldn't check");
   // The previous answer is kept rather than blanked, but the word says it is stale.
-  expect(failed.note()).toBe("checked 2 h ago");
+  expect(failed.checkButton()?.getAttribute("title")).toBe("checked 2 h ago");
   failed.handle.unmount();
 });
 
@@ -150,12 +165,10 @@ test("the first read shows that something is happening rather than a hole", asyn
     <AboutSection user={{ email: "owner@example.com" }} signin="password" version={BASE.running} />,
   );
   await settle();
-  const row = () =>
-    handle
-      .all(".list > li")
-      .find((li) => (li.querySelector("span")?.textContent ?? "").trim() === "Update")
-      ?.lastElementChild?.textContent?.trim() ?? null;
+  const row = () => handle.find(".update-row .update-value")?.textContent?.trim() ?? null;
   expect(row()).toBe("checking…");
+  // Nothing has been said about the switch, so the row does not show one.
+  expect(handle.find(".update-switch")).toBeNull();
 
   await settle(() => release?.(Response.json({ ...STATES.current, asked: true })));
   expect(row()).toBe("up to date");
@@ -183,9 +196,12 @@ test("a build with no release tag says so and offers nothing to press", async ()
   f.handle.unmount();
 });
 
-test("switched off, the row is gone and only the switch is left", async () => {
+test("switched off, the row keeps its place with no word and no button", async () => {
   const f = await setup({ status: "off" });
-  expect(f.update()).toBeNull();
+  // Nothing in words: the empty box is the whole statement, and a forced read
+  // answers `off`, so a button would promise nothing.
+  expect(f.row()).not.toBeNull();
+  expect(f.update()).toBe("");
   expect(f.checkButton()).toBeNull();
   expect(f.toggle()?.getAttribute("aria-pressed")).toBe("false");
   f.handle.unmount();
@@ -197,11 +213,11 @@ test("`Check now` asks again and shows the new answer", async () => {
   await click(f.checkButton()!);
   await settle();
   expect(f.calls.some((c) => c.path === "/api/updates/check" && c.method === "POST")).toBe(true);
-  expect(f.update()).toBe("v0.52.0-letta_0.34.70 available");
+  expect(f.update()).toBe("v0.52.0-letta_0.34.70");
   f.handle.unmount();
 });
 
-test("the switch sends the field the BFF accepts, and the row follows it", async () => {
+test("the switch sends the field the BFF accepts and the row follows it", async () => {
   const f = await setup({ status: "current" });
   expect(f.toggle()?.getAttribute("aria-pressed")).toBe("true");
   await click(f.toggle()!);
@@ -209,13 +225,14 @@ test("the switch sends the field the BFF accepts, and the row follows it", async
   const put = f.calls.find((c) => c.method === "PUT");
   expect(put?.path).toBe("/api/updates/settings");
   expect(JSON.parse(String(put?.body))).toEqual({ checkEnabled: false });
-  expect(f.update()).toBeNull();
+  expect(f.update()).toBe("");
+  expect(f.toggle()?.getAttribute("aria-pressed")).toBe("false");
   f.handle.unmount();
 });
 
 test("a BFF that will not answer still renders the fact sheet, and says nothing about updates", async () => {
   const f = await setup({ failing: true });
-  expect(f.update()).toBeNull();
+  expect(f.row()).toBeNull();
   // No answer means no knowledge, so the switch stays out too rather than claiming
   // a setting nobody read.
   expect(f.toggle()).toBeNull();

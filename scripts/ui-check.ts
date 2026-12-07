@@ -3355,12 +3355,43 @@ try {
     }
     check(
       "about reports the update check in words",
-      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S* available)/.test(
-        updateText,
-      ) &&
-        /Ask GitHub for a newer release/.test(updateText) &&
+      /Update\s*(up to date|couldn't check|development build|v\d+\.\d+\.\d+\S*)/.test(updateText) &&
+        !/Update check/.test(updateText) &&
         !/state["']?\s*[:=]/.test(updateText),
       updateText,
+    );
+    // One row, and a compact one: the answer, the button and the switch share the line
+    // the rest of the fact sheet uses, so the pane spends no further rows on the same
+    // fact — no heading, no age line, no description. The switch is the app's own box
+    // rather than a native checkbox, so it is named by its accessible name and not by
+    // a sentence on screen.
+    const updateRow = page.locator(".settings-pane .update-row");
+    const compact = await updateRow.evaluate((li) => {
+      const list = li.closest("ul");
+      const sibling = list?.querySelector("li:not(.update-row)");
+      const button = li.querySelector(".button.compact");
+      return {
+        rows: list?.querySelectorAll("li").length ?? 0,
+        switchPressed: li.querySelector(".update-switch")?.getAttribute("aria-pressed") ?? "",
+        switchName: li.querySelector(".update-switch")?.getAttribute("aria-label") ?? "",
+        orphanSwitch: document.querySelectorAll(".settings-pane .menu-list.toggle-row").length,
+        grewBy: sibling
+          ? Math.round(li.getBoundingClientRect().height - sibling.getBoundingClientRect().height)
+          : 99,
+        buttonH: button ? Math.round(button.getBoundingClientRect().height) : 0,
+        clipped: li.scrollWidth - li.clientWidth,
+      };
+    });
+    check(
+      "the answer, the button and the switch are one compact row",
+      (await updateRow.count()) === 1 &&
+        compact.orphanSwitch === 0 &&
+        compact.switchPressed === "true" &&
+        compact.switchName === "Ask GitHub for a newer release" &&
+        compact.grewBy <= 8 &&
+        compact.buttonH <= 30 &&
+        compact.clipped <= 0,
+      compact,
     );
     if (switchWas.enabled !== true) {
       await updateAsk(JSON.stringify({ checkEnabled: false }));
