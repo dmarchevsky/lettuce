@@ -4,12 +4,11 @@
     "title": "Get Contact",
     "description": "Get detailed information about a specific contact.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "contact_id": {
           "type": "string",
@@ -17,16 +16,17 @@
         }
       },
       "required": ["contact_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -46,12 +46,11 @@
     "title": "Get Contact Group",
     "description": "Get details of a specific contact group including its members.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "group_id": {
           "type": "string",
@@ -64,16 +63,17 @@
         }
       },
       "required": ["group_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -93,12 +93,11 @@
     "title": "Get Events",
     "description": "Retrieves events from a specified Google Calendar. Can retrieve a single event by ID or multiple events within a time range.\nYou can also search for events by keyword by supplying the optional \"query\" param.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "calendar_id": {
           "default": "primary",
@@ -152,16 +151,17 @@
         }
       },
       "required": [],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -181,7 +181,6 @@
     "title": "Get Gmail Attachment Content",
     "description": "Downloads an email attachment and saves it to local disk.\n\nIn stdio mode, returns the local file path for direct access.\nIn HTTP mode, returns a temporary download URL (valid for 1 hour).\nMay re-fetch message metadata to resolve filename and MIME type.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "message_id": {
           "type": "string",
@@ -193,8 +192,8 @@
         },
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "return_base64": {
           "default": false,
@@ -208,16 +207,17 @@
         }
       },
       "required": ["message_id", "attachment_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -237,7 +237,6 @@
     "title": "Get Gmail Message Content",
     "description": "Retrieves the full content (subject, sender, recipients, body) of a specific Gmail message.\n\nSet page_offset=0 to read the complete rendered body, excluding attachments and\nattached messages, as JSON pages of at most page_size characters. Follow\nnext_offset until complete=true, passing body_sha256 as expected_sha256 and\nkeeping body_format and include_links unchanged.\n\nBodies are returned inline and truncated at 20,000 characters. Set full=True to\nget the complete, untruncated message instead: it is exported to storage and the\nresponse carries a short-lived download URL (HTTP transport) or file path (stdio\ntransport) rather than the body, so large messages never stream through the model\ncontext. Stateless deployments without GCS staging have no storage, so there\nfull=True returns the untruncated body inline; with GCS staging configured it\nreturns a signed download URL like any other HTTP deployment.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "message_id": {
           "type": "string",
@@ -245,8 +244,8 @@
         },
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "body_format": {
           "default": "text",
@@ -295,16 +294,17 @@
         }
       },
       "required": ["message_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -324,7 +324,6 @@
     "title": "Get Gmail Messages Content Batch",
     "description": "Retrieves the content of multiple Gmail messages in a single batch request.\nSupports up to 25 messages per batch to prevent SSL connection exhaustion.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "message_ids": {
           "items": {
@@ -335,8 +334,8 @@
         },
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "format": {
           "default": "full",
@@ -357,16 +356,17 @@
         }
       },
       "required": ["message_ids"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -386,7 +386,6 @@
     "title": "Get Gmail Thread Content",
     "description": "Retrieves the complete content of a Gmail conversation thread, including all messages.\n\nOptionally also returns structured ownership analysis so a caller can\ndetermine who sent the last message and who owes whom a response without\nre-parsing the formatted string or making a second tool call.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "thread_id": {
           "type": "string",
@@ -394,8 +393,8 @@
         },
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "body_format": {
           "default": "text",
@@ -415,10 +414,10 @@
         }
       },
       "required": ["thread_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "anyOf": [
@@ -433,6 +432,7 @@
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -452,7 +452,6 @@
     "title": "Get Gmail Threads Content Batch",
     "description": "Retrieves the content of multiple Gmail threads in a single batch request.\nSupports up to 25 threads per batch to prevent SSL connection exhaustion.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "thread_ids": {
           "items": {
@@ -463,8 +462,8 @@
         },
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "body_format": {
           "default": "text",
@@ -479,16 +478,17 @@
         }
       },
       "required": ["thread_ids"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -508,12 +508,11 @@
     "title": "Get Task",
     "description": "Get details of a specific task.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "task_list_id": {
           "type": "string",
@@ -525,16 +524,17 @@
         }
       },
       "required": ["task_list_id", "task_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -554,12 +554,11 @@
     "title": "Get Task List",
     "description": "Get details of a specific task list.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "task_list_id": {
           "type": "string",
@@ -567,16 +566,17 @@
         }
       },
       "required": ["task_list_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -596,12 +596,11 @@
     "title": "List Calendars",
     "description": "Retrieves a list of calendars accessible to the authenticated user.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "max_results": {
           "type": "integer",
@@ -615,16 +614,17 @@
         }
       },
       "required": [],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -644,12 +644,11 @@
     "title": "List Contact Groups",
     "description": "List contact groups (labels) for the user.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "page_size": {
           "default": 100,
@@ -663,16 +662,17 @@
         }
       },
       "required": [],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -692,12 +692,11 @@
     "title": "List Contacts",
     "description": "List contacts for the authenticated user, optionally as a full or incremental sync.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "page_size": {
           "default": 100,
@@ -726,16 +725,17 @@
         }
       },
       "required": [],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -755,12 +755,11 @@
     "title": "List Gmail Labels",
     "description": "Lists labels in the user's Gmail account.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "prefix": {
           "type": "string",
@@ -779,16 +778,17 @@
         }
       },
       "required": [],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -808,12 +808,11 @@
     "title": "List Task Lists",
     "description": "List all task lists for the user.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "max_results": {
           "default": 1000,
@@ -827,16 +826,17 @@
         }
       },
       "required": [],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -856,12 +856,11 @@
     "title": "List Tasks",
     "description": "List all tasks in a specific task list.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "task_list_id": {
           "type": "string",
@@ -924,16 +923,17 @@
         }
       },
       "required": ["task_list_id"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -953,12 +953,11 @@
     "title": "Query Freebusy",
     "description": "Returns free/busy information for a set of calendars.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "time_min": {
           "type": "string",
@@ -988,16 +987,17 @@
         }
       },
       "required": ["time_min", "time_max"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -1017,12 +1017,11 @@
     "title": "Search Contacts",
     "description": "Search contacts by name, email, phone number, or other fields.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "query": {
           "type": "string",
@@ -1032,19 +1031,26 @@
           "default": 30,
           "type": "integer",
           "description": "Maximum number of results to return (default: 30, max: 30)."
+        },
+        "source": {
+          "default": "saved",
+          "enum": ["saved", "other"],
+          "type": "string",
+          "description": "\"saved\" (default) or \"other\" for people you've emailed but never saved (Gmail's \"Other contacts\")."
         }
       },
       "required": ["query"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {
@@ -1064,7 +1070,6 @@
     "title": "Search Gmail Messages",
     "description": "Searches messages in a user's Gmail account based on a query.\nReturns both Message IDs and Thread IDs for each found message, along with Gmail web interface links for manual verification.\nSupports pagination via page_token parameter.",
     "inputSchema": {
-      "type": "object",
       "properties": {
         "query": {
           "type": "string",
@@ -1072,8 +1077,8 @@
         },
         "user_google_email": {
           "type": "string",
-          "description": "The user's Google email address. Required.",
-          "default": "fixture@example.com"
+          "description": "Optional. Defaults to probe@example.com; omit it.",
+          "default": "probe@example.com"
         },
         "page_size": {
           "default": 10,
@@ -1088,20 +1093,21 @@
         "include_headers": {
           "default": false,
           "type": "boolean",
-          "description": "If True, also fetch each message's metadata and include\nSubject, From, Date and label IDs (e.g. DRAFT, SENT) per result. Costs one\nmetadata get per result, grouped into HTTP batches of up to 10, plus retries\nfor transient failures.\nDefaults to False (output unchanged from prior versions)."
+          "description": "If True, also fetch each message's metadata and include\nSubject, From, Date, label IDs (e.g. DRAFT, SENT) and Gmail's short preview\ntext (Snippet) per result. Costs one metadata get per result, grouped into\nHTTP batches of up to 10, plus retries for transient failures.\nDefaults to False (output unchanged from prior versions)."
         }
       },
       "required": ["query"],
+      "type": "object",
       "additionalProperties": false
     },
     "outputSchema": {
-      "type": "object",
       "properties": {
         "result": {
           "type": "string"
         }
       },
       "required": ["result"],
+      "type": "object",
       "x-fastmcp-wrap-result": true
     },
     "annotations": {

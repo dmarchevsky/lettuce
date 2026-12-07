@@ -232,6 +232,16 @@ class CalendarTest(unittest.TestCase):
             self.assertIsNotNone(decide(method, f"{base}/{path}", "{}", ALLOWED, no_fetch), path)
         self.assertIsNone(decide("GET", f"{base}/calendars/primary/acl", None, ALLOWED, no_fetch))
 
+    def test_event_move_is_refused_while_a_list_is_set(self):
+        # workspace-mcp 2.9.0 gave manage_event a `move` action, and the endpoint it calls
+        # (events/<id>/move) notifies attendees with sendUpdates it chooses. The guard does not
+        # model it, so it fails closed: a move that could mail someone off the list is refused
+        # whatever sendUpdates says, and moving stays possible by turning the list off.
+        move = "https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1/move"
+        dest = "?destination=other@group.calendar.google.com"
+        for query in (f"{dest}&sendUpdates=none", dest):
+            self.assertIsNotNone(decide("POST", move + query, "{}", ALLOWED, no_fetch), query)
+
     def test_calendar_quiet_writes_pass(self):
         base = "https://www.googleapis.com/calendar/v3"
         self.assertIsNone(decide("POST", f"{base}/calendars", "{}", ALLOWED, no_fetch))
