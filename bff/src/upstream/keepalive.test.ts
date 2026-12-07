@@ -113,6 +113,29 @@ test("an expiry handler that throws is caught and logged, not rethrown", async (
   expect(logs.join("\n")).toContain("the expiry handler itself broke");
 });
 
+test("a socket whose pong listener cannot attach arms no watchdog", async () => {
+  const hostile: KeepaliveSocket = {
+    ping: () => {},
+    on: () => {
+      throw new Error("pong listener refused");
+    },
+  };
+  const dead: string[] = [];
+  const logs: string[] = [];
+  const stop = startKeepalive(hostile, {
+    intervalMs: 5,
+    pongTimeoutMs: 20,
+    log: (message) => logs.push(message),
+    onDead: (reason) => dead.push(reason),
+  });
+  // A watchdog that cannot hear pongs must refuse rather than expire: silence
+  // would be indistinguishable from deafness.
+  await wait(100);
+  expect(dead.length).toBe(0);
+  expect(logs.join("\n")).toContain("could not attach the pong listener");
+  expect(() => stop()).not.toThrow();
+});
+
 test("a socket without protocol ping/pong arms no watchdog and says so", async () => {
   const bare = {} as KeepaliveSocket;
   const dead: string[] = [];

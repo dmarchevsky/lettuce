@@ -1019,7 +1019,12 @@ export class UpstreamConnection {
       log: (message) => this.log(message),
       onDead: (reason) => {
         // A watchdog outlived its own connection, or the process is already
-        // stopping: neither is anything to tear down or shout about.
+        // stopping: neither is anything to tear down or shout about. Note that
+        // the watchdog has already stopped itself by the time onDead runs, so
+        // the suppressed branch leaves this generation unprobed for the rest
+        // of the drain — by design: the drain owns the close from
+        // `requestShutdown()` on, even if the socket dies mid-drain (the drain
+        // then waits its full timeout rather than 503-ing; R4).
         if (this.stopped || this.client !== client) return;
         if (this.shutdownRequested) {
           this.log(

@@ -27,9 +27,12 @@ const INFO = {
  */
 class FakeKeepaliveSocket implements KeepaliveSocket {
   pings = 0;
+  /** When set, every ping is answered with a pong (the healthy far end). */
+  autoPong = false;
   private readonly pongListeners: ((arg?: unknown) => void)[] = [];
   ping(): void {
     this.pings += 1;
+    if (this.autoPong) this.pong();
   }
   on(event: string, listener: (arg?: unknown) => void): void {
     if (event === "pong") this.pongListeners.push(listener);
@@ -688,23 +691,25 @@ function makeKeepaliveConnection(
 ) {
   const states: string[] = [];
   const logs: string[] = [];
+  const frames: WsProtocolMessage[] = [];
   const upstream = new UpstreamConnection({
     url: "ws://fake:4500",
-    onFrame: () => {},
+    onFrame: (frame) => frames.push(frame),
     onStateChange: (state) => states.push(state),
     log: (message) => logs.push(message),
     createClient: () => client,
     syncPacing: { pacingMs: 0 },
     keepalive,
   });
-  return { upstream, states, logs };
+  return { upstream, states, logs, frames };
 }
 
 test("keepalive expiry disconnects once and reconnects through the retry path", async () => {
   const client = new FakeClient();
   client.pages = [[{ id: "conv-1" }]];
-  client.keepalive = new FakeKeepaliveSocket();
-  const { upstream, states, logs } = makeKeepaliveConnection(client, {
+  const socket = new FakeKeepaliveSocket();
+  client.keepalive = socket;
+  const { upstream, states, logs, frames } = makeKeepaliveConnection(client, {
     pingMs: 20,
     pongTimeoutMs: 120,
   });
@@ -712,9 +717,15 @@ test("keepalive expiry disconnects once and reconnects through the retry path", 
   await waitFor("the first connect", () => upstream.getState() === "connected");
   expect(states).toEqual(["connected"]);
 
-  // Silence is what the watchdog is for: no pong ever answers, the connection
-  // is declared dead ONCE, and the ordinary retry loop brings it back — no
-  // second socket, one generation bump, and the known scopes are re-synced.
+  // Silence is what the watchdog is for: no pong answers, the connection is
+  // declared dead ONCE.
+  await waitFor("the dead verdict", () => logs.join("\n").includes("keepalive expired"));
+  // From here every ping is answered, so the replacement connection is watched
+  // but can never expire: the assertions below cannot race a second expiry.
+  socket.autoPong = true;
+
+  // …and the ordinary retry loop brings it back — no second socket, one
+  // generation bump, and the known scopes are re-synced.
   await waitFor(
     "the reconnect",
     () => upstream.getGeneration() === 2 && upstream.getState() === "connected",
@@ -728,6 +739,9 @@ test("keepalive expiry disconnects once and reconnects through the retry path", 
     "the re-subscribe",
     () => client.syncedScopes().filter((key) => key === "agent-1::conv-1").length === 2,
   );
+  // R3's other half: a whole expiry cycle and its reconnect produced not one
+  // protocol frame — ping/pong are control frames, invisible to the router.
+  expect(frames.length).toBe(0);
   upstream.stop();
 });
 
