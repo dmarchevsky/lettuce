@@ -1,0 +1,202 @@
+# telegram-channels
+
+## Purpose
+
+Telegram is the one place the app talks to the world inbound: a bot message becomes a turn. Two facts
+inside letta-code shape everything here — the app-server refuses a non-loopback listener without
+`--ws-auth`, and `letta channel-gateway` sends no bearer token at all — so the app-server, the BFF and
+the gateway share one network namespace and speak over loopback with no capability token, and nothing
+outside that namespace can reach the app-server. Because the gateway's own `channel_*` protocol commands
+are unreachable over the WebSocket, Settings → Telegram reads and writes the gateway's state files
+directly, the same files the upstream CLI edits, and a small supervisor wrapper restarts the gateway when
+the one file it reads only at startup changes. This capability is that topology, those three files, and
+which changes apply live.
+
+## Where it lives
+
+- `docker/compose.yml` — `app-server` `command: letta server --listen ws://127.0.0.1:4500` (loopback, no
+  `--ws-auth`), `bff` and `channel-gateway` both `network_mode: "service:app-server"`, the gateway's
+  `profiles: ["telegram"]`, `LETTA_CHANNEL_CREDENTIALS_STORE=file`, `working_dir: /work`, and the
+  documented stop command `--profile telegram rm -sf channel-gateway`.
+- `docker/channel-gateway-supervise.sh` — the container's real command: runs
+  `letta channel-gateway --app-server-url ws://127.0.0.1:4500 --restore-enabled-channels
+  --allow-startup-errors --install-channel-runtimes`, polls the checksum of every `accounts.json` (~5 s),
+  TERM-restarts on change, forwards TERM/INT, backs off after an instant death.
+- `bff/src/channels/state.ts` — `TELEGRAM_DIR` (`/root/.letta/channels/telegram`), `accounts.json` /
+  `routing.json` / `pairing.yaml` (JSON despite the name), `DM_POLICIES`, lenient read + clone-and-patch
+  write, snake/camel canonicalisation, `tokenTail`.
+- `bff/src/channels/service.ts` — `loadTelegramStatus`, `saveTelegramAccount`, `approvePairing`,
+  `dropPending`, `dropRoutes`, `notifyPairingApproved`, and the corrupt-file refusal.
+- `bff/src/channels/routes.ts` — `GET /api/channels/telegram`, `PUT /api/channels/telegram/account`,
+  `POST /api/channels/telegram/pairings/approve`, `DELETE /api/channels/telegram/pairings`,
+  `DELETE /api/channels/telegram/routes`, each gated by the `telegram` token.
+- `bff/src/session/protocol.ts` — the browser command allowlist, which deliberately omits `channel_*`.
+- `bff/src/config.ts` — `features.telegram`, the flag that decides whether the routes and the Settings
+  section exist at all.
+- Web: Settings → Telegram (bot account, DM policy, routes, pending pairings).
+
+## Upstream boundary
+
+- The gateway is upstream's published `letta/letta` image run as-is; our only change is the mounted
+  wrapper that supervises it. Its state format is an internal, not a protocol: the BFF parses the three
+  files leniently (missing or corrupt reads as an empty store), keeps unknown fields and foreign
+  entries, and writes upstream's exact write shape so the CLI and the screen see one truth.
+- The app-server dispatches `channel_*` commands only to a gateway that registered a
+  `serviceCommandHandler` — which happens over the CLI's stdio pipe to a child gateway, never over the
+  WebSocket. A `channel_*` command sent from a browser would hang rather than fail, which is why it is
+  not in the allowlist.
+- Upstream reads `routing.json` and `pairing.yaml` per inbound message and `accounts.json` once at
+  startup; that split is the whole reason the wrapper exists, since the BFF cannot restart a container.
+- Pairing itself is the operator's flow: create the bot with @BotFather, put its token in Settings,
+  message the bot, then approve the pending pairing that appears there.
+
+## Requirements
+
+### Requirement: The app-server, the BFF and the gateway share one network namespace
+
+The app-server SHALL listen on `ws://127.0.0.1:4500` with no `--ws-auth`, and both the BFF and the
+channel gateway SHALL join its network namespace to reach it there — because the gateway sends no bearer
+token and the app-server refuses an unauthenticated non-loopback listener — so no capability token
+exists and nothing outside that namespace can reach the app-server.
+
+#### Scenario: Something outside tries to reach the app-server
+
+- **WHEN** a process that is not in the app-server's namespace attempts to connect to port 4500
+- **THEN** it cannot: there is no published port and no bridge address for it, which is stronger
+  isolation than a shared token would give
+
+#### Scenario: A lifecycle command names app-server alone
+
+- **WHEN** `app-server` is recreated on its own
+- **THEN** `bff` and `channel-gateway` come up `Exited (1)` — they live in its namespace — and the whole
+  UI is down while `docker ps` shows a healthy app-server, so the unscoped `up` is the operator's
+  command and an agent redeploys only `--no-deps bff`
+
+### Requirement: channel_* commands stay off the browser's allowlist
+
+The BFF SHALL NOT admit `channel_*` commands to the app-server, and Settings → Telegram SHALL configure
+the bot by editing the gateway's state files over the file commands instead.
+
+#### Scenario: A browser asks for a channel command
+
+- **WHEN** a browser session sends `channel_start` or `channel_stop`
+- **THEN** the BFF refuses it at its allowlist rather than forwarding a command the app-server would
+  parse and silently drop, leaving the request hanging
+
+#### Scenario: Settings needs to know the bot's state
+
+- **WHEN** the Telegram pane loads
+- **THEN** it reads the three files over the same upstream file channel the Codex settings use, so there
+  is no second source of truth and the `letta channels` CLI inside the gateway sees the same thing
+
+### Requirement: Three state files, each with its own freshness
+
+The gateway's state SHALL be exactly three JSON files under `/root/.letta/channels/telegram/` —
+`accounts.json` (the bot, token inline, `enabled`, `dmPolicy`), `routing.json` (chat → agent/conversation)
+and `pairing.yaml` (pending codes, approved users) — and what applies live SHALL follow how the gateway
+reads each.
+
+#### Scenario: An approval is live immediately
+
+- **WHEN** the operator approves a pairing or removes a route in Settings
+- **THEN** the next inbound message from that chat behaves differently, with no restart — those files are
+  re-read per message
+
+#### Scenario: An account change needs a restart
+
+- **WHEN** the bot token or the account's `enabled` flag is saved
+- **THEN** the change takes effect only when the supervise wrapper notices `accounts.json` changed and
+  restarts the gateway, within a few seconds
+
+#### Scenario: A state file is present but corrupt
+
+- **WHEN** a write is attempted while one of the files cannot be parsed
+- **THEN** the write is refused outright — rebuilding a torn file would destroy a stored account — while
+  reads still treat it as an empty store
+
+#### Scenario: Fields the screen does not model
+
+- **WHEN** an account entry carries fields or sibling entries the BFF does not understand
+- **THEN** they survive the rewrite untouched, and the four snake_case fields upstream writes
+  (`group_mode`, `transcribe_voice`, …) are written back in upstream's shape so the two writers cannot
+  disagree
+
+### Requirement: The wrapper restarts the gateway for accounts and nothing else
+
+The gateway container's command SHALL be a wrapper that watches the checksum of every `accounts.json`
+and TERM-restarts the child only when it changes, SHALL forward TERM and INT, and SHALL pause briefly
+after a child that died within ten seconds.
+
+#### Scenario: Pairing churn does not disturb a turn
+
+- **WHEN** pending pairings or routes change while a Telegram-fired turn is running
+- **THEN** no restart happens, because the gateway already re-reads those files per message
+
+#### Scenario: An account is edited
+
+- **WHEN** `accounts.json` changes
+- **THEN** the wrapper logs the change and restarts the gateway, accepting that any Telegram-fired turn
+  in flight at that moment is dropped — the only trigger is an operator editing the bot
+
+#### Scenario: A bot token is bad and the network is down
+
+- **WHEN** the child exits within ten seconds of starting
+- **THEN** the wrapper waits about five seconds before the next start instead of spinning, since every
+  start runs an npm install check, and a stop signal during that pause ends it at once
+
+### Requirement: The telegram token decides whether a channel exists at all
+
+With no `telegram` token in `COMPOSE_PROFILES` there SHALL be no gateway container, the
+`/api/channels/*` routes SHALL answer 404 and the Settings section SHALL be absent, and agents SHALL
+simply have no channel-message tool (the token rule itself belongs to `feature-profiles`).
+
+#### Scenario: Dropping the token does not stop a running gateway
+
+- **WHEN** the token is removed and the stack is brought up again
+- **THEN** `up -d` merely stops managing the container, so it keeps running until stopped explicitly with
+  `docker compose -f docker/compose.yml --profile telegram rm -sf channel-gateway`
+
+#### Scenario: A route is asked for without the token
+
+- **WHEN** any `/api/channels/telegram…` route is called while the token is absent
+- **THEN** it answers 404 naming `COMPOSE_PROFILES`, and no state file is read or written
+
+### Requirement: The screen models one Telegram bot, and upstream's CLI is the fallback
+
+Settings → Telegram SHALL manage a single Telegram bot account — its token, `enabled`, DM policy and
+group/voice options — and other channel types SHALL keep the `letta channels` CLI path inside the gateway
+container.
+
+#### Scenario: An operator adds a second channel type
+
+- **WHEN** someone wants Slack, Discord, WhatsApp or a custom channel
+- **THEN** the screen offers no form for it and the CLI inside the gateway remains the way to configure
+  one — editing the same files, so nothing diverges
+
+#### Scenario: The bot token is saved
+
+- **WHEN** a token matching `<digits>:<secret>` is saved and later the status is read
+- **THEN** the account is stored with the token inline on the state root (compose pins the credential
+  store to `file`) and the API exposes only its last four characters, never the value
+
+### Requirement: Approving a pairing tells the chat, and its failure does not undo the approval
+
+Approving a pending pairing SHALL write the pairing first and then post a best-effort notice to that
+chat naming what it connected to, and a failed notice SHALL only be reported as `notified: false`.
+
+#### Scenario: A stranger messages the bot
+
+- **WHEN** an unknown chat sends the bot a message under the `pairing` DM policy
+- **THEN** a pending pairing appears in Settings, and nothing about that chat is routed until it is
+  approved
+
+#### Scenario: The approve succeeds but Telegram does not answer
+
+- **WHEN** the notice POST to the Telegram API fails after the files are written
+- **THEN** the pairing stays approved, the response says it was not notified, and the BFF logs the
+  undelivered notice
+
+#### Scenario: An expired or unknown code
+
+- **WHEN** an approve or ignore arrives for a code that is not pending
+- **THEN** the route answers 404 and the pending list — which never shows expired codes — is unchanged
