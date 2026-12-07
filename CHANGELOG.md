@@ -6,6 +6,7 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
+- **Track Jira `PR` and `Issue` issues in a flow** — both types now move through the same Plan → Done statuses a Task does.
 - **Describe the app's current behavior as specs** — `openspec/` now holds 18 capabilities and 142 checkable requirements.
 
 ## [v0.54.4-letta_0.34.90] - 2026-12-06
