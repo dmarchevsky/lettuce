@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Fixed
+- **Settings → About spent four rows on one fact.** The update check had a status line, an age line carrying its `Check now` button, a heading and a two-line description; now it is one row of the same list the versions live in — `Update · up to date · Check now · ☑` — and the two sentences moved into tooltips, the button's saying how long ago the answer is and the box's what the switch asks for. Switching it off leaves a bare box rather than the word "off". The check itself is untouched: one lookup of this repo's releases, at most one request every six hours, nothing downloaded.
+
 ## [v0.54.5-letta_0.34.93] - 2026-12-07
 
 ### Fixed
