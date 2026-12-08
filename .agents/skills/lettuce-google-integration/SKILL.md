@@ -47,7 +47,7 @@ first. The supervisor polls `sidecar.json` and restarts on change; disabled mean
 (`curl 127.0.0.1:8080/auth/login`), so Google writes are refused under `config.signin === "none"`
 (`googleWritesAllowed`) unless `GOOGLE_ALLOW_INSECURE_SIGNIN=true`. Every other setting (MCP, Codex, agents)
 stays writable that way — a known gap. The OAuth callback is gated by its single-use `state`, not the cookie,
-so a redirect URI on another origin (localhost) works.
+so a `GOOGLE_OAUTH_REDIRECT_URI` on localhost works.
 
 **Limits by design**: one policy for all agents (per-agent offering: `lettuce-per-agent-tool-access`);
 allowed tools combine (without a recipients list Calendar `full` can invite, so mail, anyone even with Gmail

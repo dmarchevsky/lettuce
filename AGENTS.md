@@ -74,7 +74,7 @@ A phone backgrounding a tab drops its socket in seconds. Corollaries:
 **A `bff` redeploy drains first** — the one time the connection closes. `bff/src/shutdown.ts` holds SIGTERM
 until `ActivityTracker` reports no turn (`SHUTDOWN_DRAIN_TIMEOUT_SECONDS`, 9 min; a second signal skips),
 which `stop_grace_period: 10m` in `docker/compose.yml` allows; both must fit the deploy manager's own
-timeout. Signature of a missed drain: an error push five minutes after a BFF restart —
+timeout. A missed drain shows as an error push `BUSY_RUN_WAIT_TIMEOUT_MS` (5 min) after a BFF restart —
 docs/upstream-notes.md#bff-redeploy-drain. A refused handshake is not fatal (permanent socket listener +
 `bff/src/process-guards.ts`): docs/upstream-notes.md#bff-ws-error-crash-story.
 
