@@ -21,11 +21,10 @@ narratives in `docs/upstream-notes.md`, pointed at as `docs/upstream-notes.md#<a
 4. **Never recreate `app-server` on its own** — its network namespace holds `bff` and
    `channel-gateway`. An agent redeploys `up -d --no-deps bff` (the playbook denies a bare `up`);
    the full unscoped `up -d` is the operator's to type.
-5. **Never push `main` or a tag without asking, every time.** A feature-branch push is routine; a
-   `main`/tag push *is* the release, and only dev-flow's `release` stage may write it. A flow's
-   A Release? answer is that ask, and so is a yolo answered **at** the release checkpoint — a standing
-   yolo from an earlier checkpoint is not. Production deploy
-   is the operator's alone — the agent publishes and stops.
+5. **Never push `main` or a tag without the operator's word for that flow.** A feature-branch push is
+   routine; a `main`/tag push *is* the release, and only dev-flow's `release` stage may write it. A
+   Release? answer is that word, and so is a yolo given anywhere in that flow — never another flow's.
+   Production deploy is the operator's alone — the agent publishes and stops.
 6. **Done means the operator tested it in the container** — see "Definition of done". Typecheck and
    tests are not done. A **docs-only** change stops at `bun run check-docs`. **UI changes**
    carry two more gates — approved target-state mockups (desktop + phone) before implementing, a
@@ -322,7 +321,8 @@ cannot check.
 **Running in the container is done.** Typecheck is not done. Tests are not done. Every stage hands off to
 one human word — **Approve?** on the written plan, **Verified?** once they have clicked through the change
 in the local container stack, **Release?** on the tag, **Finish?** — and nothing else satisfies it: no
-type check, no unit test, no CI job. **Untested code does not leave the machine.** Origin story:
+type check, no unit test, no CI job. A yolo is that word for the rest of its flow; looks it skipped
+ship as owed. **Untested code does not leave the machine.** Origin story:
 docs/upstream-notes.md#definition-of-done-origin-story.
 
 Two things no gate can see on its own:
@@ -342,9 +342,8 @@ them; `lettuce-ui-verification` holds the mechanics.
 
 ### Stop before publishing
 
-**Never push `main` or a tag without asking, every time** (hard rule 5). Halt before the push and ask for
-explicit confirmation of that specific release. Standing approval does not carry over: a yes on one change
-is not a yes on the next, and "go ahead" before the commits were shown is not a yes. Pushing is the one
+**Never push `main` or a tag without the operator's word for that flow** (hard rule 5): its Release?
+answer, or a yolo given in it. Approval does not carry over: a yes on one change is not a yes on the next, and "go ahead" before the commits were shown is not a yes. Pushing is the one
 step that leaves this machine, and `origin` (`dmarchevsky/lettuce`) is the only copy of this
 project not on one laptop. `docker/.env` and `docker/secrets/` are gitignored and no secret values are in
 history — re-check that before pushing a configuration change.
@@ -382,7 +381,7 @@ Google sidecar only when its own pin or `docker/<name>/` changes. `bun run lint`
 | `flow` / `/flow` | The stage gates: `start`, `use`, `status`, `check`, `approve`, `verify`, `release` (`--no-version`), `release-done`, `finish` |
 | `bun run migrate-state` | Older installs only: copy the old `letta-home`/`letta-data` named volumes onto the host |
 | `docker compose -f docker/compose.yml up -d` | Operator's: the stack, sidecars and `channel-gateway` with their profiles. An agent redeploys `up -d --no-deps bff` |
-| `git push origin v<x>` | The release-stage tag push, at the merge that just landed on `main`; **ask for confirmation first, every time** |
+| `git push origin v<x>` | The release-stage tag push, at the merge that just landed on `main`; **only on that flow's Release? or yolo** |
 
 The obvious ones are not listed: `lint`, `format`, `typecheck`, `test`, `build`, `dev`, `build-info`,
 `screenshots`. `check-docs` asserts every `package.json` script appears here.
