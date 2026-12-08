@@ -750,15 +750,25 @@ describe("the agent-app port block", () => {
   });
 
   test("a published block beside a tunnel is a second way in, and says so", () => {
-    withEnv({ ...base, SIGNIN: "password", AGENT_APPS_PUBLISHED: "on" }, () => {
-      const config = loadConfig();
-      // A wide agent-app block is the second way in that `assertSigninIsSafe` refuses
-      // for `BFF_BIND`; the block itself cannot be refused, so it is said out loud.
-      expect(unauthenticatedAgentAppsNotice({ ...config, access: "cloudflared" })).toContain(
-        "AGENT_APPS_BIND",
-      );
-      // A plain LAN route has no tunnel to undermine.
-      expect(unauthenticatedAgentAppsNotice({ ...config, access: "lan" })).toBeNull();
+    // Loaded from the environment, not synthesized: `{ ...config, access: "cloudflared" }`
+    // would pass on a message that never fires on a real boot, and both branches of the
+    // notice name `AGENT_APPS_BIND`, so asserting on that phrase proves nothing about
+    // which one ran.
+    withEnv(
+      {
+        ...base,
+        SIGNIN: "password",
+        ACCESS: "cloudflared",
+        LETTA_MODE: "cloudflared,search",
+        AGENT_APPS_PUBLISHED: "on",
+      },
+      () => {
+        expect(unauthenticatedAgentAppsNotice(loadConfig())).toMatch(/tunnel.*ACCESS=cloudflared/s);
+      },
+    );
+    // A plain LAN route has no tunnel to undermine.
+    withEnv({ ...base, SIGNIN: "password", ACCESS: "lan", AGENT_APPS_PUBLISHED: "on" }, () => {
+      expect(unauthenticatedAgentAppsNotice(loadConfig())).toBeNull();
     });
   });
 });
