@@ -675,14 +675,14 @@ under **Pending pairings** with its code, and approving it binds the chat to
 an agent and a conversation. Removal works the same way from the Chats list.
 
 One chat, one front door. A route binds a chat to a single agent-conversation,
-and Telegram output stays with that agent: `MessageChannel` answers only a chat
-routed to the agent that is sending, and Telegram has no explicit outbound
+and Telegram output stays inside it: `MessageChannel` answers a chat only from
+the routed agent *and* conversation, and Telegram has no explicit outbound
 target for anyone else. So the agent you paired is the whole app's voice in that
 chat — which is why the shipped `delegating-to-other-agents` skill exists: it
 tells that agent to hand a request that belongs to a specialist to one, and the
-answer arrives as a second message after its "on it". Any other agent with
-something to tell you sends it to the front door rather than posting to the Bot
-API from a shell. Nothing reaches for that skill by default on its own; one line
+specialist's report reaches the chat as a second message once it lands. Any
+other agent with something to tell you sends it to the front door rather than
+posting to the Bot API from a shell. Nothing reaches for that skill by default on its own; one line
 in the paired agent's memory (Memory tab → `persona.md`) is what makes it
 routine, and a deploy cannot write it for you:
 

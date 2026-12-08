@@ -67,18 +67,19 @@ task you started can be stopped with `TaskStop`; what your conversations have ou
 
 ## Answering back through Telegram
 
-A Telegram chat is routed to exactly **one** agent-conversation, and only that agent can post to it:
-`MessageChannel` accepts a `chat_id` only for the agent that chat is routed to, and Telegram has no explicit
-outbound target. So:
+A Telegram chat is routed to exactly **one agent-conversation**, and a `chat_id` send only works from inside
+that conversation: upstream matches the route against the agent *and* the conversation that is sending, and
+Telegram has no explicit outbound target for anyone else. So:
 
-- **You are the routed agent.** Send one short message first — *"On it — asking the mail agent, back in a
-  moment"* — because the specialist's answer arrives later, as a second message. Then reply with
-  `MessageChannel`: `action="send"`, `channel="telegram"`, and the `channel` + `chat_id` from the
-  `<channel-notification>` you were given. A plain assistant answer is **not** delivered to Telegram; you must
-  call the tool.
-- **You are not the routed agent.** Do not talk to the Bot API yourself — no `curl`, no script, even though the
-  bot's token is readable on the state root. Send your text and where it should go to the routed agent with
-  `SendAgentMessage` and let it post. If you do not know which agent that is, ask your user.
+- **You are the routed conversation.** Make the acknowledgement a `MessageChannel` send as well — *"On it — asking
+  the mail agent, back in a moment"* — because plain assistant text is **not** delivered to Telegram, and the
+  specialist's answer arrives later regardless. Then send the report the same way: `action="send"`,
+  `channel="telegram"`, and the `channel` + `chat_id` from the `<channel-notification>` you were given. Every
+  message this chat ever sees from you is one tool call.
+- **You are not the routed conversation.** Do not talk to the Bot API yourself — no `curl` against
+  `api.telegram.org`, no script, even though the bot's token is readable on the state root. Send your text and
+  where it should go to the routed agent with `SendAgentMessage` and let it post. If you do not know which agent
+  a chat is routed to, ask your user.
 - **Nothing has come back yet.** Say it is still running. Never write the specialist's answer before it arrives,
   and never fill in the gap with your own guess.
 
