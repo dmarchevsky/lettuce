@@ -313,7 +313,8 @@ class RecordingHttp(HttpMockSequence):
         self.uris = []
 
     def request(self, uri, *args, **kwargs):
-        self.uris.append((kwargs.get("method", "GET"), uri))
+        # google_auth_httplib2 passes the method positionally; a default keeps the record honest.
+        self.uris.append((args[0] if args else kwargs.get("method", "GET"), uri))
         return super().request(uri, *args, **kwargs)
 
 
@@ -378,6 +379,7 @@ class InstalledTest(unittest.TestCase):
         )
         self.assertEqual(moved, {"id": "ev1"})
         self.assertEqual(transport.uris[0], ("GET", EVENT))
+        self.assertEqual(transport.uris[1][0], "POST")
         self.assertEqual(transport._iterable, [])
 
     def test_event_move_notifying_unlisted_raises_after_reading_the_event(self):

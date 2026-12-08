@@ -121,9 +121,10 @@ def event_url(uri):
         steps = [step for step in head.split("/") if step]
         if len(steps) >= 2 and steps[-2] == "events":
             path = head
-    # An id is left escaped here the way it arrived, while `_segments` unquotes: an id carrying an
-    # encoded slash can therefore miss the read. That only ever refuses a change it could not check,
-    # which is the safe direction, and googleapiclient does not emit such a URL.
+    # An id is left escaped the way it arrived, while `_segments` unquotes. Every shape where those
+    # two disagree — an id carrying an encoded slash, a doubled separator — ends up reading something
+    # that is not the event, and an event the guard cannot read is refused: the mistake can cost a
+    # change, never mail someone.
     return parts._replace(path=path, query="", fragment="").geturl()
 
 

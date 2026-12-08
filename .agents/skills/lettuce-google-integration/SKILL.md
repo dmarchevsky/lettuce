@@ -40,9 +40,9 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
      installs `recipient_guard.py` on `google_auth_httplib2.AuthorizedHttp.request`, the one call
      every credentialed request goes through, batches included. It reads what Google would act
      on: every To/Cc/Bcc of a `messages.send` raw message (so reply-all and forwards are
-     covered), a filter's `forward`, event attendees, and who a calendar patch/delete/RSVP
-     notifies (it GETs the event first). Unknown mutating Gmail/Calendar requests are refused,
-     so a version bump that adds an endpoint fails closed. The connected account itself is
+     covered), a filter's `forward`, event attendees, and who a calendar patch/delete/RSVP/move
+     notifies (for those it GETs the event behind the URL first). Anything else mutating that
+     Gmail or Calendar shape is refused, so a version bump that adds an endpoint fails closed. The connected account itself is
      always allowed. Its tests run in the image build (`docker/google-mcp/tests/`, also built by
      CI's `image` job) against the installed version — on a `WORKSPACE_MCP_VERSION` bump, also
      re-read which mutating calls `gmail/` and `gcalendar/` make.
