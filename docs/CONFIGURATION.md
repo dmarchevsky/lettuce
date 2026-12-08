@@ -606,9 +606,15 @@ in front of those ports authenticates anybody, so the default publishes none: se
 The mechanism is not a plain `ports:` line: Compose cannot include a port mapping
 on a condition, so `docker/compose.yml` picks the block by name from
 `docker/agent-app-ports.yml`. Edit that file's comment before adding a third
-state. And keep the range off the app's own port — 8080 inside the namespace and
-`BFF_PORT` on the host: a range that covers one makes Docker refuse to start
-`app-server` ("port is already allocated") rather than warn.
+state.
+
+Two ways to point the range at something that is not an agent app, and they fail
+differently: a **container** range covering 8080 publishes the app's own API on
+`AGENT_APPS_BIND` beside the agent apps — nothing complains, that is the problem,
+it is the second way in that `ACCESS=cloudflared` refuses for `BFF_BIND`. A
+**host** range covering the port the app is published on (`BFF_PORT`) is refused
+loudly: Docker cannot bind it ("address already in use") and `app-server` does not
+come up. Keep the range clear of both.
 
 With the block off, agents are told it is off: the `serving-web-apps` skill they
 read is replaced by a stub that says so and names this variable, rather than
@@ -622,14 +628,20 @@ read the cookie off its own server. Set `AGENT_APP_HOST` to a name or address
 that is not the host in `PUBLIC_ORIGIN` (a second DNS name, or the bare IP when
 the app is opened by name), or put the app behind https — a `Secure` cookie is
 never sent over plain http. The BFF logs a warning at boot when the two share a
-plain-http host, and says out loud when an unauthenticated block is published by
-an instance that asks nobody for a credential (`SIGNIN=none`). Separately, a
-request that would change something is refused unless it comes from the app's own
-origin, so a page on an agent's port cannot act on the app through your browser
-even while the cookie is shared.
+plain-http host, and says out loud when a published block is a second way in: with
+`SIGNIN=none`, which asks no credential of anyone, and with `ACCESS=cloudflared`,
+which says the tunnel is the only door. A block published on the LAN beside a
+tunneled app is the ordinary case and stays quiet — you will see those lines only
+when there is something to narrow (`AGENT_APPS_BIND`, or `AGENT_APPS_PUBLISHED=off`).
+Separately, a request that would change something is refused unless it comes from
+the app's own origin, so a page on an agent's port cannot act on the app through
+your browser even while the cookie is shared.
 
 Changing any of this recreates `app-server`: run
 `docker compose -f docker/compose.yml up -d` unscoped (by hand — an agent's playbook denies a bare `up`).
+An agent's rebuild touches `bff` alone, and a `bff`-only recreate after you change
+the block is the one way to end up guarded by a configuration nothing publishes:
+the still-running `app-server` holds the old ports while the BFF has moved on.
 
 ## Tools agents install
 

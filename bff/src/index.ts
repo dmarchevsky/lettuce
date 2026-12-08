@@ -507,11 +507,6 @@ async function installShippedSkills(): Promise<void> {
   // in the file protocol), so the swap has to happen on every connect. Say which way
   // it went: "why does the agent keep talking about ports" is otherwise undiagnosable.
   const files = skillsForAgentAppBlock(readSkillTree(agentSkillsDir), config.agentApps.published);
-  if (!config.agentApps.published) {
-    log(
-      `Agent skills: ${SERVING_WEB_APPS_SKILL} replaced with the off stub (no published port block)`,
-    );
-  }
   await installAgentSkills(
     files,
     async (path, content) => {
@@ -525,6 +520,12 @@ async function installShippedSkills(): Promise<void> {
       });
       if (response?.success !== true) throw new Error(response?.error ?? "write_file failed");
       shippedSkillsWritten.add(written);
+      // Said here, not before the loop: this runs on every `connected`, so a line
+      // printed outside the write would claim a swap that the dedup skipped. And the
+      // swap is worth a line because the file protocol can never take it back.
+      if (!config.agentApps.published && path.endsWith(`${SERVING_WEB_APPS_SKILL}/SKILL.md`)) {
+        log(`Agent skills: wrote ${SERVING_WEB_APPS_SKILL} saying the port block is not published`);
+      }
     },
     log,
   );
