@@ -200,3 +200,43 @@ chat naming what it connected to, and a failed notice SHALL only be reported as 
 
 - **WHEN** an approve or ignore arrives for a code that is not pending
 - **THEN** the route answers 404 and the pending list — which never shows expired codes — is unchanged
+
+### Requirement: The routed agent is a chat's only voice and may answer in two messages
+
+The agent a chat is routed to SHALL answer Telegram for the whole install: acknowledge a request it has handed
+off, then relay that agent's report into the same chat with `MessageChannel` using the `channel` and `chat_id`
+from the inbound notification, and SHALL be able to do so after its first turn has ended.
+
+#### Scenario: A request that belongs to a specialist
+
+- **WHEN** the paired chat asks for something another agent does better
+- **THEN** the routed agent replies once, briefly, that it is on it, dispatches the job, and sends the report as
+  a **second** Telegram message when the notification arrives
+
+#### Scenario: Nothing has come back yet
+
+- **WHEN** the user asks again while the dispatched agent is still working
+- **THEN** the routed agent says it is still running and does not invent an answer, and sends the real one when it
+  lands
+
+#### Scenario: A message the routed agent can answer itself
+
+- **WHEN** the request needs only the routed agent's own memory and tools
+- **THEN** it is answered exactly as before, in one message, with no dispatch and no change in behaviour
+
+### Requirement: An agent that is not the routed one reaches Telegram through the routed agent
+
+Output to Telegram SHALL stay with the routed agent: no tool that posts to Telegram from a different
+agent-conversation is shipped, and the shipped instructions SHALL tell any other agent to hand its message and
+its destination to the routed agent instead of calling the Bot API from a shell.
+
+#### Scenario: A specialist has something to report
+
+- **WHEN** an agent that is not routed to that chat needs the user to know something
+- **THEN** it sends the text and where it should go to the routed agent with `SendAgentMessage`, and that agent
+  posts it — no `curl` against `api.telegram.org`, no script of its own
+
+#### Scenario: The routed agent is unknown
+
+- **WHEN** an agent cannot tell which agent a chat is paired with
+- **THEN** it asks the user rather than posting to the Bot API with a token it can read off the state root
