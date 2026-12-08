@@ -273,39 +273,43 @@ export function useCurrentModel(
     // read has in flight, even when the scope arrived at has nothing to read.
     const mine = ++seq.current;
     if (!ready || !agentId) return;
-    // Whether anything answered, so a failed read cannot overwrite a value that was
-    // read a moment ago: a rejected request is not the app-server saying "no level".
-    let answered = false;
+    // Which legs answered. A rejected request is not the app-server saying "no model,
+    // no level", and half a pair is worse than the last whole one: a handle shown with
+    // another scope's level is the exact lie this read exists to prevent.
+    let agentAnswered = false;
+    const asksConversation = !!conversationId && conversationId !== "default";
+    let conversationAnswered = !asksConversation;
     try {
       const [agent, conversation] = await Promise.all([
         request<{ agent?: Record<string, unknown> | null }>("agent_retrieve", {
           agent_id: agentId,
         })
           .then((response) => {
-            answered = true;
+            agentAnswered = true;
             return response?.agent ?? null;
           })
           .catch(() => null),
-        conversationId && conversationId !== "default"
+        asksConversation
           ? request<{ conversation?: Record<string, unknown> | null }>("conversation_retrieve", {
               conversation_id: conversationId,
             })
               .then((response) => {
-                answered = true;
+                conversationAnswered = true;
                 return response?.conversation ?? null;
               })
               .catch(() => null)
           : Promise.resolve(null),
       ]);
       if (seq.current !== mine) return;
+      // Each leg may update only what it actually knows. A conversation that stores its
+      // own model says so whatever the agent leg managed; the level is only ever stated
+      // from a whole read, because a level decided by the agent is invisible to a read
+      // that failed to ask the agent.
       const own = (conversation as { model?: unknown } | null | undefined)?.model;
-      if (!answered && typeof own !== "string") return;
-      setHandle(
-        typeof own === "string" && own
-          ? own
-          : readAgentModelHandle(agent as Record<string, unknown> | null),
-      );
-      setThinking(resolveThinking(agent, conversation));
+      if (typeof own === "string" && own) setHandle(own);
+      else if (agentAnswered)
+        setHandle(readAgentModelHandle(agent as Record<string, unknown> | null));
+      if (agentAnswered && conversationAnswered) setThinking(resolveThinking(agent, conversation));
     } catch {
       // Non-fatal: the picker keeps showing whatever it last read.
     }

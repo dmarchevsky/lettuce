@@ -126,6 +126,8 @@ interface World {
   pending?: Promise<void>;
   /** When true, every request rejects: the app-server is not answering. */
   fail?: boolean;
+  /** When true, only the agent read rejects — half a read is its own case. */
+  failAgent?: boolean;
 }
 
 /** One session per test: a new object each render would re-trigger the read forever. */
@@ -135,7 +137,10 @@ function session(world: World): SessionApi {
     request: async (type: string) => {
       if (world.pending) await world.pending;
       if (world.fail) throw new Error("socket closed");
-      if (type === "agent_retrieve") return { agent: world.agent ?? null };
+      if (type === "agent_retrieve") {
+        if (world.failAgent) throw new Error("socket closed");
+        return { agent: world.agent ?? null };
+      }
       if (type === "conversation_retrieve") return { conversation: world.conversation ?? null };
       return {};
     },
@@ -198,6 +203,33 @@ describe("useCurrentModel", () => {
     await settle();
     expect(hook.current().handle).toBe("p/conv-model");
     expect(hook.current().thinking).toEqual({ effort: "low", source: "conversation" });
+  });
+
+  test("one leg failing keeps the pair instead of half-updating it", async () => {
+    // The case a wholly failed read cannot reach: the conversation answered and stores
+    // no model of its own, so a dead agent read used to wipe the handle AND the level —
+    // the composer lost the model name and the Thinking row vanished with it.
+    const world: World = {
+      agent: { model: "p/agent-model", model_settings: model("high") },
+      conversation: { model: "p/conv-model", model_settings: model("low") },
+    };
+    const hook = await mount(world, "a1", "c1");
+    await settle();
+    expect(hook.current().handle).toBe("p/conv-model");
+
+    world.failAgent = true;
+    world.conversation = { id: "c2" };
+    hook.current().refresh();
+    await settle();
+    expect(hook.current().handle).toBe("p/conv-model");
+    expect(hook.current().thinking).toEqual({ effort: "low", source: "conversation" });
+
+    // The agent leg coming back puts the whole pair right again, agent-level included.
+    world.failAgent = false;
+    hook.current().refresh();
+    await settle();
+    expect(hook.current().handle).toBe("p/agent-model");
+    expect(hook.current().thinking).toEqual({ effort: "high", source: "agent" });
   });
 
   test("a late answer for a scope that was left never lands", async () => {
