@@ -380,3 +380,30 @@ in the answer said it was stale.
 The rule that came out of it: a run's progress is read from the live capture, never from a counter
 persisted lazily beside it, and a status that cannot tell says it cannot tell rather than asserting
 a number.
+
+## No conversation delete
+
+**The protocol has no `conversation_delete`, and upstream has refused to add one** (#5901, closed
+not planned; the two PRs that implemented it, #5906 and #5942, closed unmerged with reviewers
+short on time). The family at our pin is `list / retrieve / create / update / recompile / fork /
+messages_list / compact` (`protocol_v2.ts:1233-1290`) and `agent_delete` is the only delete verb
+in it — which takes the agent and every conversation it has. `Backend.deleteConversation?()`
+exists upstream as an *optional* capability, but only `APIBackend` (Letta Cloud) implements it;
+the local backend does not.
+
+Upstream's own advice is "delete the files", and that is wrong against a running server, which is
+the finding that decides our shape. The local backend lists conversations out of an in-memory
+cache filled by a **one-shot scan** of the directory at load (`local-store.ts:651-652`,
+`:2613-2615`), and its refresh pass walks the *cached keys* rather than the filesystem again
+(`:2637-2641`). So a transcript removed while the server runs is still listed, still readable, and
+any write to it re-creates the directory: a live ghost, invisible to the process that would have
+to notice. `deleteAgent` (`:417-447`) is the precedent — it mutates that cache in the same
+process, which is exactly what nothing outside the process can do.
+
+Hence the shape here (see `bff/src/conversations/deletions.ts`): record the deletion, queue one
+validated marker, and do the removal in the app-server container's **own start-up step**
+(`docker/codex/app-server-entrypoint.sh`), the only moment before the store reads the tree. Two
+consequences worth remembering when this area is touched: conversation ids are handed out as *max
+surviving + 1* (`local-store.ts:3076-3084`), so a deletion record that outlives its removal hides
+a new conversation wearing the reused id; and the marker name has to be the store's own spelling,
+`base64url("conversation:" + id)` (`local-store.ts:222`), or nothing will ever act on it.

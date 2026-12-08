@@ -120,6 +120,7 @@ const SECTION_TITLES = [
   "Memory link graph",
   "Form controls share one height",
   "Sidebar conversation menu",
+  "Delete conversation",
   "Agent model sheet",
   "Remote pi runs (seeded)",
 ];
@@ -4716,6 +4717,92 @@ try {
       (await page.locator(".sidebar .switcher-menu").count()) === 0,
     );
     await shot(page, "desktop-sidebar-menu");
+    await page.close();
+  }
+
+  // Deleting a conversation, in a real browser at the width where it is easiest to
+  // hit by accident. The app-server has no delete verb, so what this proves end to
+  // end is the half the browser can see: the verb exists, it asks once and says what
+  // it takes, the conversation leaves every list, and it does not come back on a
+  // reload — which is the deletion record working, not the files being gone (those
+  // wait for the app-server's next start, and the sheet says so).
+  if (await go("Delete conversation")) {
+    const page = await open(browser, PHONE);
+    const switcherButton = page.locator(".topbar .where-avatar");
+    const openList = async () => {
+      await switcherButton.click();
+      await page.locator(".switcher").waitFor({ timeout: 8_000 });
+    };
+    const cards = () => page.locator(".switcher-list .switcher-card.conversation");
+    /** A conversation of our own, so the deletion takes nothing anyone else is reading. */
+    await openList();
+    const before = await cards().count();
+    await page.locator(".switcher-new", { hasText: "New conversation" }).first().click();
+    const grew = await page
+      .waitForFunction(
+        (n) => document.querySelectorAll(".switcher-list .switcher-card.conversation").length > n,
+        before,
+        { timeout: 15_000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    check("New conversation adds a conversation", grew, { before });
+    // Back to it: the drawer closed when the conversation was made, and the new one is
+    // the open one, so it is the card marked selected.
+    await openList();
+    const mine = page.locator(".switcher-card.conversation.selected").first();
+    const title = (await mine.locator(".switcher-card-title").innerText()).trim();
+    check("the new conversation is the one marked open", title.length > 0, { title });
+    await mine.locator(".switcher-more").click();
+    const menu = page.locator(".switcher-menu");
+    check(
+      "⋯ offers Delete… beside Rename and Archive",
+      (await menu.locator("button", { hasText: "Rename" }).count()) === 1 &&
+        (await menu.locator("button", { hasText: "Delete…" }).count()) === 1,
+    );
+    await menu.locator("button", { hasText: "Delete…" }).click();
+    const sheet = page.locator('.sheet-panel[aria-label="Delete conversation"]');
+    await sheet.waitFor({ timeout: 8_000 });
+    const words = (await sheet.innerText()).replace(/\s+/g, " ");
+    check("the sheet echoes the title", words.includes(title), { title, words });
+    check("and says it cannot be undone", words.includes("cannot be undone"));
+    check(
+      "and says when the bytes actually leave",
+      words.includes("leaves the disk the next time Lettuce restarts"),
+      words,
+    );
+    await sheet.locator(".sheet-actions .button.danger").click();
+    const told = await page
+      .locator(".toast", { hasText: "Deleted" })
+      .first()
+      .waitFor({ timeout: 8_000 })
+      .then(() => true)
+      .catch(() => false);
+    check("Delete says it is done", told);
+    const gone = await page
+      .waitForFunction((needle) => !document.body.innerText.includes(needle), title, {
+        timeout: 10_000,
+      })
+      .then(() => true)
+      .catch(() => false);
+    check("the conversation is out of what is on screen", gone, { title });
+    // And it lands on another conversation rather than a blank transcript.
+    check(
+      "another conversation is open, not a blank one",
+      (await page.locator(".composer").count()) === 1 &&
+        (await page.locator(".topbar .title").innerText()).trim().length > 0,
+    );
+    // The reload is the point: a list filtered only in the tab that pressed the button
+    // would show it again.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator(".topbar").waitFor({ timeout: 15_000 });
+    await openList();
+    check(
+      "a reload does not bring it back",
+      (await page.locator(".switcher-card-title", { hasText: title }).count()) === 0,
+      { title },
+    );
+    await shot(page, "phone-delete-conversation");
     await page.close();
   }
 
