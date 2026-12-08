@@ -24,10 +24,11 @@ context: |
   a screen, a setting or an env var. No aspirational requirements. Write artifacts in English.
 
   Work discipline: every change happens in a dev-flow worktree on a feature branch and lands
-  through a PR into `main`; an OpenSpec change's artifacts ride the same branch and PR as the
-  code they plan. Done means the operator clicked through it in a container — `bun run verify`
-  is the offline half, never the whole gate. A `web/` change needs `bun run build:bff` before
-  any container test because `web/dist` is baked into the bff image.
+  through a PR into `main`. An OpenSpec change is that flow's plan and is never committed: it lives in
+  `.dev-flow/<slug>/plan/`, and `flow spec sync` folds its deltas into `openspec/specs/` on the branch at
+  pre-release, so the spec ships in the same PR as the code. Done means the operator clicked through it in a
+  container — `bun run verify` is the offline half, never the whole gate. A `web/` change needs
+  `bun run build:bff` before any container test because `web/dist` is baked into the bff image.
 
 rules:
   proposal:
