@@ -17,7 +17,12 @@ import type {
 import type { ServerWebSocket } from "bun";
 import { type Context, Hono } from "hono";
 import { serveStatic } from "hono/bun";
-import { installAgentSkills, readSkillTree } from "./agent-skills.ts";
+import {
+  installAgentSkills,
+  readSkillTree,
+  SERVING_WEB_APPS_SKILL,
+  skillsForAgentAppBlock,
+} from "./agent-skills.ts";
 import { AgentAncestry } from "./agents/ancestry.ts";
 import {
   AvatarImageLibrary,
@@ -59,12 +64,14 @@ import { registerCodexRoutes } from "./codex/routes.ts";
 import { type CodexFileIo, reapplyCodexSettings } from "./codex/service.ts";
 import { ResponseCompressor } from "./compress.ts";
 import {
+  agentAppsBootLine,
   type BffConfig,
   enabledFeatureNames,
   googleWritesAllowed,
   loadConfig,
   signinHasAddress,
   signinLabel,
+  unauthenticatedAgentAppsNotice,
 } from "./config.ts";
 import {
   CODING_MARKER_LEGACY_PATH,
@@ -501,8 +508,13 @@ const managedSkillNames = new Map<string, string>([
   [MCP_SKILL_NAME, "Settings → MCP"],
 ]);
 async function installShippedSkills(): Promise<void> {
+  // With no port block published, the serving skill says so instead of naming ports
+  // no agent can use — it can only be overwritten, never taken back (no delete verb
+  // in the file protocol), so the swap has to happen on every connect. Say which way
+  // it went: "why does the agent keep talking about ports" is otherwise undiagnosable.
+  const files = skillsForAgentAppBlock(readSkillTree(agentSkillsDir), config.agentApps.published);
   await installAgentSkills(
-    readSkillTree(agentSkillsDir),
+    files,
     async (path, content) => {
       const written = `${path}|${createHash("sha256").update(content).digest("base64url")}`;
       if (shippedSkillsWritten.has(written)) return;
@@ -514,6 +526,12 @@ async function installShippedSkills(): Promise<void> {
       });
       if (response?.success !== true) throw new Error(response?.error ?? "write_file failed");
       shippedSkillsWritten.add(written);
+      // Said here, not before the loop: this runs on every `connected`, so a line
+      // printed outside the write would claim a swap that the dedup skipped. And the
+      // swap is worth a line because the file protocol can never take it back.
+      if (!config.agentApps.published && path.endsWith(`${SERVING_WEB_APPS_SKILL}/SKILL.md`)) {
+        log(`Agent skills: wrote ${SERVING_WEB_APPS_SKILL} saying the port block is not published`);
+      }
     },
     log,
   );
@@ -1191,7 +1209,12 @@ const sessionDeps = { config, mint: mintSession, log, epoch: () => sessionEpoch.
 // Ahead of the session middleware, so a forged request is refused before a
 // Cloudflare Access JWT can mint anything for it.
 const refuseForeignOrigin = async (c: Context, next: () => Promise<void>) => {
-  const origin = checkRequestOrigin(c.req.raw, config.access, config.publicOrigin);
+  const origin = checkRequestOrigin(
+    c.req.raw,
+    config.access,
+    config.publicOrigin,
+    config.agentApps.guardedHostPorts,
+  );
   if (!origin.ok) {
     log(`Refused ${c.req.method} ${c.req.path}: ${origin.reason}`);
     return c.text("Forbidden origin", 403);
@@ -2306,6 +2329,7 @@ const server = Bun.serve<SocketData>({
         config.access,
         config.publicOrigin,
         request.headers.get("host"),
+        config.agentApps.guardedHostPorts,
       );
       if (!origin.ok) {
         log(`Refused /ws upgrade: ${origin.reason}`);
@@ -2395,6 +2419,15 @@ log(
 log(`Listening on ${bindHostname}:${server.port} (public origin ${config.publicOrigin})`);
 log(`Host port listens on ${config.hostBind}`);
 log(`App-server: ${config.appServerUrl}`);
+// Whether agents can serve anything the network reaches is a decision with a port
+// block behind it, and the block comes from configuration this process is handed —
+// so the log says which way it went rather than leaving it to be inferred from
+// whether an agent's link happens to load.
+log(agentAppsBootLine(config.agentApps));
+const agentAppsNotice = unauthenticatedAgentAppsNotice(config);
+if (agentAppsNotice) {
+  log(`! ${agentAppsNotice}`);
+}
 // A misbuilt image without git would otherwise be noticed only as a quiet 503
 // on the first History open; say it out loud once here instead.
 void checkGitAvailability(runGit, (message) => log(message));
@@ -2415,7 +2448,9 @@ if (!signinHasAddress(config.signin) && config.allowedUsers.length > 0) {
 // plain http never carries. So when the app is served over http on the host
 // agent apps are opened on, the browser attaches the session cookie to every
 // request it makes to an agent's app — and the agent reads it off its own server.
-{
+// Nothing to warn about when the block is not published: there is no app to share
+// the cookie with.
+if (config.agentApps.published) {
   const publicUrl = new URL(config.publicOrigin);
   const appHost = process.env.AGENT_APP_HOST?.trim().toLowerCase() ?? "";
   const shared = appHost
@@ -2423,7 +2458,9 @@ if (!signinHasAddress(config.signin) && config.allowedUsers.length > 0) {
     : isLoopbackHostname(publicUrl.hostname);
   if (publicUrl.protocol === "http:" && shared && config.signin !== "none") {
     log(
-      `! Agent apps (ports 3000-3099) are opened on ${appHost || publicUrl.hostname}, the same ` +
+      `! Agent apps (host ports ${config.agentApps.host.first}-${config.agentApps.host.last}) are opened on ${
+        appHost || publicUrl.hostname
+      }, the same ` +
         "plain-http host as this app, so the browser sends your session cookie to them. " +
         "Give them their own hostname (AGENT_APP_HOST) or serve this app over https.",
     );

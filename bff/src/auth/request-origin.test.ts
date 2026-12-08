@@ -7,11 +7,13 @@ function check(
   method: string,
   headers: Record<string, string>,
   access: "lan" | "cloudflared" = "lan",
+  agentAppHostPorts: { first: number; last: number } | null = { first: 3000, last: 3099 },
 ) {
   return checkRequestOrigin(
     { method, headers: new Headers({ host: "192.0.2.10:8090", ...headers }) },
     access,
     access === "lan" ? PUBLIC : "https://x.example.com",
+    agentAppHostPorts,
   ).ok;
 }
 
@@ -30,6 +32,11 @@ describe("checkRequestOrigin", () => {
     expect(check("POST", { origin: "http://192.0.2.10:3005" })).toBe(false);
     expect(check("DELETE", { origin: "http://192.0.2.10:3005" })).toBe(false);
     expect(check("PUT", { origin: "http://localhost:3005", host: "localhost:8090" })).toBe(false);
+    // With no block published there is no agent app to carry the cookie: nothing the
+    // agent started is reachable on that port from a browser in the first place.
+    expect(
+      check("PUT", { origin: "http://localhost:3005", host: "localhost:8090" }, "lan", null),
+    ).toBe(true);
   });
 
   test("another site is refused, behind a tunnel too", () => {

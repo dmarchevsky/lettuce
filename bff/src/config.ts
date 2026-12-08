@@ -25,6 +25,14 @@ export interface BffConfig {
    * need a closed door cannot ask Compose to derive that default.
    */
   hostBind: string;
+  /**
+   * The block of host ports published for web apps an agent serves, read from the
+   * same four variables `docker/compose.yml` and `docker/agent-app-ports.yml` build
+   * the mapping from — so the guard below and the port a browser reaches cannot
+   * drift apart. Compose decides whether the block exists at all; this reads what
+   * it decided.
+   */
+  agentApps: AgentAppsConfig;
   /** App-server WebSocket base URL, e.g. ws://letta:4500 */
   appServerUrl: string;
   /**
@@ -520,6 +528,179 @@ function assertSigninIsSafe(config: { signin: Signin; access: Access; hostBind: 
   }
 }
 
+/** One inclusive span of TCP ports. */
+export interface PortSpan {
+  first: number;
+  last: number;
+}
+
+/**
+ * The agent-app port block as this process was told to believe it
+ * (`AGENT_APPS_PUBLISHED`, `AGENT_APPS_BIND`, `AGENT_APP_PORTS`,
+ * `AGENT_APPS_HOST_PORTS`).
+ */
+export interface AgentAppsConfig {
+  /**
+   * Whether any of it is published. `false` is the default and publishes nothing —
+   * and in the container Compose always states one way or the other
+   * (`${AGENT_APPS_PUBLISHED:-off}`), so a false here is a decision, not an absence.
+   */
+  published: boolean;
+  /** The host interface those ports are published on — the operator's door to narrow. */
+  bind: string;
+  /** What agents bind inside the container, and are told through `$AGENT_APP_PORTS`. */
+  container: PortSpan;
+  /**
+   * What a browser actually reaches, i.e. the host side of the mapping: the same
+   * as `container` unless `AGENT_APPS_HOST_PORTS` moved it, which a second stack
+   * on one machine does to sit beside the first. This is the span the same-origin
+   * rule defends, because an `Origin` carries the port the user opened.
+   */
+  host: PortSpan;
+  /**
+   * The ports the same-origin rule must treat as agent apps: `host` when the block
+   * is published, and also when nothing said either way — a BFF started outside
+   * Compose (a host `bun run dev` beside a running stack) knows nothing about the
+   * mapping, and the cheap failure there is an Origin refused, not a session cookie
+   * handed to a page an agent wrote. `null` only when something said `off` aloud.
+   */
+  guardedHostPorts: PortSpan | null;
+}
+
+const PUBLISHED_VALUES = ["on", "off"] as const;
+
+/**
+ * The widest block accepted. Compose would happily publish `AGENT_APP_PORTS=1-65535`
+ * and bind 65 535 proxied ports before any of our code runs, so the cap lives here
+ * — the first place that can say no. A range that wide is a typo for "everything",
+ * and "everything" is not what an unauthenticated block is for.
+ */
+const MAX_AGENT_APP_SPAN = 1024;
+
+function portSpanText(span: PortSpan): string {
+  return span.first === span.last ? `${span.first}` : `${span.first}-${span.last}`;
+}
+
+/**
+ * A port or an `N-M` range, refused with a message naming the variable: Compose
+ * refuses a malformed one too, but its message (`invalid containerPort: 3009-3000`)
+ * names the bad value and not the line in `docker/.env` to fix — and with the block
+ * off, Compose never looks at the range at all, so this is the only check it gets.
+ */
+function readPortSpan(name: string, raw: string): PortSpan {
+  const match = /^(\d+)(?:-(\d+))?$/.exec(raw);
+  if (!match) {
+    throw new Error(
+      `${name} is "${raw}", which is neither a port ("3005") nor a range ("3000-3099").`,
+    );
+  }
+  const first = Number(match[1]);
+  const last = match[2] ? Number(match[2]) : first;
+  if (first < 1 || last > 65535) {
+    throw new Error(`${name} is "${raw}": published ports run 1-65535.`);
+  }
+  if (last < first) {
+    throw new Error(
+      `${name} is "${raw}": a range counts up, so write the smaller port first ("${last}-${first}").`,
+    );
+  }
+  if (last - first + 1 > MAX_AGENT_APP_SPAN) {
+    throw new Error(
+      `${name} is "${raw}": that is ${last - first + 1} unauthenticated ports published on the host, ` +
+        `and no more than ${MAX_AGENT_APP_SPAN} will be.`,
+    );
+  }
+  return { first, last };
+}
+
+/**
+ * Read the agent-app block, refusing what nothing can honor.
+ *
+ * Sits beside `assertSigninIsSafe` for the same reason: these are pairings Compose
+ * cannot express or express cryptically, and a half-published block — one port open,
+ * or the guard watching a range nobody publishes — is worse than a boot that says
+ * which variable to fix.
+ */
+function readAgentApps(): AgentAppsConfig {
+  const stated = readEnvOneOf("AGENT_APPS_PUBLISHED", PUBLISHED_VALUES);
+  const published = stated === "on";
+  const bind = process.env.AGENT_APPS_BIND?.trim() || "0.0.0.0";
+  const containerRaw = process.env.AGENT_APP_PORTS?.trim() || "3000-3099";
+  const container = readPortSpan("AGENT_APP_PORTS", containerRaw);
+  const hostRaw = process.env.AGENT_APPS_HOST_PORTS?.trim() ?? "";
+  // `stated === null` is a process Compose did not configure: guard as if the
+  // default block were there rather than assume it is not (see `guardedHostPorts`).
+  const guardedHostPorts = published || stated === null ? container : null;
+  if (!hostRaw) {
+    return { published, bind, container, host: container, guardedHostPorts };
+  }
+  const host = readPortSpan("AGENT_APPS_HOST_PORTS", hostRaw);
+  if (host.last - host.first !== container.last - container.first) {
+    throw new Error(
+      `AGENT_APPS_HOST_PORTS is "${hostRaw}" while AGENT_APP_PORTS is "${containerRaw}": the two sides ` +
+        "of a published range must be the same length, or there is no port for an agent's server to " +
+        "be reached on. Set AGENT_APPS_HOST_PORTS to a range as wide as AGENT_APP_PORTS, or unset it.",
+    );
+  }
+  return {
+    published,
+    bind,
+    container,
+    host,
+    guardedHostPorts: published || stated === null ? host : null,
+  };
+}
+
+/** The boot line that states the block's state, so nobody has to guess what is open. */
+export function agentAppsBootLine(agent: AgentAppsConfig): string {
+  if (!agent.published) {
+    return (
+      "Agent apps: not published — nothing an agent serves is reachable from the network. " +
+      `Set AGENT_APPS_PUBLISHED=on (range ${portSpanText(agent.container)}) to change that.`
+    );
+  }
+  return (
+    `Agent apps: published on ${agent.bind}, host ports ${portSpanText(agent.host)} ` +
+    `(container ${portSpanText(agent.container)}) — nothing in front of them.`
+  );
+}
+
+/**
+ * The legal-but-loud combinations: an unauthenticated block published on an interface
+ * the network can reach, on a machine whose whole story about who may reach it is now
+ * incomplete. Not a refusal — `SIGNIN=none` with the app itself on loopback is the
+ * ordinary local install, and these ports never reach the app's own session — but the
+ * boot log says it, because "nobody has to sign in" and "100 open ports" read as one
+ * decision and are two, and a tunnel that is supposed to be the only way in is the
+ * same story with the same hole beside it.
+ */
+export function unauthenticatedAgentAppsNotice(
+  config: Pick<BffConfig, "signin" | "access" | "agentApps">,
+): string | null {
+  const { signin, access, agentApps } = config;
+  if (!agentApps.published || isLoopbackBind(agentApps.bind)) {
+    return null;
+  }
+  const where = `${agentApps.bind}:${portSpanText(agentApps.host)}`;
+  if (signin === "none") {
+    return (
+      `Agent apps are published on ${where} with nothing in front of them, and SIGNIN=none asks no ` +
+      "credential of anyone: whoever can reach those ports sees whatever an agent serves there. " +
+      "Narrow AGENT_APPS_BIND to one interface, or stop publishing the block with " +
+      "AGENT_APPS_PUBLISHED=off."
+    );
+  }
+  if (access === "cloudflared") {
+    return (
+      `Agent apps are published on ${where}, which is a second way onto this machine than the tunnel ` +
+      "ACCESS=cloudflared says is the only one. Those ports ask nothing of anyone; narrow " +
+      "AGENT_APPS_BIND to an address nothing outside this machine can reach, or stop publishing " +
+      "the block with AGENT_APPS_PUBLISHED=off."
+    );
+  }
+  return null;
+}
+
 /**
  * `LETTA_MODE` is a pass-through of Compose's own `COMPOSE_PROFILES` (see
  * docker/compose.yml) — the same comma-separated profile list decides which
@@ -647,6 +828,7 @@ export function loadConfig(): BffConfig {
   const hostBind = process.env.LETTA_HOST_BIND?.trim() || "127.0.0.1";
   const publicOrigin = required("PUBLIC_ORIGIN").replace(/\/$/, "");
   assertSigninIsSafe({ signin, access, hostBind });
+  const agentApps = readAgentApps();
 
   // The Access connection details are only needed by the method that reads the
   // header Cloudflare writes, and the Google client pair only by the method that
@@ -669,6 +851,7 @@ export function loadConfig(): BffConfig {
     access,
     signin,
     hostBind,
+    agentApps,
     port: optionalNumber("PORT", 8080),
     appServerUrl: required("LETTA_APP_SERVER_URL"),
     appServerToken: optionalToken("LETTA_APP_SERVER_TOKEN"),

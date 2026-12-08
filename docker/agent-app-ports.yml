@@ -1,0 +1,51 @@
+# ── The agent-app port block, chosen by name ────────────────────────────────
+# Whether host ports are published for web apps an agent serves is a decision, not
+# a value, and Compose interpolates values only: an entry can come from an env var,
+# but no env var can decide that an entry exists. Everything else tried here fails
+# at parse time — an empty interpolated entry ("no port specified: <empty>"), a
+# scalar in place of the list ("must be a array"), and `!reset`, which works but is
+# static YAML no env var can set. A profile-gated sidecar cannot own the mapping
+# either: the published ports have to belong to `app-server`, because `bff` and
+# `channel-gateway` borrow its network namespace and Docker refuses published ports
+# on a container that joins another's.
+#
+# What is left is the one env-interpolated field whose value decides a whole list:
+# `extends`. `app-server` names one of the two services below
+#
+#     extends:
+#       file: agent-app-ports.yml
+#       service: "${AGENT_APPS_PUBLISHED:-off}"
+#
+# and an `extends` parent's list merges into the child's, so the app's own port
+# mapping in `docker/compose.yml` survives either way and `off` publishes nothing
+# beside it. A value that names neither service is refused by Compose before
+# anything starts ("service \"yes\" not found in agent-app-ports.yml"), which is
+# the point: a typo opens no door silently.
+#
+# Neither service below is ever started. An `extends` parent is merged into its
+# child and never instantiated on its own, which is why neither needs an image, and
+# why `docker compose config` lists exactly one service whatever this is set to.
+#
+# `AGENT_APP_PORTS` is the one range: it is the container side agents bind to and
+# are told about (the same name reaches them as `$AGENT_APP_PORTS`), and the host
+# side unless `AGENT_APPS_HOST_PORTS` moves the host side alone — which is what a
+# flow's review instance does to sit beside this stack (`devInstance = per-flow`
+# in the playbook). Host and container sides must stay the same length; Compose
+# refuses a mismatch, and the BFF says it in variable names as well.
+#
+# Nothing authenticates these ports: whoever can reach `AGENT_APPS_BIND` can open
+# what an agent serves. That is why the default is `off` — the same reasoning as
+# the app's own loopback default beside it in `docker/compose.yml`: the safe answer
+# is the one you have to ask for. Set `AGENT_APPS_PUBLISHED=on` to let agents serve
+# URLs the network can reach, and narrow `AGENT_APPS_BIND` to the one interface you
+# mean. Changing any of it recreates `app-server`, whose namespace holds `bff` and
+# `channel-gateway` and whose turns get no drain — the operator's command, never
+# an agent's.
+services:
+  on:
+    ports:
+      - "${AGENT_APPS_BIND:-0.0.0.0}:${AGENT_APPS_HOST_PORTS:-${AGENT_APP_PORTS:-3000-3099}}:${AGENT_APP_PORTS:-3000-3099}"
+  off:
+    # The block publishes nothing at all: no docker-proxy, no DNAT rule, no port
+    # an agent's server could be reached on from outside this container.
+    ports: []

@@ -30,8 +30,23 @@ export COMPOSE_PROJECT_NAME="lettuce$DEV_FLOW_SUFFIX"
 export BFF_PORT="$DEV_FLOW_PORT"
 export LETTA_STATE_DIR="$DEV_FLOW_DATA"
 export BFF_IMAGE_TAG="dev$DEV_FLOW_SUFFIX"
-# agent web apps: the machine's stack has 3000-3099, instance N gets 3000+N*100 …
-export AGENT_APPS_HOST_PORTS="$((3000 + offset * 100))-$((3099 + offset * 100))"
+# agent web apps: the machine's block is 3000-3099 when it publishes at all, so instance N
+# takes its own slice at 3000+N*100 … Published on purpose even though the stack's own
+# default is `off`: an instance that cannot serve an agent app cannot review a change that
+# touches the block either, and its own slice keeps it clear of the machine's stack beside
+# it. The slice fixes where the host ports start, not how wide the block is — a flow
+# reviewing the block itself may want a narrow one to click through, so it pins
+# `AGENT_APP_PORTS` (and optionally `AGENT_APPS_HOST_PORTS`) in this checkout's gitignored
+# `docker/.env`, and `scripts/agent-app-pin.sh` is the reader that decides, because getting
+# that wrong silently publishes more than was asked for.
+export AGENT_APPS_PUBLISHED=on
+. "$(dirname "${BASH_SOURCE[0]}")/agent-app-pin.sh"
+if ! block=$(agent_app_block docker/.env "$offset"); then
+  echo "  scripts/review-instance.sh: could not read the agent-app block" >&2
+  exit 1
+fi
+export AGENT_APP_PORTS=${block%% *}
+export AGENT_APPS_HOST_PORTS=${block##* }
 # the machine's everyday profiles plus what the plan asked for — never `cloudflared`
 # or `telegram`: a second tunnel or bot poller on the same credentials steals the
 # machine's own traffic

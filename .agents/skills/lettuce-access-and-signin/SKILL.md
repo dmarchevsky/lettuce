@@ -52,7 +52,8 @@ description: 'lettuce access and sign-in: `ACCESS=lan|cloudflared` (route) vs `S
   `/auth/*`, ahead of the session middleware) — `SameSite=Lax` ignores ports, so an agent app on `:3005` is
   same-site. Non-GET/HEAD/OPTIONS: `Origin` → `checkUpgradeOrigin`; else `Sec-Fetch-Site` must not be
   `same-site`/`cross-site`; neither header → not a browser, allowed (smoke, `deploy-check`, curl).
-  `checkUpgradeOrigin` refuses a **loopback Origin on an agent-app port (3000-3099)** unless it equals the
+  `checkUpgradeOrigin` refuses a **loopback Origin on a published agent-app port** (the host side of
+  `AGENT_APP_PORTS`, and none at all when `AGENT_APPS_PUBLISHED=off`) unless it equals the
   request's `Host` (the loopback allowance is for Vite). `GET /api/google/reconnect` starts only when
   `Sec-Fetch-Site` is not foreign.
 - **`GET /auth/login` under `none` refuses a loopback peer when `LETTA_HOST_BIND` is set** (a host browser
