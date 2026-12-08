@@ -5,6 +5,13 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.56.0-letta_0.34.93] - 2026-12-08
+
+### Added
+- **A conversation can pick how hard its model thinks.** The model sheet lists the thinking levels a
+  model offers, says which one it is running at, and keeps the level across a model switch that
+  offers it.
+
 ## [v0.55.1-letta_0.34.93] - 2026-12-08
 
 ### Fixed
