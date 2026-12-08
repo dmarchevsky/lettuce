@@ -74,8 +74,9 @@ Telegram has no explicit outbound target for anyone else. So:
 - **You are the routed conversation.** Make the acknowledgement a `MessageChannel` send as well — *"On it — asking
   the mail agent, back in a moment"* — because plain assistant text is **not** delivered to Telegram, and the
   specialist's answer arrives later regardless. Then send the report the same way: `action="send"`,
-  `channel="telegram"`, and the `channel` + `chat_id` from the `<channel-notification>` you were given. Every
-  message this chat ever sees from you is one tool call.
+  `channel="telegram"`, and the `channel` + `chat_id` of the `<channel-notification>` earlier in this conversation
+  — that is still the right target when you answer after the specialist reports back. Every message this chat ever
+  sees from you is one tool call.
 - **You are not the routed conversation.** Do not talk to the Bot API yourself — no `curl` against
   `api.telegram.org`, no script, even though the bot's token is readable on the state root. Send your text and
   where it should go to the routed agent with `SendAgentMessage` and let it post. If you do not know which agent

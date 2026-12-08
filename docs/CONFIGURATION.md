@@ -679,16 +679,20 @@ and Telegram output stays inside it: `MessageChannel` answers a chat only from
 the routed agent *and* conversation, and Telegram has no explicit outbound
 target for anyone else. So the agent you paired is the whole app's voice in that
 chat — which is why the shipped `delegating-to-other-agents` skill exists: it
-tells that agent to hand a request that belongs to a specialist to one, and the
-specialist's report reaches the chat as a second message once it lands. Any
-other agent with something to tell you sends it to the front door rather than
-posting to the Bot API from a shell. Nothing reaches for that skill by default on its own; one line
-in the paired agent's memory (Memory tab → `persona.md`) is what makes it
-routine, and a deploy cannot write it for you:
+tells that agent to hand a request that belongs to a specialist to one, say "on
+it" meanwhile, and post what the specialist reports back. Any other agent with
+something to tell you sends it to the front door rather than posting to the Bot
+API from a shell. The report arrives in a later turn of that same conversation,
+so it leaves by the route above like any other message; if a chat ever goes quiet
+on a job, the specialist's own conversation in the app is where its finding is.
+
+Nothing reaches for that skill by default on its own; one line in the paired
+agent's memory (Memory tab → `persona.md`) is what makes it routine, and a
+deploy cannot write it for you:
 
 > You are the front door for this Telegram chat. When a request is not yours,
 > load the `delegating-to-other-agents` skill, hand the job to the agent that
-> owns it, and send the user its answer when it comes back.
+> owns it, and post its answer here with `MessageChannel` when it comes back.
 
 What applies when: pairing approvals and route removals are re-read by the
 gateway per inbound message, so they take effect immediately; account changes
