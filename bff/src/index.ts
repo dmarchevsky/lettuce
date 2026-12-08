@@ -273,9 +273,12 @@ const turnUsage = new TurnUsageLog(
  * conversation in the queue the app-server's own start-up step drains before its store reads the
  * tree. Nothing here is ever sent upstream.
  */
-const conversationDeletions = new ConversationDeletions({
+const conversationDeletions: ConversationDeletions = new ConversationDeletions({
   recordFile: config.deletedConversationsFile,
   queueDir: config.purgeQueueDir,
+  // The one thing that knows whether a conversation is answering, from any device or none.
+  isResponding: (_agentId: string, conversationId: string): boolean =>
+    registry.activeScopes().some((scope) => scope.conversation_id === conversationId),
   log,
 });
 // A turn that was in flight when its conversation was deleted still finishes upstream. It is
@@ -1506,18 +1509,6 @@ app.post("/api/conversations/deleted", async (c) => {
   } | null;
   const agentId = typeof body?.agent_id === "string" ? body.agent_id : "";
   const conversationId = typeof body?.conversation_id === "string" ? body.conversation_id : "";
-
-  // Deleting something with a turn in flight is the dangerous case, and the browser cannot see
-  // it: only this connection is subscribed to every scope, so a cron- or Telegram-fired turn is
-  // busy here even when no device has the conversation open. Stopping it first is not offered —
-  // upstream's abort cannot cancel a local generation — so the answer is to wait, and the sheet
-  // says so in the agent's own name.
-  if (conversationId) {
-    const busy = registry.activeScopes().some((scope) => scope.conversation_id === conversationId);
-    if (busy) {
-      return c.text("is responding here; let the answer finish before deleting it", 409);
-    }
-  }
 
   const result = conversationDeletions.request(agentId, conversationId);
   if (!result.ok) return c.text(result.message, result.status);

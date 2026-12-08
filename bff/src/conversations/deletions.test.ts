@@ -27,6 +27,9 @@ const UPSTREAM_DIRS: Record<string, string> = {
   "local-conv-10": "Y29udmVyc2F0aW9uOmxvY2FsLWNvbnYtMTA",
 };
 
+const DELETED = "local-conv-2";
+const AGENT = "agent-1";
+
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "lettuce-deletions-"));
   const queue = join(root, "purge-queue");
@@ -42,7 +45,7 @@ const markers = (queue: string) => readdirSync(queue).filter((n) => n.endsWith("
 const markerPath = (queue: string, id: string) => join(queue, `${conversationDirName(id)}.req`);
 
 describe("the marker name", () => {
-  test("is the directory the local store uses for the conversation", () => {
+  test("is the store's own directory spelling", () => {
     for (const [id, dir] of Object.entries(UPSTREAM_DIRS)) {
       expect(conversationDirName(id)).toBe(dir);
     }
@@ -71,7 +74,7 @@ describe("request()", () => {
     expect(markers(queue)).toHaveLength(1);
   });
 
-  test("refuses ids that are not conversations and queues nothing for them", () => {
+  test("default, an empty id and a path-shaped id are refused", () => {
     const { queue, deletions } = setup();
     const bad = [
       "default",
@@ -91,6 +94,32 @@ describe("request()", () => {
     }
     expect(deletions.ids()).toEqual([]);
     expect(markers(queue)).toEqual([]);
+  });
+
+  test("a conversation the app-server reports as responding is refused", () => {
+    const root = mkdtempSync(join(tmpdir(), "lettuce-deletions-busy-"));
+    const queue = join(root, "purge-queue");
+    mkdirSync(queue, { recursive: true });
+    const busy = new Set([`${DELETED}`]);
+    const deletions = new ConversationDeletions({
+      recordFile: join(root, "deleted.json"),
+      queueDir: queue,
+      isResponding: (_agent, conversationId) => busy.has(conversationId),
+      log: () => {},
+    });
+    const result = deletions.request(AGENT, DELETED);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(409);
+      // The sentence the sheet shows: it names what is happening and what to do, not a code.
+      expect(result.message).toContain("is responding");
+    }
+    // Refused means untouched: no record, no marker.
+    expect(deletions.ids()).toEqual([]);
+    expect(markers(queue)).toEqual([]);
+    // And when the answer finishes, the same ask goes through.
+    busy.clear();
+    expect(deletions.request(AGENT, DELETED).ok).toBe(true);
   });
 
   test("reports failure and keeps nothing behind when the queue cannot be written", () => {
@@ -131,7 +160,7 @@ describe("request()", () => {
 });
 
 describe("retiring a record (conversation ids get reused)", () => {
-  test("needs both proofs: no longer listed, and no marker queued", () => {
+  test("a record retires when the conversation is gone, and never hides a reused id", () => {
     const { queue, deletions } = setup();
     deletions.request("agent-1", "local-conv-2");
     // The store restarted while the marker still waits: retiring now would hide a conversation

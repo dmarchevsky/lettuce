@@ -55,6 +55,12 @@ export interface DeletionsDeps {
   recordFile: string;
   /** The queue directory shared with the app-server container (see compose). */
   queueDir: string;
+  /**
+   * Whether a conversation has a response in flight, as the app-server reports it to this
+   * connection (`session/activity.ts`). Injected rather than imported: the record stays a plain
+   * store, and the one thing that knows is the BFF's frame router.
+   */
+  isResponding?: (agentId: string, conversationId: string) => boolean;
   log: (message: string) => void;
 }
 
@@ -155,6 +161,17 @@ export class ConversationDeletions {
     }
     if (typeof agentId !== "string" || agentId.length === 0) {
       return { ok: false, status: 400, message: "Missing agent id." };
+    }
+    // Deleting something with a turn in flight is the dangerous case, and the browser cannot see
+    // it on its own: only the BFF's connection is subscribed to every scope, so a cron- or
+    // Telegram-fired turn is busy here even with no device watching. Stopping it first is not
+    // offered — upstream's abort cannot cancel a local generation — so the answer is to wait.
+    if (this.deps.isResponding?.(agentId, conversationId)) {
+      return {
+        ok: false,
+        status: 409,
+        message: "is responding here; let the answer finish before deleting it",
+      };
     }
     this.addRecord(conversationId, agentId);
     if (!this.writeMarker(conversationId)) {

@@ -270,3 +270,30 @@ describe("failureBody", () => {
     expect(failureBody("  \n ")).toBe("Hit an error.");
   });
 });
+
+describe("a deleted conversation", () => {
+  test("a finished turn in a deleted conversation pushes nothing", async () => {
+    const notify = mock(async (_s: unknown, _p: unknown, _e: unknown, _l: unknown) => {});
+    const { clock, advance } = fakeClock();
+    const logs: string[] = [];
+    const watcher = new TurnOutcomeWatcher(
+      {} as ConstructorParameters<typeof TurnOutcomeWatcher>[0],
+      (m) => logs.push(m),
+      { name: async () => "resume-creator" },
+      notify,
+      clock,
+    );
+    watcher.suppressDeleted(() => true);
+    watcher.observe(finished(), () => false);
+    advance(SETTLE_MS * 3);
+    await flush();
+    expect(notify).not.toHaveBeenCalled();
+    expect(logs.join("\n")).toContain("the conversation was deleted");
+    // And the same watcher with nothing deleted still announces the finish.
+    watcher.suppressDeleted(() => false);
+    watcher.observe(finished(), () => false);
+    advance(SETTLE_MS * 3);
+    await flush();
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+});

@@ -67,7 +67,7 @@ function setup(options: RegistryOptions = {}) {
 }
 
 describe("a deleted conversation cannot be addressed", () => {
-  test("the command never reaches the app-server and the browser is told why", () => {
+  test("a command naming a deleted conversation never reaches upstream", () => {
     const t = setup();
     t.askToDelete();
     t.send({ type: "input", conversation_id: DELETED, agent_id: AGENT, request_id: "r1" });
