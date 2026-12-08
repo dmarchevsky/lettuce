@@ -5,8 +5,8 @@ description: 'lettuce UI-change gates: approved target-state mockups at 390 and 
 
 # UI change gates: mockups before, visual pass after
 
-Both gates are eyes-on — no pixel-diff tool, no CI job; `ui-check` owns the measurable assertions. A
-transcript-only review cannot see a wrapping row, a wobbling timer or a control that reads wrong at 390px.
+Both gates are eyes-on (no pixel diffs, no CI job; `ui-check` owns measurable assertions): a transcript
+review cannot see a wrapping row or a control that reads wrong at 390px.
 
 ## Gate 1 — target state approved before implementing
 
@@ -48,10 +48,8 @@ with no rendered mockups, `mockupGlobs` default `*.png`):
 Skip mockups only where a screenshot of the fix explains better (a label, a colour token); say so in the PR.
 A state invented after Approve? is still a changed surface (`.dev-flow/project.md`).
 
-**A mockup approves STRUCTURE, never SCALE.** For a redesign, mark size tokens (`--rail-w`, row heights,
-icon sizes) provisional, ship geometry first (layout and sizes, no skin), decide scale in front of the real
-app, and re-render mocks from the live DOM after each scale change (one redesign paid four build cycles
-resizing an approved rail).
+**A mockup approves STRUCTURE, never SCALE.** In a redesign mark size tokens provisional, ship geometry first
+(no skin), decide scale on the real app, and re-render mocks from the live DOM after each scale change.
 
 ## Gate 2 — holistic visual pass after implementing
 
@@ -104,5 +102,4 @@ run by `bun run test`, no stack) — reading a component is not proof of what it
   typed value, a mode switch hides a field) and anything about a *mount* (a hook re-setStating per event).
   Not here: wire shapes and pure logic (`*.test.ts`), pixel layout (`ui-check`).
 
-Layout invariants worth asserting forever belong in `ui-check`; CI cannot do this pass (Tier A has no stack,
-Tier B no agent).
+Layout invariants worth asserting forever belong in `ui-check`.

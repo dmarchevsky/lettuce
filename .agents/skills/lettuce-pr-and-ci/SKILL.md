@@ -86,42 +86,35 @@ hang a PR).
 
 ## Tier B (`live.yml`) — advisory
 
-Boots the shipped compose file on a runner (gitignored `docker/.env` written with state in runner temp, no
-compose profiles), `build`, `up -d`, waits on `/readyz` (which answers only once the upstream WebSocket is up,
-standing in for `deploy-check`'s health), tears down. Runs on PRs, `main`, nightly; cold cost ~2 min. The
-Chromium install is gated on `UI_CHECK` (it was the first apt step to hit a DNS failure).
-- **`ui-check` is off (`env.UI_CHECK: "off"`) — a gap, not a decision**: a fresh stack has no agent, and the
-  BFF has no create-agent route (`create_agent` is WebSocket-only). Fix with an app-server-side seed or
-  empty-state assertions. Until then **a green `compose up + ui-check` ran no layout assertion** and never
-  settles a `ui-check` container-test item.
-- CI-env facts: `SESSION_SECRET` ≥32 chars or the BFF refuses to start; `BFF_BIND` is the host side of the
-  published port while the BFF binds `0.0.0.0` in-container whenever `LETTA_HOST_BIND` is declared (a
-  loopback bind there looks like the server is down); the container listens on 8080, the runner reaches
-  `BFF_PORT`.
-- Not in the required `ci` aggregate and no `continue-on-error`: red is loud but does not block. `smoke` is
-  in neither tier.
+Boots the shipped compose file on a runner (state in runner temp, no profiles), `build`, `up -d`, waits on
+`/readyz` (answers only once the upstream WebSocket is up — standing in for `deploy-check`'s health), tears
+down; on PRs, `main`, nightly (~2 min cold). Not in the required `ci` aggregate, no `continue-on-error`: red is
+loud but does not block.
+- **`ui-check` is off (`env.UI_CHECK: "off"`) — a gap**: a fresh stack has no agent and the BFF has no
+  create-agent route (`create_agent` is WebSocket-only); it needs an app-server-side seed or empty-state
+  assertions. Until then a green `compose up + ui-check` ran **no** layout assertion and never settles a
+  `ui-check` container-test item. The Chromium install is gated on `UI_CHECK`.
+- CI-env facts: `SESSION_SECRET` ≥32 chars; `BFF_BIND` is the host side of the port while the BFF binds
+  `0.0.0.0` in-container whenever `LETTA_HOST_BIND` is declared (a loopback bind looks like a dead server); the
+  container listens on 8080, the runner reaches `BFF_PORT`. `smoke` is in neither tier.
 
 ## Publish (`publish.yml`)
 
-On a `v*` tag push: builds **all five images** (`app-server bff searxng ddg-mcp google-mcp`) and pushes them
-under the tag, then `latest`; a merge to `main` publishes `latest` alone.
-- **The build is the compose file**: one `docker compose build --push`, `LETTA_IMAGE_TAG` deciding the tag,
-  `COMPOSE_PROFILES=codex,claude`, `GIT_SHA=$GITHUB_SHA` (so About names a commit).
-- **No secret, no pull credential**: push with the job's `GITHUB_TOKEN` (`packages: write`); packages are
-  public. Compose still interpolates the whole file, so the step passes a throwaway `SESSION_SECRET`
-  (runtime env; nothing fake is baked in).
-- **A tag must match `VERSION`**, and a `v*` tag is published only from its own ref (a dispatch from a branch
-  is refused; `scripts/update.sh` trusts the tag). Republish by dispatching on the tag.
+A `v*` tag push builds **all five images** (`app-server bff searxng ddg-mcp google-mcp`) and pushes the tag,
+then `latest`; a merge to `main` publishes `latest` only. `linux/amd64`, no build cache.
+- **The build is the compose file** (`docker compose build --push`, `LETTA_IMAGE_TAG` = the tag,
+  `COMPOSE_PROFILES=codex,claude`, `GIT_SHA=$GITHUB_SHA`). Push uses the job's `GITHUB_TOKEN` (`packages:
+  write`); packages are public, so no secret anywhere. Compose interpolates the whole file, so the step passes
+  a throwaway `SESSION_SECRET` (runtime env, never baked).
+- **A tag must match `VERSION`**, and a `v*` tag publishes only from its own ref (branch dispatch refused;
+  `scripts/update.sh` trusts the tag). Republish by dispatching on the tag.
 - **`latest` is retagged server-side** (`docker buildx imagetools create`), never rebuilt;
-  `cancel-in-progress: false` (a half-published five is a broken deploy). The last step inspects every image
-  in the registry — the receipt.
-- **`docker compose build --push` exits 0 when every push fails** (Compose v5.5.1), hence the resolved-name
-  assertion before and the receipt after (`docker compose config --images` lists dependencies too; compare
-  the set).
-- A new `publish.yml` cannot be dispatched until it is on the default branch (404). Its first real run is the
-  merge to `main`; prove it with `DOCKER_CONFIG=$(mktemp -d) docker buildx imagetools inspect
-  ghcr.io/<owner>/lettuce-bff:latest` before tagging.
-- `linux/amd64` only, no build cache (`docker compose build` has no `--cache-from`).
+  `cancel-in-progress: false`.
+- **`docker compose build --push` exits 0 when every push fails** (Compose v5.5.1) — hence the resolved-name
+  assertion before (compare the whole `docker compose config --images` set) and the registry receipt step after.
+- A new workflow is not dispatchable until it is on the default branch (404); prove its first run (the merge)
+  with `DOCKER_CONFIG=$(mktemp -d) docker buildx imagetools inspect ghcr.io/<owner>/lettuce-bff:latest` before
+  tagging.
 
 ## Labels
 

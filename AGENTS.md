@@ -40,11 +40,9 @@ It is in every session's context, so it holds only what every task needs. Area m
   <state dir>     LETTA_STATE_DIR from docker/.env
 ```
 
-**The upstream clone is dev tooling, not a build input.** `channel-gateway` runs upstream's published
-`letta/letta:<version>`; `app-server` is a thin image `FROM` it adding the coding CLIs, our shims and the
-agent-tools env (`lettuce-coding-workers`, `lettuce-runtime-and-ops`); the UI consumes
-`@letta-ai/letta-code` from npm. The clone exists for `sync-upstream.sh` diffs and for reading source npm
-does not ship. A prod host needs only `git` and `docker`. There is no fork.
+**The clone is dev tooling, not a build input**: `channel-gateway` runs upstream's `letta/letta:<version>`,
+`app-server` is a thin image `FROM` it (coding CLIs, shims, agent-tools env), the UI uses
+`@letta-ai/letta-code` from npm. There is no fork; a prod host needs only `git` and `docker`.
 
 ## Architecture
 
@@ -59,8 +57,8 @@ browser ──WSS+cookie──> bff (Bun/Hono) ──ws + Bearer──> letta ap
 
 ### The BFF is a session multiplexer, not a proxy
 
-**The most important invariant.** One upstream WebSocket, opened by the BFF at boot and never closed;
-browser sessions multiplex over it, invisible to the app-server. Why: when the last *subscribed* connection
+**The most important invariant.** Browser sessions multiplex over the one BFF-owned socket, invisible to the
+app-server. Why: when the last *subscribed* connection
 for an `(agent_id, conversation_id)` closes, the app-server cancels the in-flight turn, rejects its pending
 approvals and kills its terminals (`listener/connection-lifecycle.ts`; queued messages survive since 0.34.2).
 A phone backgrounding a tab drops its socket in seconds. Corollaries:
@@ -156,8 +154,8 @@ files and traps.
 - **Access (`ACCESS`, the route) and sign-in (`SIGNIN`, the method) are separate axes**, reconciled by boot
   checks; the password hash lives on `bff-auth`, never under `LETTA_STATE_DIR` (agent shells mount that tree
   rw as uid 0). Details: `lettuce-access-and-signin`.
-- **No agent-to-agent isolation.** letta-code's in-process cross-agent guard
-  (`permissions/cross-agent-guard.ts`) covers the file tools; shells are unconfined in the container.
+- **No agent-to-agent isolation**: `permissions/cross-agent-guard.ts` covers file tools only; shells are
+  unconfined.
 - **Provider connection state is `connected.is_connected`**, not `connected.connected`.
 - **Settings are split by scope, and the split is the UI's only statement of it.** Keyed by `agent_id` →
   the **Agent** tab (`web/src/tabs/AgentTab.tsx`); a BFF file or an app-server-wide command → **Settings**
@@ -253,14 +251,9 @@ The obvious ones are not listed: `lint`, `format`, `typecheck`, `test`, `build`,
 ## Project harness
 
 Gate messages cite this file **by section name, never by rule number**.
-- **dev-flow** is the harness (`pi install git:github.com/dmarchevsky/dev-flow`, recorded in the gitignored
-  `.pi/settings.json`). It owns stages, worktrees and the `flow-guard` rules in `.dev-flow/project.md`
-  (`deny`/`confirm`/`protect`/`forbid`, judged ahead of stage discipline; read that block for what is
-  refused). Rules see what an agent types, not what a script does.
-- `.dev-flow/project.md` is the operator-owned, tracked playbook (feature plans and flow state are not
-  tracked); a change rides a PR; `flow doctor` validates it.
+- **dev-flow** (`pi install git:github.com/dmarchevsky/dev-flow`, recorded in the gitignored
+  `.pi/settings.json`) owns stages, worktrees and the `flow-guard` rules in the operator-owned, tracked
+  `.dev-flow/project.md` (`flow doctor` validates it). Rules see what an agent types, not what a script does.
 - `.pi/prompts/sync-upstream.md` is the one runbook left.
-- The gates: `check-worktree`, `check-release-hygiene`, `check-version-pin`, `check-prod-info`,
-  `check-docs`, `deploy-check`.
 - Per-machine and gitignored: `.pi/remote-pi/`, `.pi/npm/`, `.pi/git/` (pi's package cache), `.pi/sessions/`,
   `.pi/goals/`, `.pi/skills/`, `.pi/plans/`, `.pi/settings.json`, `.pendant/`.

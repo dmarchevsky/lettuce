@@ -27,23 +27,19 @@ Feature work lives in the worktree dev-flow creates at `.dev-flow/<slug>/worktre
 on `main`, clean, taking only merged PRs. Read the area skill AGENTS.md's table names before planning.
 `letta-code/` is read-only. A plan rides its own feature's branch and PR.
 
-**Who publishes.** The agent publishes — branch, PR, merge, annotated tag — only through `flow release` on
-the operator's word for *that* flow, and never deploys prod or asks whether a deploy happened. Follow-up on
-an already-pushed branch with no live flow (`flow approve` cannot adopt a branch) happens in a worktree at
-`.dev-flow/<slug>/worktree` on the PR's branch: commit and push there, and **the operator types the merge**.
-Never author commits in a `/tmp` worktree — `flow status` and `check-worktree` cannot see it and tmp cleanup
-reaps it unmerged.
+**Who publishes.** The agent publishes (branch, PR, merge, annotated tag) only through `flow release` on the
+operator's word for *that* flow, and never deploys prod or asks whether a deploy happened. Follow-up on a
+pushed branch with no live flow (`flow approve` cannot adopt one) happens in a worktree at
+`.dev-flow/<slug>/worktree` on that branch; commit and push there, and **the operator types the merge**. Never
+commit in a `/tmp` worktree — `flow status` and `check-worktree` cannot see it, and cleanup reaps it.
 
-**`--no-deps` on every hand `up` — the one statement of this rule; others point here.** An unscoped
-`compose up` (env-prefixed or reordered variants included) is denied: it can recreate `app-server`, whose
-network namespace holds `bff` and `channel-gateway`, killing every in-flight turn with no drain (the BFF
-drain covers `bff` only). After a release-prep commit moves the compose image-tag default, even
-`up -d bff` *without* `--no-deps` recreates `app-server`. A bare `docker restart lettuce-app-server-1`
-asks the operator for the same reason. The guards are a seatbelt (a variable or script walks past them);
-the governing rule is *never unscoped by hand*. Review deploys go through `flow verify`; a full `up` is the
-operator's. `--no-deps` is no fix for a profile test, which must start a sidecar — that is
-`profiles = …` in the plan's `flow-verify` block. Name the recreation in any handoff where the operator's
-own `up` will cause one.
+**`--no-deps` on every hand `up` — the one statement of this rule.** An unscoped `compose up` (any variant,
+env-prefixed or reordered) is denied: it can recreate `app-server`, whose namespace holds `bff` and
+`channel-gateway`, killing every in-flight turn with no drain (the drain covers `bff` only). After a release-prep
+commit moves the image-tag default, even `up -d bff` without `--no-deps` recreates `app-server`. A bare `docker
+restart lettuce-app-server-1` asks for the same reason. The guards are a seatbelt (a script walks past them); the
+rule is *never unscoped by hand*. Review deploys are `flow verify`'s, a full `up` the operator's, and a profile test
+is `profiles = …` in the plan's `flow-verify` block. Name any recreation the operator's own `up` will cause.
 
 **Guard mechanics.**
 - A rule matches shell text, not intent: a `gh pr create --body "…docker compose down…"` or
@@ -63,16 +59,14 @@ own `up` will cause one.
 credential file holds by key name (`grep -o '"apiKey"' f`, `jq keys f`), never `cat`/`head -c`; read a
 password into a variable or file descriptor, never print it or put it in argv.
 
-**What a `yolo` buys.** It is the operator's word for every later checkpoint of **its own flow** —
-Verified?, Release?, Finish? — so the gates run back to back. It does not buy:
-- **Looks.** The gate records the plan's `look` steps as **owed** at Release?, in the PR's
-  `## Verification` and on Jira. Do the looks you can (screenshots, `ui-check`) before `flow verify` and say
-  which remain. A `look` guarding something risky should be a `run` step.
-- **Gate stops.** A failing check, a guard, commits after Verified?, a re-verify, a stale build come back as
-  a refusal or `NEEDS-OPERATOR`; ask that in chat.
-- **Anything outside its flow** — another flow's tag, a prod deploy, the next feature. It does cover a tag
-  number a parallel release moved (the call is a bump class; the gate re-cuts `release prep re-cut: <old> →
-  <new>`); report the new tag, do not re-ask.
+**What a `yolo` buys**: the operator's word for every later checkpoint of **its own flow** (Verified?,
+Release?, Finish?), so the gates run back to back. Not bought:
+- **Looks** — recorded as **owed** at Release?, in the PR's `## Verification` and on Jira. Do the ones you can
+  (screenshots, `ui-check`) first and say which remain; a risky `look` should be a `run` step.
+- **Gate stops** — a failing check, a guard, commits after Verified?, a re-verify, a stale build return as a
+  refusal or `NEEDS-OPERATOR`: ask in chat.
+- **Anything outside its flow** — another flow's tag, a prod deploy, the next feature. A tag number a parallel
+  release moved is covered (the gate re-cuts `release prep re-cut: <old> → <new>`): report it, do not re-ask.
 
 ```flow-jira
 site = dmarchevsky.atlassian.net
@@ -157,21 +151,18 @@ renders were redone after one "make it universal").
 pi has auto-compacted mid-flow, and the gates read files, not the transcript.
 
 **Claims need artifacts, not care.**
-- A change standing in for upstream behaviour names the upstream path it short-circuits (`file:line`) in the
-  plan (in a `--patch` flow, the plan line) before Approve?. Any claim about an upstream change names the
-  local file, route or tool it reaches, or is marked **unadjudicated**.
-- An **ordering or ownership** claim (who else can write the same name; which of two shapes the code reads)
-  needs a **discriminating probe** — the shortest run whose candidate answers differ — run before the
-  deploy ask and quoted in plan.md. A source read makes it confident; the probe makes it true.
-- **The feature's runtime precondition** (a login in the container, a profile up, an OAuth scope, a file
-  under `$LETTA_STATE_DIR`, a model to answer turns) is proven in the running stack with one read-only probe
-  quoted in plan.md; a brief's assertion is not evidence. A bullet needing a compose token quotes
-  `/api/status`'s `features` or is written **waived at plan time**.
-- **A trigger this one-stack machine cannot force** (e.g. an app-server reconnect — restarting it takes the
-  namespace and in-process state) gets its container pass defined in words at plan time: unit proof plus a
-  probe, with the live trigger named unreachable.
-- **A promised red-before-green run** is scheduled before the commit that turns it green; if that order
-  cannot hold, drop the promise at Approve?.
+- A change standing in for upstream behaviour names the upstream `file:line` it short-circuits before Approve?
+  (a `--patch` flow: in the plan line); any upstream-change claim names the local file/route/tool it reaches or
+  is marked **unadjudicated**.
+- An **ordering or ownership** claim (who else writes that name; which shape the code reads) needs a
+  **discriminating probe** — the shortest run whose candidate answers differ — run before the deploy ask and
+  quoted in plan.md. Reading the source makes it confident; the probe makes it true.
+- **The runtime precondition** (a login in the container, a profile up, an OAuth scope, a file under
+  `$LETTA_STATE_DIR`, a model) is proven in the running stack by one read-only probe quoted in plan.md; a brief's
+  word is not evidence. A token-needing bullet quotes `/api/status` `features` or is **waived at plan time**.
+- **A trigger this machine cannot force** (an app-server reconnect) gets its container pass defined in words at
+  plan time: unit proof plus a probe, the live trigger named unreachable.
+- **A promised red-before-green run** is scheduled before the commit that greens it, or dropped at Approve?.
 
 **Close what you name.** A measurement or step the plan names as a gate is a `flow-verify` `run`/`defer`
 step, or listed as done or waived in the Verified? message — nothing else tracks it. A `--patch`/`--docs`
@@ -241,19 +232,16 @@ turn.
 `app-server` restart, "deploy this branch": all are `flow verify` again. Recreating the machine's own
 `app-server` is the operator's, at release.
 
-**Verify is two steps.** `flow verify` (no `--confirmed`) rebases an unpushed branch onto `origin/main` when
-behind, runs `dev` (`build:bff`, `up -d`) on this flow's instance, proves `health` (one `/readyz`, retried
-within `healthWait`) and `servedBuild`, and prints `deployed for review on port <n>` — that `dev ran (…)` line
-is the deploy record. Then the operator clicks it; ask Verified? and record it with `flow verify
---confirmed`, which does not redeploy an unchanged tree, records the word and **brings the instance down**.
-It refuses if `origin/main` moved — run `flow verify` again. A no is `flow verify --failed="R<n>: …"`.
-- When a parallel flow released meanwhile, `git merge origin/main` in the worktree **before** asking
-  Verified? (the `CHANGELOG.md` collision defeats the auto-rebase). A rebase stopped on conflicts is aborted
-  and handed back.
-- After any hand-resolved merge or rebase, run `git grep -nE '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)'` **alone**
-  (it exits 1 when clean) before the next commit — a `--docs` flow skips the tier-1 scan that would catch them.
-- Commit **before** the deploy: `BUILD_INFO` bakes the sha, so a later commit makes the served-build gate
-  refuse with what reads like someone else's redeploy.
+**Verify is two steps.** `flow verify` rebases an unpushed branch onto `origin/main` if behind, runs `dev` on this
+flow's instance, proves `health` (one `/readyz`, retried within `healthWait`) and `servedBuild`, and prints
+`deployed for review on port <n>` (its `dev ran (…)` line is the deploy record). The operator clicks it; ask
+Verified?, record it with `flow verify --confirmed` (no redeploy over an unchanged tree; brings the instance
+down; refuses if `origin/main` moved — re-run `flow verify`). A no is `flow verify --failed="R<n>: …"`.
+- A parallel release meanwhile: `git merge origin/main` **before** asking (the `CHANGELOG.md` collision defeats
+  the auto-rebase). A rebase stopped on conflicts is aborted and handed back.
+- After a hand-resolved merge/rebase, run `git grep -nE '^(<<<<<<<|\|\|\|\|\|\|\||>>>>>>>)'` **alone** (exit 1
+  when clean) before committing — `--docs` flows skip the tier-1 marker scan.
+- Commit **before** the deploy: `BUILD_INFO` bakes the sha, and a later commit reads as someone else's redeploy.
 
 **Never ask Verified? of a stack that is not proven up**: every service running (`docker ps --filter
 name=lettuce-<slug>`), `health` green, and — under `SIGNIN=password` — signed in yourself and looked at the
@@ -262,16 +250,14 @@ change. Give the operator the instance's `http://<host>:<port>` with the steps. 
 behind "dependency failed to start"; or `bff` is up but serving the old bundle (a running container never
 swaps a retagged image). Compare `servedBuild` to HEAD, say which, re-run `flow verify`.
 
-**Passwords.** Every review instance signs in with `LETTUCE_TEST_PASSWORD` from the main checkout's
-gitignored `docker/.env` (every worktree copy carries it); `smoke`, `ui-check` and `devSignIn` read it
-themselves. The machine's own stack's password is `.pi/local-secrets/test-password.md` in the main checkout
-(gitignored, per-machine). Where it is missing, ask the operator to create it (`mkdir -p .pi/local-secrets`,
-write the value, `chmod 600`) and never accept the value in chat — if sent anyway, write it and say it
-should be rotated. Raw curl sign-in is JSON: `POST /auth/login` with `-d "{\"password\":\"$PW\"}"` and a
-cookie jar, `PW=$(sed -n 's/^LETTUCE_TEST_PASSWORD=//p' docker/.env)` from the main checkout (a form post
-gets 400). Where no password is held, record what you probed in the container under the PR's *What was
-clicked* and say a human sign-in pass is owed; `flow verify`'s `/readyz` is not that pass. A branch that
-edits `scripts/ui-check.ts` owes **one operator `bun run ui-check` run** (CI's `live.yml` runs it off).
+**Passwords.** Review instances use `LETTUCE_TEST_PASSWORD` from the main checkout's gitignored `docker/.env`
+(copied into every worktree); `smoke`, `ui-check`, `devSignIn` read it themselves. The machine's own stack uses
+`.pi/local-secrets/test-password.md` in the main checkout; if missing, ask the operator to write it (`mkdir -p
+.pi/local-secrets`, value, `chmod 600`) and never accept the value in chat (if sent anyway, write it and say to
+rotate it). Raw curl: `POST /auth/login` with JSON `-d "{\"password\":\"$PW\"}"` and a cookie jar,
+`PW=$(sed -n 's/^LETTUCE_TEST_PASSWORD=//p' docker/.env)` (a form post gets 400). With no password held, record
+your container probes under the PR's *What was clicked* and say a human sign-in pass is owed — `/readyz` is not
+it. A branch editing `scripts/ui-check.ts` owes one operator `bun run ui-check` run (CI runs it off).
 
 **Before driving a turn, prove there is a model**: `GET /api/status` and `/api/model-caps` — a fresh state dir
 answers every message `Provider is not configured`. A stand-in provider: `POST /api/providers`
@@ -279,14 +265,13 @@ answers every message `Provider is not configured`. A stand-in provider: `POST /
 `host.docker.internal` → the compose network's bridge-gateway address), removed with `DELETE
 /api/providers?prefix=…`. Clean up what you made (an agent too: `agent_delete`), never what you were handed.
 
-**A look never mutates operator state.** Move nothing under `$LETTA_STATE_DIR` or `/app/auth`, claim no
-instance you were not handed, keep nothing durable in a container path (a session lost the operator's
-password that way). Copy state **out** to photograph it. A seed is gone only when a re-listing shows it —
-quote the listing. Turn-created files under the bind mount are root-owned: remove them in the owning
-container (`docker compose -f docker/compose.yml exec app-server rm -r …`), never from the host; never
-report residue as removed. A probe that writes a conversation (`letta model set --conversation …`) names it,
-re-reads the touched fields after, and reports what is still set. A repro that needed seeded data is
-re-planted for the click-through and deleted after, and the checkpoint says so.
+**A look never mutates operator state.** Move nothing under `$LETTA_STATE_DIR` or `/app/auth`, claim no instance
+you were not handed, keep nothing durable in a container path (a recreate deletes it), and copy state **out** to
+photograph it. A seed is gone only when a quoted re-listing shows it. Turn-created files under the bind mount are
+root-owned: remove them in the container (`docker compose -f docker/compose.yml exec app-server rm -r …`), never
+from the host, and never report residue as removed. A probe that writes a conversation (`letta model set
+--conversation …`) names it and reports what is still set. Seeded repro state is re-planted for the
+click-through, deleted after, and the checkpoint says so.
 
 **Run a host probe here, exactly as pasted, before handing it over** — quoting bugs die on the operator's
 paste. (memfs record path = base64 of the whole id, unpadded.)
@@ -295,17 +280,16 @@ paste. (memfs record path = base64 of the whole id, unpadded.)
 showing the PWA precache — ask for a hard reload or SW unregister before touching the stack.
 
 **Offline gate and machine fixes.** `bun run verify` is the whole offline half. `bun: command not found` →
-`ln -s ~/.bun/bin/bun ~/.local/bin/bun` (a machine fix). A tier-1 test asserts the count the code enforces,
-never a tight millisecond budget; the only allowed elapsed-time form is a loose ceiling that goes red when
-the bound is deleted. `ui-check` from a fresh worktree may want another Chromium build:
-`npx playwright install chromium`, or `PLAYWRIGHT_CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-<build>/chrome-headless-shell-linux64/chrome-headless-shell`.
+`ln -s ~/.bun/bin/bun ~/.local/bin/bun`. A tier-1 test asserts the count the code enforces, never a tight
+millisecond budget (only a loose ceiling that goes red if the bound is deleted). A fresh worktree's `ui-check`
+may want another Chromium: `npx playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM` to the cached
+`~/.cache/ms-playwright/chromium_headless_shell-<build>/chrome-headless-shell-linux64/chrome-headless-shell`.
 
 **Setup and `--docs` flows.** `setup` copies `docker/.env` from the main checkout via `git rev-parse
 --git-common-dir` (else the state-dir default lands in `.dev-flow/<slug>/`); a failed `setup` fails `flow
-approve`. A `--docs` flow skips `setup`, so nothing is installed: `bun install` (and `bun run build` for
-`web/dist`) before running a project tool. **`scripts/` is gate code**: a `--docs` branch that edits it gets
-tier-1 checks back at the gate — run them, and say in the PR body which ran, which the mode skipped, and why
-the container pass was skipped.
+approve`. `--docs` skips `setup`: `bun install` (and `bun run build` for `web/dist`) before any project tool.
+**`scripts/` is gate code**: a `--docs` branch editing it gets tier-1 checks back — run them, and say in the PR
+which ran, which the mode skipped, and why the container pass was skipped.
 
 **Flow env traps.** Gate commands run with `TMPDIR=.dev-flow/<slug>/tmp` and `GIT_CEILING_DIRECTORIES`
 (which stops discovery *at* that dir, not a walk past it), so a test asserting "not a repository" false-fails
@@ -313,11 +297,10 @@ under the gates; prove a "fails on `main` too" caveat only with `env -u TMPDIR -
 test …`. `docker compose run --rm --no-deps bff` shares `app-server`'s netns where 8080 is taken — pass
 `-e PORT=<free>`.
 
-**Scratch scripts live and run in the worktree** (`…/worktree/scripts/scratch.ts`, under `bun`, never
-`/tmp` or `node`) — this beats dev-flow's generic `$TMPDIR` advice. Elsewhere `bun` resolves Playwright from
-the main checkout or its global cache at another version, silently probing a browser the worktree does not
-use, and `./harness.ts` fails to import. Delete before `flow check`; never commit. The upstream clone is
-`../letta-code` **from the main checkout**, not from a worktree.
+**Scratch scripts live and run in the worktree** (`…/worktree/scripts/scratch.ts`, under `bun`, never `/tmp` or
+`node`), overriding dev-flow's generic `$TMPDIR` advice: elsewhere `bun` silently resolves Playwright from the
+main checkout or its global cache at another version, and `./harness.ts` fails to import. Delete before `flow
+check`; never commit. The upstream clone is `../letta-code` **from the main checkout**, not from a worktree.
 
 **Use the harness, do not re-derive it.** `scripts/harness.ts`: `devSignIn` / `signInPage` /
 `requireTestPassword`, `openPane`, `servedBuild` / `assertServedBuild` / `requireServedBuild`,
@@ -351,26 +334,21 @@ identity — "topmost row found" answers from rows scrolled past.
   scratch dir. Stack ownership is the driver's: a reviewer runs static probes and mockups, never deploys;
 - one guarded command per call; scratch and sibling-path rules above.
 
-- [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so). The gate ran the
-      plan's `run`/`test` steps green (`.dev-flow/<slug>/verify.md`). The instance stayed up while Verified? was
-      asked with the `look` steps, and the operator walked them and said it works. A no is recorded with
-      `flow verify --failed="R<n>: …"`, never left in chat.
+- [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so); the gate ran
+      the plan's `run`/`test` steps green (`verify.md`); the instance stayed up while Verified? was asked with
+      the `look` steps and the operator said it works (a no is `flow verify --failed="R<n>: …"`)
 - [ ] (ui) `bun run ui-check` screenshots plus a live look at 390 and 1280, reviewed as a whole screen
       — or `LETTUCE_TEST_PASSWORD` is not held: record the container probes and the owed human pass above
 - [ ] the instance was **proven** up before Verified? was asked (`docker ps --filter name=lettuce-<slug>` all
       running, `health` green, and signed in with the standard review password, `LETTUCE_TEST_PASSWORD`)
-- [ ] the branch is on current `origin/main` before any review — `flow verify` rebases it for the deploy, but
-      a `/flow-review` run earlier in implement judges the branch against the skills it branched from: if a
-      parallel flow landed since, update first (`git merge origin/main` in the worktree; once the branch is
-      pushed, merging is also the `## global` rule — never rebase a pushed branch) and re-run the checks
-- [ ] `/flow-review` run **in implement, once `flow check` is green and before `flow verify` is run at all** —
-      a fresh-session read-only review of the branch diff (the `flow-review` skill, or `flow_stage` op `review`),
-      every must-have and should-have finding fixed, then recorded: `flow review done "<verdict>"` (a review worker
-      records itself). dev-flow enforces the record — the first `flow verify` refuses without one — because a
-      review after Verified? makes every fix cost a redeploy and a re-asked Verified? (`release.review` is unset,
-      so the default review step stays on). A `--docs` flow is exempt at the gate — run one anyway, because two
-      folds shipped false claims that only a read-only pass caught. On a code-free release branch,
-      `check-release-hygiene --pr` over the branch stands in for the review; say so in the PR body
+- [ ] the branch is on current `origin/main` before any review: if a parallel flow landed since, `git merge
+      origin/main` in the worktree (never rebase a pushed branch) and re-run the checks
+- [ ] `/flow-review` run in implement, after `flow check` is green and **before the first `flow verify`** (which
+      refuses without the record): a fresh-session read-only review of the diff (`flow-review` skill or
+      `flow_stage` op `review`), every must-have and should-have fixed, recorded with `flow review done
+      "<verdict>"` (a review worker records itself) — a review after Verified? costs a redeploy and a re-ask. A
+      `--docs` flow is exempt at the gate but runs one anyway (folds have shipped false claims only a read-only
+      pass caught). A code-free release branch uses `check-release-hygiene --pr` instead; say so in the PR
 
 **(ui) A state invented after Approve?** (a review finding's error line, a new empty state) is a changed
 surface: render it into `plan/mockups/` with `scripts/mockup.ts`, or name it waived at Verified?.
@@ -386,13 +364,12 @@ releases = true
 artifact = docker buildx imagetools inspect ghcr.io/dmarchevsky/lettuce-bff:{tag}
 ```
 
-`VERSION` holds the whole tag (format: `lettuce-releasing`), so `versionTag` is a bare `{version}` — do not
-let the doctor re-add the `v`. The version is cut here, per feature, in **one commit**: bump `VERSION`, move
-the compose image-tag default (`${LETTA_IMAGE_TAG:-v…}`, a `versionSites` literal `sync-upstream` leaves
-alone), and rename `## [Unreleased]` to `## [v…] - <date>` under a fresh empty `## [Unreleased]`;
-`check-release-hygiene` fails the branch when they disagree. When another flow tagged first, `flow release`
-merges `main` and re-cuts all three one step past the newest tag, folding `main`'s `## [Unreleased]` into this
-section; merge by hand only on a conflict beyond the release literal.
+`VERSION` holds the whole tag (`lettuce-releasing`), so `versionTag` is a bare `{version}` — keep the doctor
+from re-adding the `v`. **One prep commit** bumps `VERSION`, moves the compose image-tag default
+(`${LETTA_IMAGE_TAG:-v…}`, a `versionSites` literal) and renames `## [Unreleased]` to `## [v…] - <date>` under a
+fresh empty one; `check-release-hygiene` fails a mismatch. When another flow tagged first, `flow release`
+merges `main` and re-cuts all three past the newest tag (folding `main`'s Unreleased in); merge by hand only on
+a conflict beyond the release literal.
 
 **The bump class — the one statement of this rule.** It is the operator's call, made at Approve? and recorded
 there (`flow approve --confirmed --version=<class>`).
@@ -423,23 +400,20 @@ operator's word) included, even for internal-only work: it is the only record of
 it goes back through `flow verify`, which redeploys and re-asks. So fix review findings before Verified?. Never
 answer a gate refusal with `--confirmed` in the same turn — the word was spent on the question just re-asked.
 
-**A code-free release flow** (only commit = the bump): `flow verify` refuses an empty branch, so the prep
-commit is cut at implement and pre-release only validates and tags; say in the PR that Verified? was spoken
-over the base. The renamed image tag makes verify rebuild all five images — `docker tag` unchanged ones to the
-new name first, or warn of the full build.
+**A code-free release flow** (only commit = the bump) cuts the prep commit at implement (`flow verify` refuses
+an empty branch); pre-release validates and tags; the PR says Verified? covered the base. The new image tag
+makes verify rebuild all five images — `docker tag` unchanged ones first, or warn of the full build.
 
 - [ ] the `## [Unreleased]` changelog entry every flow owes — an unversioned flow included — with the
       `bump:minor` / `bump:patch` / `bump:none` label agreeing with it
 - [ ] (versioned) one release-prep commit holding the VERSION bump, the compose image-tag default moved
       with it, and any README / docs/CONFIGURATION.md sync
-- [ ] **after any merge of `origin/main`, the changelog is proven before the release gate pushes**: a
-      three-way merge attaches your added lines to the renamed block, so an unversioned flow's entry can land
-      under an already-tagged heading and nothing checks it — diff `CHANGELOG.md` against `origin/main` and
-      confirm your own lines are still under `## [Unreleased]`
-- [ ] (versioned) the operator was told the commit range and whether `app-server` gets recreated (an
-      `app-server` recreate kills every in-flight turn; the BFF drain covers only bff) — in the Verified?
-      message, or with Release? when the gate asks it. The tag itself is the gate's to count: a number a
-      parallel release moved is no new question
+- [ ] **after any merge of `origin/main`, the changelog is proven before the gate pushes**: a three-way merge
+      can attach your lines to the renamed, already-tagged block — diff `CHANGELOG.md` against `origin/main` and
+      confirm your lines are under `## [Unreleased]`
+- [ ] (versioned) the operator was told the commit range and whether `app-server` gets recreated (kills every
+      in-flight turn; the drain covers only bff) — with Verified? or Release?. A tag number a parallel release
+      moved is the gate's, not a new question
 
 ## release
 
@@ -452,50 +426,40 @@ everything since Verified? is release prep, docs or tests; a standing yolo answe
 `--yolo`. On `NEEDS-OPERATOR Release?`, ask in chat and pass **`--confirmed` alone**. Fold and unversioned
 flows merge unreleased in one run.
 
-**The gate publishes**: pushes the branch, opens the PR, waits for CI, merges, cuts and pushes the annotated
-tag on the merge commit, records the release (tag, `release.artifact`, GitHub Release from the changelog
-section) and reads it back. Run no `git`/`gh` step yourself and no `flow release-done` (the catch-up recorder
-`flow finish` uses). The one thing you author is **`.dev-flow/<slug>/pr-body.md`** from
-`.github/pull_request_template.md` — every section, the changelog entry, the commit Verified? was given over;
-the gate refuses to synthesize one. `publish waiting` = CI outlived the 30-minute wait: re-run `flow release`
-in the same turn (nothing wakes the session). `publish stopped` names the fault. Hand-poll traps and the PR-body
-edit workaround: `lettuce-pr-and-ci`.
+**The gate publishes**: push, PR, CI wait, merge, annotated tag on the merge commit, then records the release
+(tag, `release.artifact`, GitHub Release from the changelog) and reads it back. Run no `git`/`gh` step and no
+`flow release-done` (finish's catch-up recorder). You author only **`.dev-flow/<slug>/pr-body.md`** from
+`.github/pull_request_template.md` (every section, the changelog entry, the commit Verified? covered); the gate
+will not synthesize one. `publish waiting` (CI outlived 30 min): re-run `flow release` in the same turn.
+`publish stopped` names the fault. Hand-poll traps and PR-body edits: `lettuce-pr-and-ci`.
 
 **`release.artifact` proves the release shipped**: the tag triggers `publish.yml` (five images to GHCR, then
 `latest`), and the gate refuses to record while the registry lacks the tag — a green pipeline once pushed
 nothing. An unversioned flow tags nothing, so both stand down.
 
-**The tail runs from `main` before `flow finish`**: `flow release` → the `- [ ]` lines below, from `main`
-with a clean tree → `flow finish` (which runs `release-from-main` and would otherwise record the release and
-delete the worktree with `deploy-check` never run). The deterministic half is the block; the lines stay lines
-because they may rebuild the machine's own stack, a judgment about whose turns are in flight. A `- [ ]` line is closed by doing it: the first `flow finish` stops listing them, the next closes out — there is no other marking mechanism.
+**The tail runs from `main` before `flow finish`**: `flow release` → the `- [ ]` lines below → `flow finish`
+(which runs `release-from-main`, and would otherwise record the release and drop the worktree with
+`deploy-check` never run). A line is closed by doing it: the first `flow finish` lists open ones, the next
+closes out.
 
 ```flow-check release-from-main
 bun run build
 bun run check-release-hygiene
 ```
 
-- [ ] after the merge and from `main`: `bun run build` **first** (the `release-from-main` block repeats it at
-      finish, too late for this line) — `deploy-check` compares the served bundle
-      against this host's `web/dist`, and after a release built in a worktree that copy is stale
-      (`build:bff` refreshes the image, never the host's copy) — then `bun run deploy-check` green, plus
-      `bun run ui-check` and `bun run smoke` where they apply. **These three stay lines, not blocks: each one
-      needs a rebuild or a redeploy of the machine's own stack**, which is a judgment about whose turns are in flight, not
-      a check. A merge that ships nothing an image carries
-      (playbook, docs, CI) still leaves build identity naming an older sha: rebuild `bff`, or record that
-      there was nothing to rebuild. On this one-stack machine the honest close is often the **record**: if
-      another flow's deploy is under review, or a recreate would kill someone's turn, write down what
-      `deploy-check` says and hand off instead of rebuilding. Do not offer a shared-stack redeploy inside the
-      Finish? question — a bare "finish" cannot say which of the two it means.
-- [ ] a versioned release's **image tag lags the checkout** on a build-locally host: the compose tag default
-      moved with `VERSION`, so nothing built before the merge carries the new name and build identity fails
-      with no flag to forgive it. Fix from `main` with a clean tree — `bun run build:bff` then
-      `docker compose -f docker/compose.yml up -d --no-deps bff` (`--no-deps` is what keeps `app-server`
-      from coming along; see `## global`) — and then `deploy-check` is green because
-      `VERSION` at `main` now equals the tag the image gets. The published GHCR images are the shipped
-      artifact either way; this only proves the local stack matches the release. A host that pulls images
-      instead of building them sets `LETTA_IMAGE_NS` (and `LETTA_IMAGE_TAG`) in its own gitignored
-      `docker/.env`, and that is the operator's choice, never an agent's edit.
+- [ ] after the merge, from `main`: `bun run build` **first** (`deploy-check` compares the served bundle with
+      this host's `web/dist`, stale after a worktree release; the `release-from-main` block rebuilds too late),
+      then `bun run deploy-check` green, plus `bun run ui-check` and `bun run smoke` where they apply. These
+      stay lines because each may rebuild or redeploy the machine's own stack — a judgment about whose turns
+      are in flight. A merge shipping nothing an image carries still leaves build identity on an older sha:
+      rebuild `bff`, or record there was nothing to rebuild. When another flow's review or someone's turn would
+      be hit, record what `deploy-check` says and hand off instead. Never offer a shared-stack redeploy inside
+      the Finish? question
+- [ ] a versioned release's image tag lags the checkout on a build-locally host (the compose default moved with
+      `VERSION`, so build identity fails): from `main`, clean, `bun run build:bff` then `docker compose -f
+      docker/compose.yml up -d --no-deps bff` (`## global`), and `deploy-check` goes green. The GHCR images are
+      the shipped artifact either way. A pulling host sets `LETTA_IMAGE_NS` / `LETTA_IMAGE_TAG` in its own
+      `docker/.env` — the operator's choice, never an agent's edit
 
 Against the machine's own stack at release, a stale build is answered with `bun run smoke
 --allow-stale-build`, naming the build it covered. `smoke`/`ui-check` there read
