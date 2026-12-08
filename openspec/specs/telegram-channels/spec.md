@@ -240,3 +240,22 @@ its destination to the routed agent instead of calling the Bot API from a shell.
 
 - **WHEN** an agent cannot tell which agent a chat is paired with
 - **THEN** it asks the user rather than posting to the Bot API with a token it can read off the state root
+
+### Requirement: The Telegram status read does not depend on upstream read capacity
+
+Settings → Telegram answers by reading the gateway's three state files over the one upstream connection,
+which the app-server will not let more than two reads occupy at once. The three reads SHALL not be
+simultaneously in flight, so the pane answers from an empty store rather than failing when a read is
+refused for capacity.
+
+#### Scenario: The pane is opened while other reads are in flight
+
+- **WHEN** the operator opens Settings → Telegram while other file reads hold the app-server's read slots
+- **THEN** the pane renders its state (empty if nothing is configured) rather than an error page, because
+  its three reads never need more than one slot at a time
+
+#### Scenario: A state file is absent
+
+- **WHEN** none of the three files exists yet, which is every install before a bot is paired
+- **THEN** the pane still renders, and the write path still refuses to rebuild a file that is present but
+  unparseable
