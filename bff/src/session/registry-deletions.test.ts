@@ -213,9 +213,10 @@ describe("what a browser is shown", () => {
         { id: LIVE, agent_id: AGENT },
       ],
     });
-    const seen = t.received.find((m) => m.type === "conversation_list_response");
-    expect(seen).toBeDefined();
-    expect((seen?.conversations as { id: string }[]).map((c) => c.id)).toEqual([LIVE]);
+    const seen = t.received.filter((m) => m.type === "conversation_list_response");
+    expect(seen).toHaveLength(1);
+    const listed = seen[0] as unknown as { conversations: { id: string }[] };
+    expect(listed.conversations.map((c) => c.id)).toEqual([LIVE]);
     // The record is still there: filtering is not proof of removal, and retirement needs the raw
     // list, which is why it runs before the narrowing.
     expect(t.deletions.ids()).toEqual([DELETED]);
