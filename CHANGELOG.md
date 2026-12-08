@@ -5,6 +5,16 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.57.0-letta_0.34.93] - 2026-12-08
+
+### Added
+- **The agent your Telegram chat talks to can hand work to another agent.** A chat is routed to one
+  agent-conversation and only that agent can post to it, so everything asked in Telegram used to be answered by one
+  persona with one set of tools. Now it can say "on it", give the job to the agent that owns it, and post that
+  agent's answer as a second message — and any other agent that needs to reach you sends its message through that
+  front door rather than scripting the Bot API. Ships as a global skill (`delegating-to-other-agents`); one line in
+  the paired agent's memory makes it routine — see [docs → Telegram](docs/CONFIGURATION.md#telegram).
+
 ## [v0.56.0-letta_0.34.93] - 2026-12-08
 
 ### Added
