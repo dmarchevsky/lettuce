@@ -100,11 +100,27 @@ describe("curated Google tools against workspace-mcp 2.9.0", () => {
   test("every argument a curated tool sets is one the underlying tool accepts", () => {
     const samples: Record<string, Record<string, unknown>[]> = {
       gmail_search: [{ query: "is:unread", max_results: 5 }],
-      gmail_read: [{ message_id: "m1" }, { thread_id: "t1" }],
+      gmail_read: [
+        { message_id: "m1" },
+        { thread_id: "t1" },
+        { message_id: "m1", max_chars: 900, from_offset: 900 },
+      ],
       gmail_send: [
         { to: "a@b.c", subject: "s", body: "b", cc: "c@d.e", bcc: "f@g.h", thread_id: "t1" },
+        {
+          to: "a@b.c",
+          subject: "s",
+          body: "b",
+          thread_id: "t1",
+          reply_all: true,
+          quote_original: true,
+        },
       ],
-      gmail_draft: [{ subject: "s", body: "b", to: "a@b.c", thread_id: "t1" }],
+      gmail_draft: [
+        { subject: "s", body: "b", to: "a@b.c", thread_id: "t1" },
+        { forward_message_id: "m9" },
+        { forward_message_id: "m9", body: "FYI", to: "a@b.c" },
+      ],
       calendar_events: [
         {
           time_min: "2026-09-29T00:00:00Z",
@@ -125,9 +141,40 @@ describe("curated Google tools against workspace-mcp 2.9.0", () => {
           attendees: ["x@y.z"],
         },
         { action: "delete", event_id: "e1" },
+        { action: "delete", event_id: "e1", ignore_attendee_guard: true },
         { action: "update", event_id: "e1", summary: "s", notify_attendees: false },
+        { action: "update", event_id: "e1", summary: "s", this_and_following: true },
+        { action: "rsvp", event_id: "e1", response: "accepted" },
+        { action: "rsvp", event_id: "e1", response: "declined", note: "On holiday." },
+        { action: "move", event_id: "e1", destination_calendar_id: "dest@corp.example" },
       ],
-      tasks_list: [{}, { lists: true }],
+      calendar_out_of_office: [
+        {
+          action: "create",
+          start_time: "2026-10-05",
+          end_time: "2026-10-08",
+          timezone: "Europe/Amsterdam",
+          summary: "Away",
+        },
+        { action: "list", time_min: "2026-10-01T00:00:00Z", time_max: "2026-11-01T00:00:00Z" },
+        { action: "delete", event_id: "ooo1" },
+      ],
+      tasks_list: [
+        {},
+        { lists: true },
+        {
+          max_results: 500,
+          due_after: "2026-10-01T00:00:00Z",
+          due_before: "2026-10-05T00:00:00Z",
+          show_hidden: true,
+        },
+      ],
+      task_lists_update: [
+        { action: "create", title: "Groceries" },
+        { action: "rename", task_list_id: "l1", title: "Home" },
+        { action: "delete", task_list_id: "l1" },
+        { action: "clear_completed", task_list_id: "l1" },
+      ],
       tasks_update: [
         { action: "create", title: "t", notes: "n", due: "2026-10-01T00:00:00Z" },
         { action: "complete", task_id: "k" },
@@ -182,6 +229,309 @@ describe("curated Google tools against workspace-mcp 2.9.0", () => {
   });
 });
 
+// What the curated surface takes from the sidecar, one test per behaviour a user can point at.
+// The silent/safe defaults are the substance: RSVPs and moves mail nobody unless asked, a delete
+// refuses an event with guests, and an Out of Office window never declines on its own.
+describe("what the curated tools take from workspace-mcp 2.9.0", () => {
+  function curated(name: string) {
+    const found = CURATED_GOOGLE_TOOLS.find((c) => c.spec.name === name);
+    if (!found) throw new Error(`no curated tool named ${name}`);
+    return found;
+  }
+  function mapped(name: string, args: Record<string, unknown>) {
+    const call = curated(name).build(args);
+    if (typeof call === "string") throw new Error(`${name}: ${call}`);
+    return call;
+  }
+  function refused(name: string, args: Record<string, unknown>) {
+    const call = curated(name).build(args);
+    expect(typeof call, `${name} ${JSON.stringify(args)}`).toBe("string");
+    return call as string;
+  }
+  function properties(name: string): string[] {
+    const parameters = curated(name).spec.parameters as { properties?: Record<string, unknown> };
+    return Object.keys(parameters.properties ?? {});
+  }
+
+  test("gmail_send maps reply_all and quote_original", () => {
+    const reply = { to: "a@b.c", subject: "Re: s", body: "b", thread_id: "t1" };
+    expect(mapped("gmail_send", { ...reply, reply_all: true, quote_original: true })).toEqual({
+      tool: "send_gmail_message",
+      arguments: {
+        to: "a@b.c",
+        subject: "Re: s",
+        body: "b",
+        body_format: "plain",
+        thread_id: "t1",
+        reply_all: true,
+        quote_original: true,
+      },
+    });
+    // Both are off unless the caller asks: a plain reply reaches `to` and quotes nothing, so
+    // what the guard checks is what the agent wrote.
+    const plain = mapped("gmail_send", reply).arguments;
+    expect(plain).not.toHaveProperty("reply_all");
+    expect(plain).not.toHaveProperty("quote_original");
+    // The others come from the thread, so there is nothing to derive them from without it.
+    expect(
+      refused("gmail_send", { to: "a@b.c", subject: "s", body: "b", reply_all: true }),
+    ).toContain("thread_id");
+  });
+
+  test("gmail_draft maps a forwarded draft", () => {
+    // A forward carries the original across: subject and body are then optional, and a draft
+    // addresses nobody — the user sends it.
+    expect(mapped("gmail_draft", { forward_message_id: "m9", to: "a@b.c" })).toEqual({
+      tool: "draft_gmail_message",
+      arguments: { to: "a@b.c", forward_message_id: "m9" },
+    });
+    expect(mapped("gmail_draft", { forward_message_id: "m9", body: "FYI" })).toEqual({
+      tool: "draft_gmail_message",
+      arguments: { body: "FYI", body_format: "plain", forward_message_id: "m9" },
+    });
+    // Composing from nothing still needs a mail.
+    expect(refused("gmail_draft", { to: "a@b.c" })).toContain("forward_message_id");
+    // The schema no longer forces subject and body, since a forward needs neither.
+    const schema = curated("gmail_draft").spec.parameters as { required?: string[] };
+    expect(schema.required ?? []).not.toContain("subject");
+    expect(schema.required ?? []).not.toContain("body");
+  });
+
+  test("gmail_read asks for links and a bounded page", () => {
+    expect(mapped("gmail_read", { message_id: "m1" })).toEqual({
+      tool: "get_gmail_message_content",
+      arguments: {
+        message_id: "m1",
+        body_format: "text",
+        include_links: true,
+        page_size: 6000,
+        page_offset: 0,
+      },
+    });
+    // One long body arrives in pages the caller walks; the page is capped, never open-ended.
+    expect(mapped("gmail_read", { message_id: "m1", max_chars: 40000, from_offset: 6000 })).toEqual(
+      {
+        tool: "get_gmail_message_content",
+        arguments: {
+          message_id: "m1",
+          body_format: "text",
+          include_links: true,
+          page_size: 20000,
+          page_offset: 6000,
+        },
+      },
+    );
+    // A thread is paged by upstream itself and takes no page parameters at all.
+    expect(mapped("gmail_read", { thread_id: "t1" })).toEqual({
+      tool: "get_gmail_thread_content",
+      arguments: { thread_id: "t1", body_format: "text", include_links: true },
+    });
+  });
+
+  test("calendar_event maps a silent rsvp", () => {
+    // Upstream mails every attendee and the organizer on an RSVP; the everyday answer is quiet.
+    expect(
+      mapped("calendar_event", { action: "rsvp", event_id: "e1", response: "accepted" }),
+    ).toEqual({
+      tool: "manage_event",
+      arguments: {
+        action: "rsvp",
+        event_id: "e1",
+        calendar_id: "primary",
+        response: "accepted",
+        send_updates: "none",
+      },
+    });
+    // The note rides as rsvp_comment; the organizer sees it, so the guard may still refuse it.
+    expect(
+      mapped("calendar_event", {
+        action: "rsvp",
+        event_id: "e1",
+        response: "declined",
+        note: "On holiday that week.",
+      }).arguments,
+    ).toEqual({
+      action: "rsvp",
+      event_id: "e1",
+      calendar_id: "primary",
+      response: "declined",
+      rsvp_comment: "On holiday that week.",
+      send_updates: "none",
+    });
+    expect(
+      mapped("calendar_event", {
+        action: "rsvp",
+        event_id: "e1",
+        response: "tentative",
+        notify_attendees: true,
+      }).arguments.send_updates,
+    ).toBe("all");
+    expect(refused("calendar_event", { action: "rsvp", event_id: "e1" })).toContain("response");
+  });
+
+  test("calendar_event defaults the guest guard on delete", () => {
+    expect(mapped("calendar_event", { action: "delete", event_id: "e1" }).arguments).toEqual({
+      action: "delete",
+      event_id: "e1",
+      calendar_id: "primary",
+      only_if_no_attendees: true,
+    });
+    // Asking for the guard to come off is the explicit move, so an agent has to say it.
+    expect(
+      mapped("calendar_event", { action: "delete", event_id: "e1", ignore_attendee_guard: true })
+        .arguments,
+    ).not.toHaveProperty("only_if_no_attendees");
+    // The guard belongs to a delete; an update carries only what it was given.
+    expect(
+      mapped("calendar_event", { action: "update", event_id: "e1", summary: "s" }).arguments,
+    ).not.toHaveProperty("only_if_no_attendees");
+    expect(
+      mapped("calendar_event", {
+        action: "update",
+        event_id: "e1",
+        summary: "s",
+        this_and_following: true,
+      }).arguments,
+    ).toEqual({
+      action: "update",
+      event_id: "e1",
+      summary: "s",
+      calendar_id: "primary",
+      this_and_following: true,
+    });
+  });
+
+  test("calendar_event maps a silent move", () => {
+    expect(
+      mapped("calendar_event", {
+        action: "move",
+        event_id: "e1",
+        destination_calendar_id: "dest@corp.example",
+      }),
+    ).toEqual({
+      tool: "manage_event",
+      arguments: {
+        action: "move",
+        event_id: "e1",
+        calendar_id: "primary",
+        destination_calendar_id: "dest@corp.example",
+        send_updates: "none",
+      },
+    });
+    // Never a notifying move: the recipient guard lets only the silent one through, so
+    // offering the choice would hand back a refusal.
+    expect(
+      mapped("calendar_event", {
+        action: "move",
+        event_id: "e1",
+        destination_calendar_id: "dest@corp.example",
+        notify_attendees: true,
+      }).arguments.send_updates,
+    ).toBe("none");
+    expect(refused("calendar_event", { action: "move", event_id: "e1" })).toContain(
+      "destination_calendar_id",
+    );
+  });
+
+  test("calendar_out_of_office pins auto-decline off", () => {
+    expect(
+      mapped("calendar_out_of_office", {
+        action: "create",
+        start_time: "2026-10-05",
+        end_time: "2026-10-08",
+        timezone: "Europe/Amsterdam",
+        summary: "Away",
+      }),
+    ).toEqual({
+      tool: "manage_out_of_office",
+      arguments: {
+        action: "create",
+        start_time: "2026-10-05",
+        end_time: "2026-10-08",
+        timezone: "Europe/Amsterdam",
+        summary: "Away",
+        auto_decline_mode: "declineNone",
+      },
+    });
+    expect(
+      mapped("calendar_out_of_office", {
+        action: "list",
+        time_min: "2026-10-01T00:00:00Z",
+        time_max: "2026-11-01T00:00:00Z",
+      }),
+    ).toEqual({
+      tool: "manage_out_of_office",
+      arguments: {
+        action: "list",
+        time_min: "2026-10-01T00:00:00Z",
+        time_max: "2026-11-01T00:00:00Z",
+      },
+    });
+    expect(mapped("calendar_out_of_office", { action: "delete", event_id: "ooo1" })).toEqual({
+      tool: "manage_out_of_office",
+      arguments: { action: "delete", event_id: "ooo1" },
+    });
+    expect(refused("calendar_out_of_office", { action: "create" })).toContain("start_time");
+    expect(refused("calendar_out_of_office", { action: "delete" })).toContain("event_id");
+    // Declining is not on offer in any shape: a decline mails every organizer whose meeting now
+    // conflicts, which is what the recipient policy exists to stop.
+    expect(properties("calendar_out_of_office")).not.toContain("auto_decline_mode");
+    expect(properties("calendar_out_of_office")).not.toContain("decline_message");
+  });
+
+  test("tasks_list passes a task cap and a due window", () => {
+    expect(
+      mapped("tasks_list", {
+        max_results: 500,
+        due_after: "2026-10-01T00:00:00Z",
+        due_before: "2026-10-05T00:00:00Z",
+        show_hidden: true,
+      }),
+    ).toEqual({
+      tool: "list_tasks",
+      arguments: {
+        task_list_id: "@default",
+        show_completed: false,
+        max_results: 500,
+        due_min: "2026-10-01T00:00:00Z",
+        due_max: "2026-10-05T00:00:00Z",
+        show_hidden: true,
+      },
+    });
+    // Asking is the whole point: unasked, upstream returns twenty tasks and a page token no
+    // caller can use, so a longer list reads as a complete one.
+    expect(mapped("tasks_list", {}).arguments.max_results).toBe(200);
+    expect(mapped("tasks_list", { max_results: 9000 }).arguments.max_results).toBe(1000);
+    expect(mapped("tasks_list", { lists: true }).tool).toBe("list_task_lists");
+  });
+
+  test("task_lists_update maps its four actions", () => {
+    expect(mapped("task_lists_update", { action: "create", title: "Groceries" })).toEqual({
+      tool: "manage_task_list",
+      arguments: { action: "create", title: "Groceries" },
+    });
+    // Upstream's action is `update`; ours says what it does.
+    expect(
+      mapped("task_lists_update", { action: "rename", task_list_id: "l1", title: "Home" }),
+    ).toEqual({
+      tool: "manage_task_list",
+      arguments: { action: "update", task_list_id: "l1", title: "Home" },
+    });
+    expect(mapped("task_lists_update", { action: "delete", task_list_id: "l1" })).toEqual({
+      tool: "manage_task_list",
+      arguments: { action: "delete", task_list_id: "l1" },
+    });
+    expect(mapped("task_lists_update", { action: "clear_completed", task_list_id: "l1" })).toEqual({
+      tool: "manage_task_list",
+      arguments: { action: "clear_completed", task_list_id: "l1" },
+    });
+    expect(refused("task_lists_update", { action: "delete" })).toContain("task_list_id");
+    expect(refused("task_lists_update", { action: "rename", task_list_id: "l1" })).toContain(
+      "title",
+    );
+  });
+});
+
 describe("availableGoogleTools", () => {
   test("full access offers every curated tool", async () => {
     const { catalog } = await catalogOf(full);
@@ -204,6 +554,10 @@ describe("availableGoogleTools", () => {
       "contacts_list",
       "contacts_get",
     ]);
+    // The two newest curated writes ride tools the read-only levels do not list at all
+    // (`manage_out_of_office`, `manage_task_list`), so they are absent here by design.
+    expect(names).not.toContain("calendar_out_of_office");
+    expect(names).not.toContain("task_lists_update");
   });
 
   test("no Google server, no Google tools", async () => {

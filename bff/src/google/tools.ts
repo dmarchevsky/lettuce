@@ -55,10 +55,19 @@ function str(args: Record<string, unknown>, key: string): string | undefined {
 }
 
 function int(args: Record<string, unknown>, key: string, fallback: number, max: number): number {
-  const value = typeof args[key] === "string" ? Number(args[key]) : args[key];
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.min(max, Math.max(1, Math.trunc(value)))
+  return bounded(args[key], fallback, 1, max);
+}
+
+/** Same, with a floor of its own — an offset may be 0, a page may not. */
+function bounded(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === "string" ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n)
+    ? Math.min(max, Math.max(min, Math.trunc(n)))
     : fallback;
+}
+
+function flag(args: Record<string, unknown>, key: string): boolean {
+  return args[key] === true;
 }
 
 /** Only the keys that were given — workspace-mcp treats a present null differently from absent. */
@@ -81,6 +90,21 @@ function emails(value: unknown): string[] | undefined {
 }
 
 const TIME = "RFC 3339 date-time with offset, e.g. 2026-09-29T09:00:00-07:00";
+
+const CALENDAR_ACTIONS = ["create", "update", "delete", "rsvp", "move"];
+const TASK_LIST_ACTIONS = ["create", "rename", "delete", "clear_completed"];
+
+/**
+ * Who a change notifies. A move never notifies. An RSVP notifies nobody unless asked, because
+ * upstream mails every attendee and the organizer by default and the everyday answer is a quiet
+ * one. A create or update keeps upstream's own default unless the caller says otherwise.
+ */
+function notifyFor(action: string, args: Record<string, unknown>): string | undefined {
+  if (action === "move") return "none";
+  if (action === "rsvp") return flag(args, "notify_attendees") ? "all" : "none";
+  if (typeof args.notify_attendees !== "boolean") return undefined;
+  return args.notify_attendees ? "all" : "none";
+}
 
 export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
   {
@@ -116,7 +140,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
   {
     spec: {
       name: "gmail_read",
-      description: `Read one Gmail message (message_id) or a whole conversation (thread_id), as plain text, using IDs from gmail_search. ${UNTRUSTED}`,
+      description: `Read one Gmail message (message_id) or a whole conversation (thread_id), as plain text, using IDs from gmail_search. Links a plain-text body drops are listed at the end. A message longer than \`max_chars\` comes back as one page saying where the next one starts; pass that back as \`from_offset\` to read on. ${UNTRUSTED}`,
       parameters: {
         type: "object",
         properties: {
@@ -124,6 +148,17 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
           thread_id: {
             type: "string",
             description: "A thread ID from gmail_search — reads every message in it.",
+          },
+          max_chars: {
+            type: "integer",
+            minimum: 500,
+            maximum: 20000,
+            description: "Body characters to return for a message (default 6000).",
+          },
+          from_offset: {
+            type: "integer",
+            minimum: 0,
+            description: "Character offset to start a message body at (default 0).",
           },
         },
         additionalProperties: false,
@@ -133,16 +168,23 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
     needs: ["get_gmail_message_content", "get_gmail_thread_content"],
     build: (args) => {
       const thread = str(args, "thread_id");
+      // A thread is paged by upstream on its own side and takes no page parameters.
       if (thread)
         return {
           tool: "get_gmail_thread_content",
-          arguments: { thread_id: thread, body_format: "text" },
+          arguments: { thread_id: thread, body_format: "text", include_links: true },
         };
       const message = str(args, "message_id");
       if (message)
         return {
           tool: "get_gmail_message_content",
-          arguments: { message_id: message, body_format: "text" },
+          arguments: {
+            message_id: message,
+            body_format: "text",
+            include_links: true,
+            page_size: bounded(args.max_chars, 6000, 500, 20000),
+            page_offset: bounded(args.from_offset, 0, 0, Number.MAX_SAFE_INTEGER),
+          },
         };
       return "Give `message_id` or `thread_id` from gmail_search.";
     },
@@ -151,7 +193,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
     spec: {
       name: "gmail_send",
       description:
-        "Send an email from the user's Gmail account, immediately (it cannot be scheduled; use gmail_draft to prepare one for later). To reply in a conversation, pass its thread_id. The user may be asked to approve the send.",
+        "Send an email from the user's Gmail account, immediately (it cannot be scheduled; use gmail_draft to prepare one for later). To reply in a conversation, pass its thread_id; with reply_all the other participants get it too. The user may be asked to approve the send.",
       parameters: {
         type: "object",
         properties: {
@@ -161,6 +203,15 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
           cc: { type: "string", description: "Comma-separated (optional)." },
           bcc: { type: "string", description: "Comma-separated (optional)." },
           thread_id: { type: "string", description: "Reply within this conversation (optional)." },
+          reply_all: {
+            type: "boolean",
+            description:
+              "Reply to everyone on the thread (needs thread_id; the others are derived from it). Default false: only `to` gets it.",
+          },
+          quote_original: {
+            type: "boolean",
+            description: "Include the message being replied to as a quote (default false).",
+          },
         },
         required: ["to", "subject", "body"],
         additionalProperties: false,
@@ -173,6 +224,11 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
       const subject = str(args, "subject");
       const body = typeof args.body === "string" ? args.body : undefined;
       if (!to || !subject || body === undefined) return "`to`, `subject` and `body` are required.";
+      const replyAll = flag(args, "reply_all");
+      // Upstream derives the reply-all recipients from the thread and refuses without one;
+      // failing here says why in the same breath and saves the round trip.
+      if (replyAll && !str(args, "thread_id"))
+        return "`reply_all` needs the `thread_id` to derive the recipients from (see gmail_search).";
       return {
         tool: "send_gmail_message",
         arguments: defined({
@@ -183,6 +239,8 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
           cc: str(args, "cc"),
           bcc: str(args, "bcc"),
           thread_id: str(args, "thread_id"),
+          reply_all: replyAll ? true : undefined,
+          quote_original: flag(args, "quote_original") ? true : undefined,
         }),
       };
     },
@@ -191,7 +249,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
     spec: {
       name: "gmail_draft",
       description:
-        "Save an email as a Gmail draft for the user to review and send themselves. Nothing is sent. The user may be asked to approve it.",
+        "Save an email as a Gmail draft for the user to review and send themselves. Nothing is sent. Pass forward_message_id to forward a message you read (subject and body are then optional — body becomes a note above the original). The user may be asked to approve it.",
       parameters: {
         type: "object",
         properties: {
@@ -202,25 +260,32 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
             type: "string",
             description: "Draft a reply within this conversation (optional).",
           },
+          forward_message_id: {
+            type: "string",
+            description: "Message ID to forward (from gmail_search) instead of composing.",
+          },
         },
-        required: ["subject", "body"],
         additionalProperties: false,
       },
       approval: "ask",
     },
     needs: ["draft_gmail_message"],
     build: (args) => {
+      const forward = str(args, "forward_message_id");
       const subject = str(args, "subject");
       const body = typeof args.body === "string" ? args.body : undefined;
-      if (!subject || body === undefined) return "`subject` and `body` are required.";
+      // A forward carries the original across, so only it is needed; anything else needs a mail.
+      if (!forward && (!subject || body === undefined))
+        return "`subject` and `body` are required unless `forward_message_id` is given.";
       return {
         tool: "draft_gmail_message",
         arguments: defined({
           subject,
           body,
-          body_format: "plain",
+          body_format: body === undefined ? undefined : "plain",
           to: str(args, "to"),
           thread_id: str(args, "thread_id"),
+          forward_message_id: forward,
         }),
       };
     },
@@ -281,14 +346,14 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
   {
     spec: {
       name: "calendar_event",
-      description: `Create, update or delete a Google Calendar event. Adding attendees emails them an invitation; the user may limit whom agents can invite or notify, and a refusal says how to retry. Times are ${TIME}. The user may be asked to approve the change.`,
+      description: `Create, update, delete, RSVP to or move a Google Calendar event. Adding attendees emails them an invitation; the user may limit whom agents can invite or notify, and a refusal says how to retry. An rsvp notifies nobody unless notify_attendees is true; a move never notifies. A delete is refused when the event has guests, or is a whole recurring series, unless ignore_attendee_guard is true. Times are ${TIME}. The user may be asked to approve the change.`,
       parameters: {
         type: "object",
         properties: {
-          action: { type: "string", enum: ["create", "update", "delete"] },
+          action: { type: "string", enum: ["create", "update", "delete", "rsvp", "move"] },
           event_id: {
             type: "string",
-            description: "Required for update and delete (from calendar_events).",
+            description: "Required for update, delete, rsvp and move (from calendar_events).",
           },
           summary: { type: "string", description: "The event title." },
           start_time: { type: "string" },
@@ -300,10 +365,38 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
             items: { type: "string" },
             description: "Email addresses to invite.",
           },
-          calendar_id: { type: "string", description: 'Default "primary".' },
+          calendar_id: {
+            type: "string",
+            description: 'The calendar the event is on (default "primary"); for move, the source.',
+          },
+          destination_calendar_id: {
+            type: "string",
+            description: "move only: the calendar the event moves to (required).",
+          },
+          response: {
+            type: "string",
+            enum: ["accepted", "declined", "tentative", "needsAction"],
+            description: "rsvp only: your answer (required).",
+          },
+          note: {
+            type: "string",
+            description:
+              "rsvp only: a message sent with the answer (optional). The organizer sees it, so it can be refused.",
+          },
+          this_and_following: {
+            type: "boolean",
+            description:
+              "update only: apply to this occurrence and later ones. Needs a recurring instance's event_id, not the series id.",
+          },
+          ignore_attendee_guard: {
+            type: "boolean",
+            description:
+              "delete only: allow the delete even though the event has guests, or is a recurring series (off by default).",
+          },
           notify_attendees: {
             type: "boolean",
-            description: "Email the attendees about this change (default true).",
+            description:
+              "Email the attendees about this change (default true for create and update; never for move).",
           },
         },
         required: ["action"],
@@ -313,19 +406,24 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
     },
     needs: ["manage_event"],
     build: (args) => {
-      const action = str(args, "action");
-      if (action !== "create" && action !== "update" && action !== "delete") {
-        return '`action` must be "create", "update" or "delete".';
-      }
+      const action = str(args, "action") ?? "";
+      if (!CALENDAR_ACTIONS.includes(action))
+        return `\`action\` must be one of ${CALENDAR_ACTIONS.join(", ")}.`;
       const eventId = str(args, "event_id");
       if (action !== "create" && !eventId)
-        return "`event_id` is required to update or delete (find it with calendar_events).";
+        return "`event_id` is required to update, delete, rsvp or move (find it with calendar_events).";
       if (
         action === "create" &&
         (!str(args, "summary") || !str(args, "start_time") || !str(args, "end_time"))
       ) {
         return "Creating an event needs `summary`, `start_time` and `end_time`.";
       }
+      const destination = str(args, "destination_calendar_id");
+      if (action === "move" && !destination)
+        return "`destination_calendar_id` is required to move an event (the calendar it moves to).";
+      const response = str(args, "response");
+      if (action === "rsvp" && !response)
+        return "`response` is required to RSVP: accepted, declined, tentative or needsAction.";
       return {
         tool: "manage_event",
         arguments: defined({
@@ -338,13 +436,85 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
           location: str(args, "location"),
           attendees: emails(args.attendees),
           calendar_id: str(args, "calendar_id") ?? "primary",
-          // Unset keeps workspace-mcp's own default ("all").
-          send_updates:
-            typeof args.notify_attendees === "boolean"
-              ? args.notify_attendees
-                ? "all"
-                : "none"
-              : undefined,
+          destination_calendar_id: action === "move" ? destination : undefined,
+          response: action === "rsvp" ? response : undefined,
+          rsvp_comment: action === "rsvp" ? str(args, "note") : undefined,
+          this_and_following: flag(args, "this_and_following") ? true : undefined,
+          // Upstream refuses the delete when the event has guests or is a whole series; that is
+          // the direction that asks a person, so it is on unless the caller says otherwise.
+          only_if_no_attendees:
+            action === "delete" && !flag(args, "ignore_attendee_guard") ? true : undefined,
+          send_updates: notifyFor(action, args),
+        }),
+      };
+    },
+  },
+  {
+    spec: {
+      name: "calendar_out_of_office",
+      description: `Set, list or clear the user's Out of Office window: the away block on their calendar and their Workspace out-of-office status. This is NOT a Gmail vacation auto-reply — it never answers mail, and conflicting invitations are never declined automatically. A full day uses a YYYY-MM-DD date (then pass \`timezone\`); a partial day uses ${TIME}. The user may be asked to approve the change.`,
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["create", "list", "delete"] },
+          start_time: {
+            type: "string",
+            description: "create: first day away (YYYY-MM-DD or a full date-time).",
+          },
+          end_time: {
+            type: "string",
+            description: "create: first day back (exclusive).",
+          },
+          summary: {
+            type: "string",
+            description: 'Text on the calendar (default "Out of Office").',
+          },
+          timezone: {
+            type: "string",
+            description: 'IANA timezone, e.g. "Europe/Amsterdam". Needed for a date-only window.',
+          },
+          time_min: {
+            type: "string",
+            description: "list: start of the range to look in (optional).",
+          },
+          time_max: { type: "string", description: "list: end of the range (optional)." },
+          event_id: { type: "string", description: "delete: the window to clear (from list)." },
+        },
+        required: ["action"],
+        additionalProperties: false,
+      },
+      approval: "ask",
+    },
+    needs: ["manage_out_of_office"],
+    build: (args) => {
+      const action = str(args, "action");
+      if (action !== "create" && action !== "list" && action !== "delete") {
+        return '`action` must be "create", "list" or "delete".';
+      }
+      const eventId = str(args, "event_id");
+      if (action === "delete" && !eventId)
+        return "`event_id` is required to clear a window (list them first).";
+      const start = str(args, "start_time");
+      const end = str(args, "end_time");
+      if (action === "create" && (!start || !end))
+        return "Creating an Out of Office window needs `start_time` and `end_time`.";
+      // Only what the action takes: a stray parameter upstream reads as a change is how a list
+      // call becomes a write.
+      const on = (wanted: string, value: unknown) => (action === wanted ? value : undefined);
+      return {
+        tool: "manage_out_of_office",
+        arguments: defined({
+          action,
+          start_time: on("create", start),
+          end_time: on("create", end),
+          summary: on("create", str(args, "summary")),
+          timezone: on("create", str(args, "timezone")),
+          time_min: on("list", str(args, "time_min")),
+          time_max: on("list", str(args, "time_max")),
+          event_id: on("delete", eventId),
+          // Upstream declines every conflicting invitation, which mails each organizer whose
+          // meeting now overlaps the window. Not offered, not on.
+          auto_decline_mode: on("create", "declineNone"),
         }),
       };
     },
@@ -353,7 +523,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
     spec: {
       name: "tasks_list",
       description:
-        "List the user's Google Tasks: the tasks in a list (default: their main list), or with lists=true the task lists themselves.",
+        "List the user's Google Tasks: the tasks in a list (default: their main list), or with lists=true the task lists themselves. Upstream returns only 20 without asking, so this asks for more — the answer is capped at max_results, not at the whole list.",
       parameters: {
         type: "object",
         properties: {
@@ -363,6 +533,25 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
             type: "boolean",
             description: "Include completed tasks (default false).",
           },
+          max_results: {
+            type: "integer",
+            minimum: 1,
+            maximum: 1000,
+            description: "How many to return (default 200; upstream alone would give 20).",
+          },
+          due_after: {
+            type: "string",
+            description:
+              "Only tasks due at or after this RFC 3339 date-time, e.g. 2026-10-01T00:00:00Z.",
+          },
+          due_before: {
+            type: "string",
+            description: "Only tasks due at or before this RFC 3339 date-time.",
+          },
+          show_hidden: {
+            type: "boolean",
+            description: "Include tasks the user has hidden (default false).",
+          },
         },
         additionalProperties: false,
       },
@@ -371,14 +560,62 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
     needs: ["list_task_lists", "list_tasks"],
     build: (args) =>
       args.lists === true
-        ? { tool: "list_task_lists", arguments: {} }
+        ? {
+            tool: "list_task_lists",
+            arguments: { max_results: int(args, "max_results", 200, 1000) },
+          }
         : {
             tool: "list_tasks",
-            arguments: {
+            arguments: defined({
               task_list_id: str(args, "task_list_id") ?? "@default",
               show_completed: args.show_completed === true,
-            },
+              max_results: int(args, "max_results", 200, 1000),
+              due_min: str(args, "due_after"),
+              due_max: str(args, "due_before"),
+              show_hidden: flag(args, "show_hidden") ? true : undefined,
+            }),
           },
+  },
+  {
+    spec: {
+      name: "task_lists_update",
+      description:
+        "Create, rename, delete a Google Task list or clear its completed tasks (list IDs come from tasks_list with lists=true). rename, delete and clear_completed need task_list_id. Upstream refuses delete and clear_completed unless the Tasks access level in Settings → Google Workspace is full; create and rename work at manage. The user may be asked to approve the change.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["create", "rename", "delete", "clear_completed"] },
+          task_list_id: {
+            type: "string",
+            description: "Required except for create (from tasks_list with lists=true).",
+          },
+          title: { type: "string", description: "List title; required for create and rename." },
+        },
+        required: ["action"],
+        additionalProperties: false,
+      },
+      approval: "ask",
+    },
+    needs: ["manage_task_list"],
+    build: (args) => {
+      const action = str(args, "action") ?? "";
+      if (!TASK_LIST_ACTIONS.includes(action))
+        return `\`action\` must be one of ${TASK_LIST_ACTIONS.join(", ")}.`;
+      const listId = str(args, "task_list_id");
+      const title = str(args, "title");
+      if (action !== "create" && !listId)
+        return "`task_list_id` is required (find it with tasks_list lists=true).";
+      if ((action === "create" || action === "rename") && !title)
+        return `"${action}" needs a \`title\`.`;
+      return {
+        tool: "manage_task_list",
+        arguments: defined({
+          action: action === "rename" ? "update" : action,
+          task_list_id: listId,
+          title,
+        }),
+      };
+    },
   },
   {
     spec: {

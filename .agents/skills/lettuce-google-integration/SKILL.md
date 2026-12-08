@@ -81,9 +81,20 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
 - **Agents use Google through native tools, not the skill** (`bff/src/google/tools.ts`, the
   `lettuce-google-tools.mjs` mod): `gmail_search`, `gmail_read`, `calendar_events`,
   `calendar_freebusy`, `tasks_list`, `contacts_list`, `contacts_get` (reads, never ask) and
-  `gmail_send`, `gmail_draft`, `calendar_event`, `tasks_update`, `contacts_update` (writes,
-  `approval: "ask"`). Each is a compact schema mapped onto one workspace-mcp tool — its own
+  `gmail_send`, `gmail_draft`, `calendar_event`, `calendar_out_of_office`, `tasks_update`,
+  `task_lists_update`, `contacts_update` (writes, `approval: "ask"`). Each is a compact schema
+  mapped onto one workspace-mcp tool — its own
   schemas are large (`manage_event` has 32 parameters) and would ride in every turn's prefill.
+  **The quiet defaults are the contract**, because upstream is loud where the recipient policy
+  refuses: an RSVP and an event move send `send_updates: "none"` unless the caller insists (an
+  RSVP otherwise mails every attendee, and the guard only ever lets a silent move through), a
+  delete sends `only_if_no_attendees: true` until the caller passes `ignore_attendee_guard`,
+  `calendar_out_of_office` pins `auto_decline_mode: "declineNone"` and never offers the decline
+  mode at all (upstream declines every conflicting invitation, which mails each organizer), and
+  `tasks_list` always passes `max_results` (default 200) because upstream silently caps at 20 and
+  signals the cut only as a page token no caller can use. `task_lists_update` maps `rename` to
+  upstream's `update`; its `delete` and `clear_completed` are refused at the `tasks:manage` level
+  although the OAuth scope is identical — level-gated actions, so the description says so.
   **Access control is unchanged:** a curated tool is registered only if the tool it maps to is
   in the sidecar's current `tools/list`, which `--permissions` and the granted scopes already
   filter, so read-only Gmail never shows `gmail_send`. `user_google_email` never reaches the model
