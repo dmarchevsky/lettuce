@@ -276,13 +276,11 @@ describe("what the curated tools take from workspace-mcp 2.9.0", () => {
     expect(
       refused("gmail_send", { to: "a@b.c", subject: "s", body: "b", reply_all: true }),
     ).toContain("thread_id");
-    // A reply-all needs no `to` at all: upstream derives the recipients and overwrites whatever
-    // was passed, so requiring one would only show the user an address that is not what goes out.
+    // `to` stays required with a reply-all: upstream fills the missing recipients from the thread
+    // but a caller's own address wins, and the person approving must see someone on the card.
     expect(
-      mapped("gmail_send", { subject: "Re: s", body: "b", thread_id: "t1", reply_all: true })
-        .arguments,
-    ).not.toHaveProperty("to");
-    expect(refused("gmail_send", { subject: "s", body: "b" })).toContain("`to`");
+      refused("gmail_send", { subject: "Re: s", body: "b", thread_id: "t1", reply_all: true }),
+    ).toContain("`to`");
   });
 
   test("gmail_draft maps a forwarded draft", () => {

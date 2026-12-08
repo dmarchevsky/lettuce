@@ -291,6 +291,13 @@ class EventUrlTest(unittest.TestCase):
         self.assertEqual(recipient_guard.event_url(f"{EVENT}?sendUpdates=none"), EVENT)
         self.assertEqual(recipient_guard.event_url(f"{EVENT}/somethingElse"), f"{EVENT}/somethingElse")
 
+    def test_an_event_called_move_is_still_the_event(self):
+        # A caller types whatever event id it likes, so an event literally named "move" is a shape
+        # that exists. Reading the trailing word as the action would fetch the list endpoint
+        # instead, and a list payload has no organizer and no attendees to check against.
+        self.assertEqual(recipient_guard.event_url(f"{EVENTS}/move"), f"{EVENTS}/move")
+        self.assertEqual(recipient_guard.event_url(f"{EVENTS}/move?sendUpdates=all"), f"{EVENTS}/move")
+
 
 class InstalledTest(unittest.TestCase):
     """Through the real client stack: discovery client -> AuthorizedHttp -> guard."""
@@ -358,6 +365,18 @@ class InstalledTest(unittest.TestCase):
         with self.assertRaises(UserInputError) as caught:
             calendar.events().move(
                 calendarId="primary", eventId="ev1", destination="other@group", sendUpdates="all"
+            ).execute()
+        self.assertIn("boss@corp.test", str(caught.exception))
+        self.assertEqual(transport._iterable, [])
+
+    def test_an_event_called_move_is_read_as_the_event(self):
+        # The URL helper's mistake would be a fail-open, so prove it end to end: patching an event
+        # whose id is "move" reads that event, sees the off-list attendee it would notify, and refuses.
+        existing = json.dumps(event(["me@example.net", "boss@corp.test"]))
+        calendar, transport = self.service("calendar", "v3", [({"status": "200"}, existing)])
+        with self.assertRaises(UserInputError) as caught:
+            calendar.events().patch(
+                calendarId="primary", eventId="move", body={"summary": "x"}, sendUpdates="all"
             ).execute()
         self.assertIn("boss@corp.test", str(caught.exception))
         self.assertEqual(transport._iterable, [])

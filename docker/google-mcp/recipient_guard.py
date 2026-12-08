@@ -111,8 +111,16 @@ def event_url(uri):
     """
     parts = urlsplit(uri)
     path = parts.path
+    # Trim the action word only where a move actually is one: there has to be an event id in front
+    # of it. A caller types any event id it likes, so `…/events/move` — an event called "move" — is
+    # a shape that exists, and trimming that word on its own would turn it into the *list* endpoint,
+    # whose payload carries no organizer and no attendees, so a notifying change would be judged
+    # against nobody and allowed.
     if path.endswith("/move"):
-        path = path[: -len("/move")]
+        head = path[: -len("/move")]
+        steps = [step for step in head.split("/") if step]
+        if len(steps) >= 2 and steps[-2] == "events":
+            path = head
     return parts._replace(path=path, query="", fragment="").geturl()
 
 

@@ -197,11 +197,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
       parameters: {
         type: "object",
         properties: {
-          to: {
-            type: "string",
-            description:
-              "Recipient address(es), comma-separated. Leave it out with reply_all, which derives them from the thread.",
-          },
+          to: { type: "string", description: "Recipient address(es), comma-separated." },
           subject: { type: "string" },
           body: { type: "string", description: "Plain-text body." },
           cc: { type: "string", description: "Comma-separated (optional)." },
@@ -210,14 +206,14 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
           reply_all: {
             type: "boolean",
             description:
-              "Reply to everyone on the thread (needs thread_id; the others are derived from it). Default false: only `to` gets it.",
+              "Reply to everyone on the thread (needs thread_id): the sender goes in To and the other participants are added for you, so the ones you did not name may not appear on the approval card. Default false: only `to` gets it.",
           },
           quote_original: {
             type: "boolean",
             description: "Include the message being replied to as a quote (default false).",
           },
         },
-        required: ["subject", "body"],
+        required: ["to", "subject", "body"],
         additionalProperties: false,
       },
       approval: "ask",
@@ -227,16 +223,14 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
       const to = str(args, "to");
       const subject = str(args, "subject");
       const body = typeof args.body === "string" ? args.body : undefined;
-      if (!subject || body === undefined) return "`subject` and `body` are required.";
+      if (!to || !subject || body === undefined) return "`to`, `subject` and `body` are required.";
       const replyAll = flag(args, "reply_all");
-      // Upstream derives the reply-all recipients from the thread and refuses without one;
-      // failing here says why in the same breath and saves the round trip.
+      // Upstream fills missing reply-all recipients from the thread and refuses without one; an
+      // address the caller names still wins (gmail_helpers._derive_reply_all_recipients). `to`
+      // stays required so the person approving always sees at least one recipient on the card —
+      // the derived Ccs it cannot see are still refused by the recipient guard if they are off-list.
       if (replyAll && !str(args, "thread_id"))
         return "`reply_all` needs the `thread_id` to derive the recipients from (see gmail_search).";
-      // With reply_all upstream replaces whatever `to` said with the derived recipients, so asking
-      // for it would only put an address on the approval card that is not the one that gets the mail.
-      if (!to && !replyAll)
-        return "`to` is required unless `reply_all` derives the recipients from `thread_id`.";
       return {
         tool: "send_gmail_message",
         arguments: defined({
