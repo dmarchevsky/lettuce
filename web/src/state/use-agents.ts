@@ -401,11 +401,11 @@ export function useAgents(session: SessionApi): AgentsApi {
   agentIdRef.current = agentId;
   useEffect(() => {
     if (session.deletionPulse === 0) return;
-    void refreshDeletedConversations()
-      .then(() => (agentIdRef.current ? refreshConversations(agentIdRef.current) : undefined))
-      .catch(() => undefined);
-    // Rebuilding the list is also what moves the selection off a conversation that is gone: the
-    // refetch chooses the newest remaining one when its id is no longer in the list.
+    // Independent on purpose: a record fetch that fails must not skip the list rebuild, which is
+    // also what moves the selection off a conversation that is gone (the refetch picks the newest
+    // remaining one when its id is no longer in the list).
+    void refreshDeletedConversations().catch(() => []);
+    if (agentIdRef.current) void refreshConversations(agentIdRef.current).catch(() => undefined);
   }, [session.deletionPulse, refreshConversations]);
 
   const setPinned = useCallback(
@@ -503,6 +503,10 @@ export function useAgents(session: SessionApi): AgentsApi {
     upstreamRef.current = session.upstream;
     if (!upstreamReturned(previous, session.upstream) || !ready) return;
     void refreshAgents();
+    // The app-server coming back is also when a deletion has been carried out, and the BFF has
+    // retired its record — so this device re-reads it rather than going on hiding an id that may
+    // have been handed to a new conversation in the meantime.
+    void refreshDeletedConversations().catch(() => []);
     if (agentId) void refreshConversations(agentId);
   }, [ready, session.upstream, agentId, refreshAgents, refreshConversations]);
 

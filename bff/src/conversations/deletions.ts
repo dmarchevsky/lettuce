@@ -288,6 +288,12 @@ export function deletedConversationRefusal(
   command: { type: string; conversation_id?: unknown; runtime?: unknown },
   deletions: ConversationDeletions,
 ): string | null {
+  // A cron's `conversation_id` names where it should fire, not the conversation this command is
+  // acting on: refusing it would refuse `cron_list` (a read) and freeze the edit of an unrelated
+  // schedule that happens to still name the deleted target. The gap that leaves is recorded in the
+  // plan: a cron pointed at a deleted conversation keeps firing into it and re-creates its
+  // directory, which is a follow-up for cron, not something to half-patch from here.
+  if (command.type.startsWith("cron_")) return null;
   const runtime =
     command.runtime && typeof command.runtime === "object"
       ? (command.runtime as { conversation_id?: unknown })

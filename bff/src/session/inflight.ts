@@ -163,16 +163,18 @@ export class InFlightJournal {
    * command is re-sent verbatim on the next reconnect, and re-sending a message into a deleted
    * conversation is the one thing the deletion says will not happen — worse after the removal has
    * run, because the app-server would simply re-create the directory nothing will remove again.
+   * The entries come back so the caller can answer the tabs that asked, the way the reconnect pass
+   * does; a journaled command whose scope is gone is never coming back, and silence reads as a hang.
    */
-  settleScope(scopeKey: string): number {
-    let settled = 0;
+  dropScope(scopeKey: string): InFlightEntry[] {
+    const dropped: InFlightEntry[] = [];
     for (const [id, entry] of this.entries) {
       if (entry.scopeKey === scopeKey) {
         this.entries.delete(id);
-        settled += 1;
+        dropped.push(entry);
       }
     }
-    return settled;
+    return dropped;
   }
 
   get(requestId: string): InFlightEntry | undefined {

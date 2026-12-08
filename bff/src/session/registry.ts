@@ -866,16 +866,47 @@ export class SessionRegistry {
   }
 
   /**
-   * Retire deleted-conversation records from what the app-server just said.
-   *
-   * A record is only dropped when the store no longer lists the conversation AND its removal is
-   * no longer queued — which together mean the start-up step has run since. A record kept past
-   * that would hide a new conversation wearing the reused id (`nextConversationId` hands out
-   * max surviving + 1), and hiding a live conversation is the one thing this must not do; a
-   * `conversation_create` answer carrying a recorded id drops it on the spot for the same
-   * reason.
+   * Forget everything this registry holds about one conversation, because it has been deleted:
+   * the replay window keeps its frames, the activity set its responding flag. Anything that out
+   * lives a deleted conversation either leaks or lands on the next conversation to wear the id.
+   */
+  dropScope(agentId: string, conversationId: string): void {
+    const scopeKey = scopeKeyOf(agentId, conversationId);
+    this.buffer.dropScope(scopeKey);
+    this.activity.forget(scopeKey);
+    // A journaled command is re-sent verbatim on the next reconnect, and a cached `runtime_start`
+    // answers one without asking upstream — either would reach, or be answered about, a
+    // conversation the person deleted, and after a restart the id may belong to a new one. And the
+    // permanent connection owner-syncs every scope it still remembers, with
+    // `resume_interrupted_turn: true`, so a deleted conversation left in that set would be synced
+    // (and its interrupted turn resumed) after every reconnect.
+    this.startCache.forget(scopeKey);
+    this.upstream.forgetScope(scopeKey);
+    // Answer the tabs that asked, the way the reconnect pass does: their command will never be
+    // re-sent, and silence from the BFF reads to the browser as a timeout.
+    for (const entry of this.inFlight.dropScope(scopeKey)) {
+      const session = this.sessions.get(entry.sessionId);
+      if (!session) continue;
+      session.pendingRequests.delete(entry.requestId);
+      this.sendTo(session.socket, {
+        type: "__bff_error",
+        request_id: entry.originalId,
+        message: "That conversation was deleted, so this was not sent.",
+      });
+    }
+  }
+
+  /**
+   * Retire deleted-conversation records from what the app-server just said, and tell every browser
+   * to re-read the record for the ones that went. A tab open across an app-server restart would
+   * otherwise keep filtering with a record the BFF has dropped — and since ids are handed out
+   * again, that tab would hide a live conversation wearing the reused id.
    */
   private retireDeletions(frame: WsProtocolMessage): void {
+    if (!this.deletions) return;
+    const notify = (retired: string[]): void => {
+      for (const id of retired) this.broadcastConversationDeleted(id);
+    };
     if (frame.type === "conversation_list_response") {
       const items = (frame as { conversations?: unknown }).conversations;
       if (!Array.isArray(items)) return;
@@ -887,29 +918,17 @@ export class SessionRegistry {
         if (typeof item.id === "string") ids.add(item.id);
         if (typeof item.agent_id === "string") agentIds.add(item.agent_id);
       }
-      for (const agentId of agentIds) this.deletions?.retireIfGone(agentId, [...ids]);
+      for (const agentId of agentIds) {
+        notify(this.deletions.retireIfGone(agentId, [...ids]));
+      }
       return;
     }
     if (frame.type === "conversation_create_response") {
       const created = (frame as { conversation?: { id?: unknown } }).conversation;
-      if (typeof created?.id === "string") this.deletions?.retireIfReused(created.id);
+      if (typeof created?.id === "string" && this.deletions.retireIfReused(created.id)) {
+        this.broadcastConversationDeleted(created.id);
+      }
     }
-  }
-
-  /**
-   * Forget everything this registry holds about one conversation, because it has been deleted:
-   * the replay window keeps its frames, the activity set its responding flag. Anything that out
-   * lives a deleted conversation either leaks or lands on the next conversation to wear the id.
-   */
-  dropScope(agentId: string, conversationId: string): void {
-    const scopeKey = scopeKeyOf(agentId, conversationId);
-    this.buffer.dropScope(scopeKey);
-    this.activity.forget(scopeKey);
-    // A journaled command is re-sent verbatim on the next reconnect, and a cached `runtime_start`
-    // answers one without asking upstream — either would reach, or be answered about, a
-    // conversation the person deleted, and after a restart the id may belong to a new one.
-    this.inFlight.settleScope(scopeKey);
-    this.startCache.forget(scopeKey);
   }
 
   /**

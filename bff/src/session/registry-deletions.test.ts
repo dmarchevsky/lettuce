@@ -35,6 +35,7 @@ function setup(options: RegistryOptions = {}) {
     isReady: () => true,
     send: (frame: Record<string, unknown>) => toUpstream.push(frame),
     isInternalRequest: () => false,
+    forgetScope: () => {},
     getGeneration: () => 1,
     onReconnect: () => {},
   } as unknown as UpstreamConnection;
@@ -164,6 +165,38 @@ describe("retiring the record (ids are reused)", () => {
       request_id: "r",
     });
     expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+  });
+});
+
+describe("telling the browsers", () => {
+  test("every session hears the deletion, so no device waits for its next fetch", () => {
+    const t = setup();
+    const other: Record<string, unknown>[] = [];
+    const second = t.registry.add(
+      { send: (data) => other.push(JSON.parse(data)), close: () => {} } as SessionSocket,
+      { email: "someone@example.com" },
+    );
+    expect(typeof second).toBe("string");
+    t.askToDelete();
+    t.registry.broadcastConversationDeleted(DELETED);
+    const frame = { type: "__bff_conversation_deleted", conversation_id: DELETED };
+    expect(t.received).toContainEqual(frame);
+    expect(other).toContainEqual(frame);
+  });
+
+  test("a retirement tells them too — a stale mirror must not hide a reused id", () => {
+    const t = setup();
+    t.askToDelete();
+    rmSync(join(t.queue, `${conversationDirName(DELETED)}.req`));
+    // The store restarted without the conversation: the record retires here, and the browsers have
+    // to be told to re-read it — otherwise this tab goes on filtering an id that the next
+    // conversation may be given.
+    t.frame({ type: "conversation_list_response", conversations: [{ id: LIVE, agent_id: AGENT }] });
+    expect(t.deletions.ids()).toEqual([]);
+    expect(t.received).toContainEqual({
+      type: "__bff_conversation_deleted",
+      conversation_id: DELETED,
+    });
   });
 });
 

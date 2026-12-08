@@ -4752,6 +4752,12 @@ try {
     await openList();
     const mine = page.locator(".switcher-card.conversation.selected").first();
     check("the new conversation is the one marked open", (await mine.count()) === 1);
+    // Prove it is the fresh row before anything is renamed on it: every other conversation on the
+    // instance has a title, and renaming and deleting the wrong one would still pass every check.
+    const freshTitle = (await mine.locator(".switcher-card-title").innerText()).trim();
+    check("the open conversation is the fresh untitled one", freshTitle === "Untitled", {
+      freshTitle,
+    });
     // Name it, because every assertion below keys on its title and a fresh conversation is
     // "Untitled" like every other fresh one: a second untitled row on the instance would make
     // "it is gone" true while nothing was deleted. Rename is a `prompt()`, so the dialog is

@@ -151,10 +151,10 @@ describe("dropping a scope", () => {
     const journal = new InFlightJournal();
     journal.record(entry({ requestId: "bff-1" }));
     journal.record(entry({ requestId: "bff-2", scopeKey: "agent-1::conv-2" }));
-    expect(journal.settleScope("agent-1::conv-1")).toBe(1);
+    expect(journal.dropScope("agent-1::conv-1").map((e) => e.requestId)).toEqual(["bff-1"]);
     expect(journal.get("bff-1")).toBeUndefined();
     // Only that conversation's entries go; the others keep their retry.
     expect(journal.get("bff-2")?.requestId).toBe("bff-2");
-    expect(journal.settleScope("agent-1::conv-1")).toBe(0);
+    expect(journal.dropScope("agent-1::conv-1")).toEqual([]);
   });
 });
