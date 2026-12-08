@@ -250,3 +250,37 @@ load errors letta-code recorded in its own diagnostics file.
 - **WHEN** an install that once had `duckduckgo` seeded into its MCP list comes up with the native tools
 - **THEN** that entry is removed exactly once, recorded in the same settings file, and a server the
   operator adds back afterwards is left alone
+
+### Requirement: The searxng sidecar runs the build its pin names, in every place a pin is named
+
+The `SEARXNG_VERSION` literal SHALL be written in every place it takes effect — the `searxng` build arg and the
+BFF's env line in `docker/compose.yml`, and the defaults row in `docs/CONFIGURATION.md` — and a deployed
+sidecar SHALL run that build, so the version an operator can read is the one answering searches.
+
+#### Scenario: The pin is checked against the running sidecar
+
+- **WHEN** the stack is deployed after a `SEARXNG_VERSION` bump and its sidecar is rebuilt
+- **THEN** the container's own startup line names the new build, and `printenv SEARXNG_VERSION` in the BFF
+  container is the same string, because one compose variable feeds the image and the BFF's component list
+- **AND** `bun run check-version-pin` exits non-zero if any of the three places is left behind
+
+#### Scenario: The engine list travels inside the image
+
+- **WHEN** a deployment recreates the sidecar without rebuilding its image
+- **THEN** it serves the engine list baked into the old image whatever the pin now says, since
+  `docker/searxng/settings.yml` is copied in at build time and never mounted — which is why a bump names the
+  search container as rebuilt, not merely restarted
+
+### Requirement: SearXNG answers the JSON contract the BFF parses, on the engines the image keeps
+
+The private instance SHALL answer `/search?format=json` with `results[]` (usable `url`, `title`, `content`,
+`engines`) and `unresponsive_engines` as `[engine, reason]` pairs — the shape
+`bff/src/web-tools/searxng.ts` parses — and its image settings SHALL keep only engines that answer from a real
+IP with clean URLs. Which engines qualify is policy recorded in `docker/searxng/settings.yml`; that the answer
+still parses is this requirement.
+
+#### Scenario: A search after a sidecar bump
+
+- **WHEN** `web_search` runs against the bumped sidecar
+- **THEN** the answer comes from SearXNG itself rather than from the fallback, names the engines whose results
+  came back, and carries usable links — no `http:///` hostless URL among them
