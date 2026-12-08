@@ -76,17 +76,17 @@ A force push needs no rule of its own: dev-flow asks the operator before any `gi
 updated by merging `main` into it — that includes a contributor's fork-PR branch, pushed to under
 maintainerCanModify with a PR comment saying so — never by rebasing it.
 
-**What a `yolo` word does here.** dev-flow pre-answers every later checkpoint after a yolo. This playbook
-withholds two of them from a standing yolo, and both are still asked in chat:
-- **Verified?** — prose only, no knob: a plan- or implement-stage yolo is **never** replayed onto `flow verify`
-  as `--yolo --confirmed` or `--confirmed`. "The container is up and the agent looked" is not the word, and a
-  gate that records `verified (yolo: pre-confirmed)` has recorded nothing a human saw (AGENTS.md's
-  *Definition of done* is a human word).
-- **Release?** — `yolo = until-release` in `## release` says how far a yolo reaches and what still overrides it.
-
-Only a Release? answer, or a yolo given **at** the Release? checkpoint, is the ask AGENTS.md's *Hard rules*
-require for *that flow's* merge and tag. No yolo buys anything outside its own flow (another flow's tag, a
-prod deploy). A word given **does** cover a number a parallel release moved after it: the release call is a
+**What a `yolo` word does here.** A yolo is the operator's word for every later checkpoint of **its own flow**
+— Verified?, Release? and Finish? — so the agent runs the remaining gates back to back to the merge, the tag
+and the cleanup, as AGENTS.md hard rule 5 allows. What it does not buy:
+- **Looks.** A yolo answers Verified?; it does not click through the container. The gate records the plan's
+  `look` steps as **owed** and names them at Release?, in the PR's `## Verification` and on Jira — so before
+  running `flow verify` under a yolo, do the looks you can yourself (screenshots, `ui-check`) and say in the
+  report which are still owed. A `look` that guards something risky belongs as a `run` step instead.
+- **What the gates still stop on.** A failing check, a guard, commits that landed after Verified? (the gate
+  asks Release? with them named), a re-verify at pre-release, a stale build — each comes back as a refusal or
+  `NEEDS-OPERATOR`, and that question is asked in chat like on any flow.
+- **Anything outside its flow.** Another flow's tag, a prod deploy, or the next feature: each needs its own word. A word given **does** cover a number a parallel release moved after it: the release call is a
 bump class, never a number, and when another flow tags first the gate re-cuts the prep itself (`release prep
 re-cut: <old> → <new>`) — say the new tag in your report; do not ask it again.
 
@@ -744,22 +744,14 @@ builds, and what CI compares against `VERSION` after the merge. `sync-upstream` 
 
 ```flow
 merge = merge
-yolo = until-release
 ```
 
-**`yolo = until-release` is the machine-readable half of the yolo rule in `## global`,** and it is weaker
-than it sounds: it only stops a standing yolo from answering Release? for you — and only when that yolo also
-answered Verified? (a Verified? the operator gave themselves lets the gate decide as on any flow; dev-flow ≥
-0.107.0) — it never says whether the question is needed at all, because `release.ask` defaults to `on-change`: Release? answers itself when
-everything since Verified? is release prep, docs or tests, and the gate says so in its output. So the agent-side
-rule is: **never replay a plan- or verify-stage yolo onto `flow release` as a pre-answer — run the gate and let
-it decide.** Prose alone did not hold here: the block used to carry only `merge = merge`, so a plan-stage yolo
-merged a version-bump branch under `--yolo` fourteen minutes before the operator said the word. The shield has
-no `verify.yolo` twin and needs none: the Verified? mirror is the prose in `## global`, and it is the same
-rule — a standing yolo is never replayed onto `flow verify`. If the gate
-comes back `NEEDS-OPERATOR Release?`, ask it in chat and pass **`--confirmed` alone** (never a second `--yolo`);
-a yolo answered **at** the release checkpoint is that word and passes. A fold flow or any unversioned flow never
-reaches the question — it merges unreleased — so the gate runs once with the call already on record.
+**A standing yolo answers Release?** (see the yolo rule in `## global`): run `flow release` bare and let the gate
+decide — `release.ask` defaults to `on-change`, so Release? also answers itself when everything since
+Verified? is release prep, docs or tests. Never carry the yolo onto the call as `--yolo`. If the gate comes
+back `NEEDS-OPERATOR Release?` (commits after Verified?, a major bump, a stale build), ask it in chat and pass
+**`--confirmed` alone**. A fold flow or any unversioned flow merges unreleased, so the gate runs once with the
+call already on record.
 
 Publish only — the preparation happened above, and **the gate does the publishing**: `flow release
 --confirmed` pushes the branch, opens the PR, waits for its CI, merges in the playbook's style, cuts the
@@ -774,8 +766,8 @@ template's gate list — so write `.dev-flow/<slug>/pr-body.md` from the templat
 every section filled, the changelog entry, and the commit the operator's Verified? was given over. (An
 unversioned flow has no changelog heading to synthesize from, so the body is the only place its case lives.)
 
-Nothing here deploys prod, and nothing is pushed, merged or tagged without the operator's **Release?** for
-that specific change — a standing yes from an earlier change is not one (see `yolo = until-release` above).
+Nothing here deploys prod, and nothing is pushed, merged or tagged without the operator's word for that
+specific flow — its **Release?** answer or a yolo given in it; a yes from another change is not one.
 The gate **resumes**: `publish waiting` means CI outlived its 30-minute wait, so re-run `flow release` in
 this same turn — nothing wakes the session later; `publish stopped` names what is wrong (a red check to fix
 on the branch, runs stuck in `queued` to `gh run cancel` + `gh run rerun`, or a forge refusal to report back
