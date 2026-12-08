@@ -86,8 +86,9 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
   mapped onto one workspace-mcp tool — its own
   schemas are large (`manage_event` has 32 parameters) and would ride in every turn's prefill.
   **The quiet defaults are the contract**, because upstream is loud where the recipient policy
-  refuses: an RSVP and an event move send `send_updates: "none"` unless the caller insists (an
-  RSVP otherwise mails every attendee, and the guard only ever lets a silent move through), a
+  refuses: an RSVP sends `send_updates: "none"` unless the caller insists (it otherwise mails every
+  attendee) and a move never notifies at all — a move that asks to notify would only pass the guard
+  when every address it notifies is on the list, so the curated tool does not offer it; a
   delete sends `only_if_no_attendees: true` until the caller passes `ignore_attendee_guard`,
   `calendar_out_of_office` pins `auto_decline_mode: "declineNone"` and never offers the decline
   mode at all (upstream declines every conflicting invitation, which mails each organizer), and
@@ -139,9 +140,13 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
   also went additive-only where we touch it: Gmail sends and drafts gained `priority`,
   `manage_contact` gained contact photos (`set_photo`/`delete_photo`, `photo_base64` and a
   server-side `file_path` the flag above hides), and `manage_event` gained a `move` action (with
-  `only_if_no_attendees`) whose `events/<id>/move` endpoint the guard does not model — so a move is
-  **refused** while an allowed-recipients list is set, like sharing. None of it is exposed by a
-  curated tool; that is a change of its own. The trap this leaves: our table is now **narrower**
+  `only_if_no_attendees`). A move is modelled now: the guard reads the event behind
+  `events/<id>/move`, lets a quiet one through, refuses one that would auto-decline whatever the new
+  window now overlaps, and judges a notifying one by the addresses it notifies — so the old blanket
+  refusal of moves, and the v0.54.8 changelog line saying it, no longer hold. `calendar_event`
+  exposes the move, the RSVP answer and the guest guard, next to reply-all and Out of Office. What
+  upstream added and nothing curated sends: Gmail `priority` and contact photos; that is a change of
+  its own. The trap this leaves: our table is now **narrower**
   than upstream's, and the sidecar filters with upstream's — so the day a listed tool starts
   *requiring* `contacts.other.readonly`, it will be offered and fail. That is the moment to mirror
   the row and say in the changelog that Contacts needs a reconnect. Everything else Google

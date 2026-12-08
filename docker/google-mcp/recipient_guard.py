@@ -116,11 +116,14 @@ def event_url(uri):
     # a shape that exists, and trimming that word on its own would turn it into the *list* endpoint,
     # whose payload carries no organizer and no attendees, so a notifying change would be judged
     # against nobody and allowed.
-    if path.endswith("/move"):
-        head = path[: -len("/move")]
+    if path.endswith("/move") or path.endswith("/move/"):
+        head = path.rstrip("/")[: -len("/move")].rstrip("/")
         steps = [step for step in head.split("/") if step]
         if len(steps) >= 2 and steps[-2] == "events":
             path = head
+    # An id is left escaped here the way it arrived, while `_segments` unquotes: an id carrying an
+    # encoded slash can therefore miss the read. That only ever refuses a change it could not check,
+    # which is the safe direction, and googleapiclient does not emit such a URL.
     return parts._replace(path=path, query="", fragment="").geturl()
 
 

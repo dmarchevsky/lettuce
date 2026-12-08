@@ -206,7 +206,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
           reply_all: {
             type: "boolean",
             description:
-              "Reply to everyone on the thread (needs thread_id): the sender goes in To and the other participants are added for you, so the ones you did not name may not appear on the approval card. Default false: only `to` gets it.",
+              "Reply to everyone on the thread (needs thread_id): the other participants are added for you, so the mail can reach people the approval card does not list. Default false: only `to` gets it.",
           },
           quote_original: {
             type: "boolean",

@@ -287,7 +287,8 @@ class CalendarTest(unittest.TestCase):
 
 class EventUrlTest(unittest.TestCase):
     def test_a_move_url_is_not_the_event(self):
-        self.assertEqual(recipient_guard.event_url(f"{EVENT}/move?destination=x"), EVENT)
+        self.assertEqual(recipient_guard.event_url(f"{EVENT}/move?sendUpdates=x"), EVENT)
+        self.assertEqual(recipient_guard.event_url(f"{EVENT}/move/"), EVENT)
         self.assertEqual(recipient_guard.event_url(f"{EVENT}?sendUpdates=none"), EVENT)
         self.assertEqual(recipient_guard.event_url(f"{EVENT}/somethingElse"), f"{EVENT}/somethingElse")
 
@@ -299,6 +300,23 @@ class EventUrlTest(unittest.TestCase):
         self.assertEqual(recipient_guard.event_url(f"{EVENTS}/move?sendUpdates=all"), f"{EVENTS}/move")
 
 
+class RecordingHttp(HttpMockSequence):
+    """The canned transport, keeping the requests it answered.
+
+    googleapiclient's mock pops responses in order and never looks at the URI, so a guard reading
+    the wrong URL still sees the payload it wanted and passes. Recording the requests is the only
+    way a test can say *which* URL the guard read.
+    """
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.uris = []
+
+    def request(self, uri, *args, **kwargs):
+        self.uris.append((kwargs.get("method", "GET"), uri))
+        return super().request(uri, *args, **kwargs)
+
+
 class InstalledTest(unittest.TestCase):
     """Through the real client stack: discovery client -> AuthorizedHttp -> guard."""
 
@@ -308,7 +326,9 @@ class InstalledTest(unittest.TestCase):
         self.assertTrue(recipient_guard.install(["friend@example.com"], own="me@example.net"))
 
     def service(self, name, version, responses):
-        http = google_auth_httplib2.AuthorizedHttp(Credentials(token="t"), http=HttpMockSequence(responses))
+        http = google_auth_httplib2.AuthorizedHttp(
+            Credentials(token="t"), http=RecordingHttp(responses)
+        )
         return build(name, version, http=http, static_discovery=True), http.http
 
     def test_send_to_unlisted_raises_and_reaches_nothing(self):
@@ -357,6 +377,7 @@ class InstalledTest(unittest.TestCase):
             .execute()
         )
         self.assertEqual(moved, {"id": "ev1"})
+        self.assertEqual(transport.uris[0], ("GET", EVENT))
         self.assertEqual(transport._iterable, [])
 
     def test_event_move_notifying_unlisted_raises_after_reading_the_event(self):
@@ -379,6 +400,7 @@ class InstalledTest(unittest.TestCase):
                 calendarId="primary", eventId="move", body={"summary": "x"}, sendUpdates="all"
             ).execute()
         self.assertIn("boss@corp.test", str(caught.exception))
+        self.assertEqual(transport.uris[0], ("GET", f"{EVENTS}/move"))
         self.assertEqual(transport._iterable, [])
 
     def test_empty_list_installs_nothing(self):
