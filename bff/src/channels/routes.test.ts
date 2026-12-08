@@ -725,3 +725,53 @@ describe("the feature token and the upstream connection gate every route", () =>
     }
   });
 });
+
+describe("upstream read capacity", () => {
+  /**
+   * app-server admits two concurrent `read_file` commands per connection and
+   * refuses a third with "File read capacity reached". The three state files used
+   * to be asked for in parallel, so that refusal — not a missing file, not a torn
+   * one — was what Settings → Telegram answered with: a 502, every load.
+   */
+  function cappedSetup(cap: number) {
+    const store: Record<string, string> = {
+      [TELEGRAM_ACCOUNTS_PATH]: JSON.stringify(ACCOUNTS_FIXTURE, null, 2),
+    };
+    let active = 0;
+    const io: ChannelsIo = {
+      async read(path) {
+        if (active >= cap) throw new Error("File read capacity reached");
+        active++;
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        const out = store[path] ?? null;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        active--;
+        return out;
+      },
+      async write(path, content) {
+        store[path] = content;
+      },
+    };
+    const app = new Hono<TestEnv>();
+    registerTelegramRoutes(app, {
+      isReady: () => true,
+      telegramEnabled: true,
+      io,
+      send: (async () => {
+        throw new Error("no network in tests");
+      }) as unknown as typeof fetch,
+    });
+    return app;
+  }
+
+  test("the pane answers from a capped upstream instead of failing", async () => {
+    // Upstream's own limit: three parallel reads would be the third and get refused.
+    const res = await cappedSetup(2).request("/api/channels/telegram");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ configured: true });
+
+    // And stricter still: one slot, i.e. whatever else holds the socket, the pane
+    // cannot collide with it — its three reads never need more than one at a time.
+    expect((await cappedSetup(1).request("/api/channels/telegram")).status).toBe(200);
+  });
+});

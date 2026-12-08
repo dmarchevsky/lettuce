@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ChannelsIo } from "./service.ts";
 import {
   accountView,
   createTelegramAccount,
@@ -8,9 +9,13 @@ import {
   parseRoutes,
   patchTelegramAccount,
   pendingIsExpired,
+  readChannelFiles,
   renderAccounts,
   renderPairing,
   renderRoutes,
+  TELEGRAM_ACCOUNTS_PATH,
+  TELEGRAM_PAIRING_PATH,
+  TELEGRAM_ROUTING_PATH,
   toPublicAccount,
   toPublicPending,
   toPublicRoute,
@@ -282,5 +287,93 @@ describe("parsePairing", () => {
       pending: [],
       approved: [{ accountId: "a1", senderId: "555111", approvedAt: "2026-09-03T12:00:00.000Z" }],
     });
+  });
+});
+
+/**
+ * The upstream `read_file` cap, in an io: app-server admits two concurrent reads
+ * per connection and refuses a third (`file-commands.ts:675`), and the refusal is
+ * an error no caller has any business seeing. This fake is deliberately stricter
+ * than upstream — one read at a time — so it goes red on any re-parallelisation of
+ * the three reads, which is the shape that broke Settings → Telegram on every load.
+ */
+function cappedReadIo(files: Record<string, string>, cap = 1) {
+  let active = 0;
+  const seen: number[] = [];
+  const order: string[] = [];
+  const io: ChannelsIo = {
+    async read(path) {
+      order.push(path);
+      if (active >= cap) throw new Error("File read capacity reached");
+      active++;
+      // Sampled here, not after the last read: concurrency is only observable while
+      // reads are running, and the slot is released just before each one answers.
+      seen.push(active);
+      await new Promise((resolve) => setTimeout(resolve, 4));
+      const out = files[path] ?? null;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      active--;
+      return out;
+    },
+    async write() {
+      throw new Error("not needed here");
+    },
+  };
+  return {
+    io,
+    get peak() {
+      return Math.max(0, ...seen);
+    },
+    get order() {
+      return order;
+    },
+  };
+}
+
+describe("readChannelFiles", () => {
+  const files = {
+    [TELEGRAM_ACCOUNTS_PATH]: JSON.stringify({ accounts: [GROUND_TRUTH_ACCOUNT] }, null, 2),
+    [TELEGRAM_ROUTING_PATH]: JSON.stringify({
+      routes: [
+        {
+          accountId: "acct",
+          chatId: "555111",
+          chatType: "direct",
+          agentId: "a1",
+          conversationId: "c1",
+          enabled: true,
+        },
+      ],
+    }),
+    [TELEGRAM_PAIRING_PATH]: JSON.stringify({ pending: [], approved: [] }),
+  };
+
+  test("three state files read one at a time answer even when a concurrent read would be refused", async () => {
+    const capped = cappedReadIo(files);
+    const state = await readChannelFiles(capped.io);
+    // The whole point: at no moment were two of them in flight. (Read off the object,
+    // not destructured: `peak` is a getter and would freeze at its pre-read value.)
+    expect(capped.peak).toBe(1);
+
+    expect(state.accounts).toHaveLength(1);
+    expect(state.routes).toHaveLength(1);
+    expect(state.pairing).toEqual({ pending: [], approved: [] });
+    // The raw texts ride along: the write path needs them to refuse a torn file.
+    expect(state.raw.accounts).toBe(files[TELEGRAM_ACCOUNTS_PATH]);
+    expect(state.raw.routing).toBe(files[TELEGRAM_ROUTING_PATH]);
+    expect(state.raw.pairing).toBe(files[TELEGRAM_PAIRING_PATH]);
+    expect(capped.order).toEqual([
+      TELEGRAM_ACCOUNTS_PATH,
+      TELEGRAM_ROUTING_PATH,
+      TELEGRAM_PAIRING_PATH,
+    ]);
+  });
+
+  test("an empty state dir is three nulls, not a throw", async () => {
+    const { io } = cappedReadIo({});
+    const state = await readChannelFiles(io);
+    expect(state.raw).toEqual({ accounts: null, routing: null, pairing: null });
+    expect(state.accounts).toEqual([]);
+    expect(state.routes).toEqual([]);
   });
 });

@@ -304,3 +304,37 @@ drain owns the close (`upstream.requestShutdown()` in `bff/src/index.ts`).
 - **WHEN** no pong answers while the BFF is draining in-flight turns before exit
 - **THEN** the connection stays as it is and the BFF logs `keepalive: expired (…) during shutdown
   drain; the drain owns the close`
+
+### Requirement: BFF file reads stay inside the app-server's read capacity
+
+The app-server admits at most two concurrent `read_file` commands per connection and refuses a third with
+`File read capacity reached`, and the BFF's own file reads share that one connection with browser file
+reads it cannot see. The BFF SHALL keep no more than two of its own file reads in flight, and SHALL retry a
+read the app-server refused for capacity rather than reporting it as a failure or as an absent file.
+
+#### Scenario: Three of the BFF's own files are read at once
+
+- **WHEN** the BFF asks for three files in parallel over the one upstream connection
+- **THEN** at most two `read_file` commands are in flight at any moment, the rest wait, and every read
+  answers with its content or with the honest "absent" — never with the capacity refusal surfacing as a
+  502
+
+#### Scenario: A browser read is already in flight
+
+- **WHEN** a browser's own `read_file` occupies one of the app-server's two read slots while the BFF reads a
+  file of its own
+- **THEN** the BFF's read is retried after a short backoff and answers, instead of the caller seeing a
+  failed or missing file
+
+#### Scenario: A status read only wants to know if a file is there
+
+- **WHEN** a status helper reads an optional file with a fallback for "missing" and the app-server answers
+  the read with the capacity refusal
+- **THEN** the refusal is retried for a bounded time, so a mod or a cron is not silently treated as
+  unconfigured because the socket was busy with someone else's reads
+
+#### Scenario: The app-server is refusing for some other reason
+
+- **WHEN** a file read is refused with any error that is not the capacity limit
+- **THEN** it is not retried: an absent path still reads as absent and any other failure is raised to the
+  caller on the first answer, as before
