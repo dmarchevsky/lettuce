@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ModelEntry } from "../state/use-models.ts";
 import { filterGroups, toolsetLabel } from "./ModelPicker.tsx";
 
 const toolset = (id: string, label: string, featured = true) => ({
@@ -38,7 +39,14 @@ describe("toolsetLabel", () => {
 });
 
 describe("filterGroups", () => {
-  const model = (handle: string, label: string) => ({ id: handle, handle, label, description: "" });
+  const model = (handle: string, label: string): ModelEntry => ({
+    id: handle,
+    handle,
+    label,
+    description: "",
+    reasoningEffort: null,
+    levels: [],
+  });
   const groups = [
     {
       provider: "openrouter",

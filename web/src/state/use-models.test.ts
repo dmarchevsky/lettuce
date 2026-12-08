@@ -1,0 +1,111 @@
+/**
+ * The model list a reasoning-capable endpoint actually sends.
+ *
+ * `list_models` does not report thinking levels as a field on a model: it mints
+ * **one entry per level** (`remote-model-catalog.ts`: `id: "<model>-<effort>"`, the
+ * plain handle repeated, `updateArgs.reasoning_effort` carrying the level). So the
+ * list a browser gets for one model is five rows wearing one name, and the picker's
+ * job is to show one row and keep the levels — which is what collapsed the list to
+ * the highest level before this existed. These are the shapes from a live
+ * `ai-proxy/Qwen3.8-Flash-Next`, transcribed.
+ */
+import { describe, expect, test } from "bun:test";
+import { collapseThinkingLevels, parseModelEntries } from "./use-models.ts";
+
+const entry = (id: string, handle: string, effort?: string): Record<string, unknown> => ({
+  id,
+  handle,
+  label: handle.split("/").pop(),
+  description: "",
+  updateArgs: {
+    provider_type: "ai-proxy",
+    context_window: 128_000,
+    max_output_tokens: 32_000,
+    ...(effort ? { reasoning_effort: effort, enable_reasoner: effort !== "none" } : {}),
+    parallel_tool_calls: true,
+  },
+});
+
+/** What the endpoint really served: five entries, one handle. */
+const QWEN = ["none", "minimal", "low", "medium", "high"].map((effort) =>
+  entry(`Qwen3.8-Flash-Next-${effort}`, "ai-proxy/Qwen3.8-Flash-Next", effort),
+);
+
+describe("parseModelEntries", () => {
+  test("an entry carries its own level, and one that has none carries none", () => {
+    const parsed = parseModelEntries([
+      ...QWEN,
+      entry("gemma3n-e4b", "llama.cpp/gemma3n-e4b"),
+      entry("no-id", "x/y"),
+    ]);
+    expect(parsed.map((model) => model.reasoningEffort)).toEqual([
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      null,
+      null,
+    ]);
+  });
+
+  test("a level that is not a string is no level", () => {
+    const [model] = parseModelEntries([
+      { id: "a", handle: "p/a", label: "A", description: "", updateArgs: { reasoning_effort: 3 } },
+      { id: "b", handle: "p/b", label: "B", description: "", updateArgs: "not-an-object" },
+    ]);
+    expect(model?.reasoningEffort).toBeNull();
+    expect(parseModelEntries([3, null, { noId: true }])).toEqual([]);
+  });
+});
+
+describe("collapseThinkingLevels", () => {
+  test("levels come from the entries that carry them, and collapse to one row per model", () => {
+    const rows = collapseThinkingLevels(
+      parseModelEntries([...QWEN, entry("gemma", "llama.cpp/gemma")]),
+    );
+    expect(rows.map((row) => row.handle)).toEqual([
+      "ai-proxy/Qwen3.8-Flash-Next",
+      "llama.cpp/gemma",
+    ]);
+    const qwen = rows[0]!;
+    expect(qwen.levels).toEqual([
+      { effort: "none", modelId: "Qwen3.8-Flash-Next-none" },
+      { effort: "minimal", modelId: "Qwen3.8-Flash-Next-minimal" },
+      { effort: "low", modelId: "Qwen3.8-Flash-Next-low" },
+      { effort: "medium", modelId: "Qwen3.8-Flash-Next-medium" },
+      { effort: "high", modelId: "Qwen3.8-Flash-Next-high" },
+    ]);
+    // A model with nothing to choose has no levels, which is how the sheet knows to
+    // show no control rather than an empty one.
+    expect(rows[1]!.levels).toEqual([]);
+  });
+
+  test("the row keeps the entry the list always kept, so a switch changes nothing", () => {
+    // Before levels were surfaced the collapse was a `Map` keyed by handle, which
+    // keeps the last write — for these endpoints the highest level. Preserving that
+    // is the difference between adding a control and silently changing everyone's
+    // default under it.
+    const [row] = collapseThinkingLevels(parseModelEntries(QWEN));
+    expect(row?.id).toBe("Qwen3.8-Flash-Next-high");
+    expect(row?.reasoningEffort).toBe("high");
+  });
+
+  test("one entry with a level is not a choice", () => {
+    const [row] = collapseThinkingLevels(parseModelEntries([entry("solo", "p/solo", "low")]));
+    expect(row?.levels).toEqual([]);
+    expect(row?.id).toBe("solo");
+  });
+
+  test("the order the server gave survives, and so does the handle order", () => {
+    const rows = collapseThinkingLevels(
+      parseModelEntries([
+        entry("d", "llama.cpp/d", "low"),
+        entry("d", "llama.cpp/d-2", "medium"),
+        entry("z", "ai-proxy/z", "high"),
+      ]),
+    );
+    expect(rows.map((row) => row.handle)).toEqual(["llama.cpp/d", "llama.cpp/d-2", "ai-proxy/z"]);
+    expect(rows.map((row) => row.levels.length)).toEqual([0, 0, 0]);
+  });
+});
