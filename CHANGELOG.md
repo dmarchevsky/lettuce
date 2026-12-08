@@ -5,6 +5,16 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Fixed
+- SearXNG 2026.12.4 → 2026.12.6 — the search sidecar behind `web_search`. A day of upstream data refreshes plus
+  the one fix worth having: engine requests now carry a browser-shaped `Accept-Language` (upstream #7027, which
+  closes two engine-failure reports and lets go of DuckDuckGo's hand-written one). Measured on the two newest
+  2026.12.6 builds side by side: the JSON answer the BFF reads is unchanged, bing and yahoo answered the same on
+  both, and DuckDuckGo began answering CAPTCHA from this host's IP identically on both — which is the network,
+  not the build. The engine list lives inside the image, so a deploy has to **rebuild** the search container: an
+  old search image is an old engine list whatever the pin says. Search container only; recreating it interrupts a
+  search in flight, nothing else.
+
 ## [v0.55.0-letta_0.34.93] - 2026-12-08
 
 ### Added

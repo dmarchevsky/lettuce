@@ -402,7 +402,7 @@ services:
       # features), but a sidecar has no version endpoint and the BFF cannot read
       # Compose, so these pins are handed over as env — the same literal that
       # picks the tag two services below, never a second copy of it.
-      SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.4-e734a72f5}
+      SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.6-410179429}
       DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.7.0}
       WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.9.0}
       CLOUDFLARED_VERSION: ${CLOUDFLARED_VERSION:-2026.12.0}
@@ -613,7 +613,7 @@ services:
     build:
       context: searxng
       args:
-        SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.4-e734a72f5}
+        SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.6-410179429}
     image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.55.0-letta_0.34.93}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
