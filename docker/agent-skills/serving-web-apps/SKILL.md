@@ -1,6 +1,6 @@
 ---
 name: serving-web-apps
-description: Load this BEFORE starting any web server, web app, API, dashboard or preview that the user should open in a browser — it says which ports are reachable from the user's network (3000-3099 only), how to bind, how to keep the process running, and which URL to give the user.
+description: Load this BEFORE starting any web server, web app, API, dashboard or preview that the user should open in a browser — it says which ports are reachable from the user's network (the ones in `$AGENT_APP_PORTS`, and nothing else), how to bind, how to keep the process running, and which URL to give the user.
 ---
 
 # Serving web apps to the user
@@ -10,14 +10,21 @@ browser if it listens on a published port**. Anything else — `localhost`, a co
 address like `172.18.x.x`, or a port outside the range below — works for you but not for
 the user.
 
+If this skill is installed, a port block **is** published: an operator with none gets the
+stub that says so, not this file.
+
 ## Rules
 
-1. **Port: pick one in the range `$AGENT_APP_PORTS` (3000-3099).** Nothing outside it is
-   reachable. Check it is free first, and prefer a stable port per app so links keep working:
+1. **Port: pick one in the range `$AGENT_APP_PORTS`** (the operator's number — often
+   `3000-3099`, sometimes narrower or elsewhere entirely). Nothing outside it is
+   reachable, so read it rather than assume a familiar range:
 
    ```bash
-   ss -ltnH | awk '{print $4}' | grep -E ':(30[0-9]{2})$'   # ports already in use
+   echo "$AGENT_APP_PORTS"                                # the range you may use
+   ss -ltnH | awk '{print $4}' | grep ":<port>$"          # is your candidate taken?
    ```
+
+   Prefer a stable port per app so links keep working.
 
 2. **Bind to all interfaces (`0.0.0.0`), never `127.0.0.1`/`localhost`.** Examples:
    `python3 -m http.server 3000 --bind 0.0.0.0`, `vite --host 0.0.0.0 --port 3000`,

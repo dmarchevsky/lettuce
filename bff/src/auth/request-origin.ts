@@ -21,7 +21,7 @@
  *   there is no ambient cookie to forge with. Allowed.
  */
 
-import type { Access } from "../config.ts";
+import type { Access, PortSpan } from "../config.ts";
 import { checkUpgradeOrigin, type OriginCheck } from "./origin.ts";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -33,6 +33,7 @@ export function checkRequestOrigin(
   request: { method: string; headers: Headers },
   access: Access,
   publicOrigin: string,
+  agentAppHostPorts: PortSpan | null = null,
 ): OriginCheck {
   if (SAFE_METHODS.has(request.method.toUpperCase())) return { ok: true };
 
@@ -41,7 +42,13 @@ export function checkRequestOrigin(
     // `Origin: null` is what a sandboxed frame or a redirected cross-origin
     // request sends; it is a browser, and it is not us.
     if (origin === "null") return { ok: false, reason: "opaque Origin" };
-    return checkUpgradeOrigin(origin, access, publicOrigin, request.headers.get("host"));
+    return checkUpgradeOrigin(
+      origin,
+      access,
+      publicOrigin,
+      request.headers.get("host"),
+      agentAppHostPorts,
+    );
   }
 
   return startedElsewhere(request.headers)

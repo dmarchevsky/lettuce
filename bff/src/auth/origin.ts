@@ -34,15 +34,16 @@
  *   machine does.
  *
  *   With one exception, which is exactly "something already running on this
- *   machine": an agent's web app. Those are published on ports 3000-3099 with no
- *   authentication of their own, and cookies are not scoped by port, so a page
- *   an agent serves at `http://localhost:3005` is *same-site* with the app at
- *   `http://localhost:8090` and the browser attaches the session cookie to
- *   whatever it sends here. A loopback Origin on an agent-app port is therefore
- *   refused unless it is this server's own address.
+ *   machine": an agent's web app. When the block is published it is published on the
+ *   range in `AGENT_APP_PORTS` with no authentication of its own, and cookies are not
+ *   scoped by port, so a page an agent serves at `http://localhost:3005` is *same-site*
+ *   with the app at `http://localhost:8090` and the browser attaches the session cookie
+ *   to whatever it sends here. A loopback Origin on one of those published ports is
+ *   therefore refused unless it is this server's own address — on the range that is
+ *   actually published, which is what `AGENT_APPS_HOST_PORTS` can move.
  */
 
-import type { Access } from "../config.ts";
+import type { Access, PortSpan } from "../config.ts";
 
 export interface OriginCheck {
   ok: boolean;
@@ -74,6 +75,7 @@ export function checkUpgradeOrigin(
   access: Access,
   publicOrigin: string,
   hostHeader: string | null,
+  agentAppHostPorts: PortSpan | null = null,
 ): OriginCheck {
   if (originHeader === null || originHeader === "") return { ok: true };
 
@@ -97,8 +99,11 @@ export function checkUpgradeOrigin(
   if (hostHeader && sameHostAndPort(originUrl, hostHeader)) return { ok: true };
 
   if (isLoopbackHostname(originUrl.hostname)) {
-    if (isAgentAppPort(originUrl.port)) {
-      return { ok: false, reason: `Origin ${originHeader} is an agent app's port` };
+    if (agentAppHostPorts && isPortInSpan(originUrl.port, agentAppHostPorts)) {
+      return {
+        ok: false,
+        reason: `Origin ${originHeader} is an agent app's published port`,
+      };
     }
     return { ok: true };
   }
@@ -120,14 +125,15 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
- * The host ports `docker/compose.yml` publishes for agents' own web apps
- * (`AGENT_APP_PORTS`). A literal on purpose: the range is a literal in the
- * compose file's port mapping too, and nothing configures one without the other.
+ * Whether `port` (as a URL carries it, possibly empty) falls in a published span.
+ *
+ * The span is the one Compose publishes for agents' own web apps, read from the
+ * configuration that produced the mapping (`config.agentApps.host`) — not a literal
+ * this file once kept, which was how a second stack's shifted range slipped past the
+ * rule. `null` means no block is published, so there is no agent-app port to refuse.
  */
-const AGENT_APP_PORT_FIRST = 3000;
-const AGENT_APP_PORT_LAST = 3099;
-
-function isAgentAppPort(port: string): boolean {
+export function isPortInSpan(port: string, span: PortSpan): boolean {
+  if (port === "") return false;
   const value = Number(port);
-  return port !== "" && value >= AGENT_APP_PORT_FIRST && value <= AGENT_APP_PORT_LAST;
+  return Number.isFinite(value) && value >= span.first && value <= span.last;
 }

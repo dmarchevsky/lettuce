@@ -125,25 +125,127 @@ describe("checkUpgradeOrigin loopback allowance (local dev proxy)", () => {
   });
 
   test("a loopback Origin on an agent app's port is not this app", () => {
-    // Agent apps are published on 3000-3099 with no sign-in of their own, and a
-    // page one of them serves is same-site with the app on this machine.
+    // Agent apps are published with no sign-in of their own, and a page one of them
+    // serves is same-site with the app on this machine.
     expect(
-      checkUpgradeOrigin("http://localhost:3005", "lan", "http://localhost:8090", "localhost:8090")
-        .ok,
+      checkUpgradeOrigin(
+        "http://localhost:3005",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        { first: 3000, last: 3099 },
+      ).ok,
     ).toBe(false);
     expect(
-      checkUpgradeOrigin("http://127.0.0.1:3099", "lan", "http://localhost:8090", "localhost:8090")
-        .ok,
+      checkUpgradeOrigin(
+        "http://127.0.0.1:3099",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        { first: 3000, last: 3099 },
+      ).ok,
     ).toBe(false);
     // The Vite dev server still gets through, and so does this server itself
     // when it is the one listening in that range.
     expect(
-      checkUpgradeOrigin("http://localhost:5173", "lan", "http://localhost:8090", "localhost:8090")
-        .ok,
+      checkUpgradeOrigin(
+        "http://localhost:5173",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        { first: 3000, last: 3099 },
+      ).ok,
     ).toBe(true);
     expect(
-      checkUpgradeOrigin("http://localhost:3000", "lan", "http://localhost:8090", "localhost:3000")
+      checkUpgradeOrigin(
+        "http://localhost:3000",
+        "lan",
+        "http://localhost:8090",
+        "localhost:3000",
+        { first: 3000, last: 3099 },
+      ).ok,
+    ).toBe(true);
+  });
+});
+
+describe("the agent-app port guard", () => {
+  const apps = { first: 3000, last: 3099 };
+
+  test("a loopback Origin on a configured agent-app port is refused", () => {
+    const narrow = { first: 4100, last: 4119 };
+    expect(
+      checkUpgradeOrigin(
+        "http://localhost:4100",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        narrow,
+      ).ok,
+    ).toBe(false);
+    expect(
+      checkUpgradeOrigin(
+        "http://localhost:4119",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        narrow,
+      ).ok,
+    ).toBe(false);
+    // What the operator did not publish is not an agent app: 3005 is just a port on
+    // this machine, the same allowance the Vite dev server rides on.
+    expect(
+      checkUpgradeOrigin(
+        "http://localhost:3005",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        narrow,
+      ).ok,
+    ).toBe(true);
+  });
+
+  test("a shifted host range is guarded where the browser actually is", () => {
+    // A second stack on one machine moves only the host side (`AGENT_APPS_HOST_PORTS`),
+    // and a browser's Origin carries the port the user opened — the host one.
+    const shifted = { first: 3100, last: 3199 };
+    expect(
+      checkUpgradeOrigin(
+        "http://localhost:3105",
+        "lan",
+        "http://localhost:8091",
+        "localhost:8091",
+        shifted,
+      ).ok,
+    ).toBe(false);
+    expect(
+      checkUpgradeOrigin(
+        "http://localhost:3005",
+        "lan",
+        "http://localhost:8091",
+        "localhost:8091",
+        shifted,
+      ).ok,
+    ).toBe(true);
+  });
+
+  test("with the block off no loopback port is refused as an agent app", () => {
+    // Nothing is published, so no page an agent serves can be loaded by the user's
+    // browser at all — there is no range to refuse, and `null` is how the caller
+    // says so (`config.agentApps.published`).
+    expect(
+      checkUpgradeOrigin(
+        "http://localhost:3005",
+        "lan",
+        "http://localhost:8090",
+        "localhost:8090",
+        null,
+      ).ok,
+    ).toBe(true);
+    // Which is also the default for a caller that never heard of the block.
+    expect(
+      checkUpgradeOrigin("http://localhost:3005", "lan", "http://localhost:8090", "localhost:8090")
         .ok,
     ).toBe(true);
+    expect(apps.first).toBe(3000);
   });
 });

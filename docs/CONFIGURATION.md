@@ -590,14 +590,44 @@ because you were watching". One decision per line in the BFF log:
 
 ## Web apps agents serve
 
-Agents can run small web apps inside the app-server container. Only ports
-**3000-3099** are published, and they have **no authentication**.
+Agents can run small web apps inside the app-server container, and the ports
+that makes reachable from your network are **published only if you ask**. Nothing
+in front of those ports authenticates anybody, so the default publishes none: set
+`AGENT_APPS_PUBLISHED=on` to let agents serve URLs the network can reach.
 
 | Variable | Default | Effect |
 |---|---|---|
+| `AGENT_APPS_PUBLISHED` | `off` | `on` publishes the block, `off` publishes no agent-app port at all. Any other value is refused at boot — Compose by the missing name, the BFF by the value. |
+| `AGENT_APP_PORTS` | `3000-3099` | the range: what gets published and what agents are told, from the one variable (`$AGENT_APP_PORTS` in their shell, the container and host sides of the mapping, and the ports the BFF treats as agent apps). A port (`3005`) or a range (`3000-3009`); at most 1024 of them. |
+| `AGENT_APPS_BIND` | `0.0.0.0` | published interface, when published at all. Use the LAN IP to keep it off other interfaces, or `127.0.0.1` to keep it on the machine. |
 | `AGENT_APP_HOST` | unset | the address people open apps on, e.g. the server's LAN IP. Agents put it in the URLs they hand you; unset, they ask you to fill it in. |
-| `AGENT_APPS_BIND` | `0.0.0.0` | published interface. Use the LAN IP to keep it off other interfaces, or `127.0.0.1` to close it. |
-| `AGENT_APP_PORTS` | `3000-3099` | the range agents are told they may serve on. The published mapping beside it in `docker/compose.yml` is the same literal — widening one means widening the other, and a recreate to match. |
+| `AGENT_APPS_HOST_PORTS` | = `AGENT_APP_PORTS` | moves the host side alone, same length. A second stack on one machine uses it to sit beside the first; you probably do not need it. |
+
+The mechanism is not a plain `ports:` line: Compose cannot include a port mapping
+on a condition, so `docker/compose.yml` picks the block by name from
+`docker/agent-app-ports.yml`. Edit that file's comment before adding a third
+state.
+
+With the block off, agents are told it is off: the `serving-web-apps` skill they
+read is replaced by a stub that says so and names this variable, rather than
+naming ports that reach nobody.
+
+**Give the apps a different hostname from the app itself, or serve the app over
+https.** Cookies are scoped by host, not by port: with the app at
+`http://<host>:8090` and an agent's app at `http://<host>:3005`, the browser
+sends your session cookie to the agent's app, and the agent that wrote it can
+read the cookie off its own server. Set `AGENT_APP_HOST` to a name or address
+that is not the host in `PUBLIC_ORIGIN` (a second DNS name, or the bare IP when
+the app is opened by name), or put the app behind https — a `Secure` cookie is
+never sent over plain http. The BFF logs a warning at boot when the two share a
+plain-http host, and says out loud when an unauthenticated block is published by
+an instance that asks nobody for a credential (`SIGNIN=none`). Separately, a
+request that would change something is refused unless it comes from the app's own
+origin, so a page on an agent's port cannot act on the app through your browser
+even while the cookie is shared.
+
+Changing any of this recreates `app-server`: run
+`docker compose -f docker/compose.yml up -d` unscoped (by hand — an agent's playbook denies a bare `up`).
 
 **Give the apps a different hostname from the app itself, or serve the app over
 https.** Cookies are scoped by host, not by port: with the app at

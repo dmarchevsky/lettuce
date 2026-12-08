@@ -82,3 +82,53 @@ export async function installAgentSkills(
   }
   return installed;
 }
+
+/** The skill that teaches agents which ports the user's browser can reach. */
+export const SERVING_WEB_APPS_SKILL = "serving-web-apps";
+
+/**
+ * What is written in its place when no port block is published.
+ *
+ * Replaced rather than skipped, because the upstream file protocol has no delete: a
+ * copy installed while the block was on would keep telling every agent, forever, to
+ * serve on ports that reach nobody. The name stays — a skill's frontmatter `name`
+ * must match its directory — so this overwrites the old file instead of shadowing it.
+ */
+export const SERVING_WEB_APPS_OFF = `---
+name: serving-web-apps
+description: Load this BEFORE starting any web server, web app, API, dashboard or preview you think the user should open in a browser — this deployment publishes no ports for agent apps, so it says what to offer instead of starting a server the user cannot reach.
+---
+
+# Serving web apps is turned off on this deployment
+
+This instance publishes **no ports** for apps an agent serves. A server you start is
+reachable by you alone: the user cannot open it, whatever port you choose and whatever
+address you bind it to.
+
+So do not start one to show the user something. Instead:
+
+1. **Say that, and offer what works here** — the file or directory in the workspace so
+   they can run it, a screenshot, the transcript of what the page would have shown, a
+   terminal demo, or a public URL when the content can live somewhere public.
+2. **Name the switch** if they wanted the real thing: the operator sets
+   \`AGENT_APPS_PUBLISHED=on\` in \`docker/.env\` (with \`AGENT_APP_PORTS\` for the range)
+   and recreates the containers. Ask; do not assume.
+3. **Never hand out a URL you have not been able to check from outside.** A link to
+   \`http://localhost:3000\` or to a container address is a broken promise.
+`;
+
+/**
+ * The shipped skill tree as it should reach the agents right now: as written when the
+ * port block is published, with the serving skill replaced by its off stub when it is
+ * not. Pure, so the swap is testable without an app-server to write to.
+ */
+export function skillsForAgentAppBlock(
+  files: readonly SkillFile[],
+  published: boolean,
+): SkillFile[] {
+  if (published) return [...files];
+  const path = `${SERVING_WEB_APPS_SKILL}/SKILL.md`;
+  return files.map((file) =>
+    file.path === path ? { ...file, content: SERVING_WEB_APPS_OFF } : file,
+  );
+}

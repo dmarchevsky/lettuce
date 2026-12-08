@@ -2,7 +2,12 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installAgentSkills, readSkillTree } from "./agent-skills.ts";
+import {
+  installAgentSkills,
+  readSkillTree,
+  SERVING_WEB_APPS_OFF,
+  skillsForAgentAppBlock,
+} from "./agent-skills.ts";
 
 const root = mkdtempSync(join(tmpdir(), "agent-skills-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -53,5 +58,37 @@ describe("installAgentSkills", () => {
     );
     expect(count).toBe(1);
     expect(logs.some((m) => m.includes("not installed: app-server down"))).toBe(true);
+  });
+});
+
+describe("the shipped skill set", () => {
+  const serving = (files: { path: string; content: string }[]) =>
+    files.find((f) => f.path === "serving-web-apps/SKILL.md")?.content;
+
+  test("a published block installs serving-web-apps as written", () => {
+    const files = skillsForAgentAppBlock(readSkillTree(root), true);
+    expect(serving(files)).toBe("---\nname: serving-web-apps\n---\n");
+    expect(files.map((f) => f.path)).toEqual(readSkillTree(root).map((f) => f.path));
+  });
+
+  test("an unpublished block replaces serving-web-apps with the stub naming the variable", () => {
+    const files = skillsForAgentAppBlock(readSkillTree(root), false);
+    const doc = serving(files);
+    expect(doc).toBe(SERVING_WEB_APPS_OFF);
+    // It says what to do instead of naming ports no agent can use, and names the
+    // variable the operator sets. The frontmatter name still matches the directory,
+    // which is what lets this overwrite the old copy instead of shadowing it.
+    expect(doc).toContain("AGENT_APPS_PUBLISHED=on");
+    expect(doc).toContain("name: serving-web-apps");
+    expect(doc).not.toMatch(/:\d{4,5}\b.*reachable/);
+    // Same files, same order — only that one document's content differs.
+    expect(files.map((f) => f.path)).toEqual(readSkillTree(root).map((f) => f.path));
+  });
+
+  test("the skill that ships names the variable rather than a fixed range", () => {
+    const shipped = readSkillTree(new URL("../../docker/agent-skills", import.meta.url).pathname);
+    const doc = serving(shipped) ?? "";
+    expect(doc).toContain("$AGENT_APP_PORTS");
+    expect(doc).not.toMatch(/range \$AGENT_APP_PORTS \(3000-3099\)/);
   });
 });

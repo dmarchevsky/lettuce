@@ -338,7 +338,7 @@ validate_config() { # reads the associative array named $1 (CUR or VAL)
     host=${host%%/*}
     host=${host%%:*}
     if [ -n "${__V[AGENT_APP_HOST]:-}" ] && [ "${__V[AGENT_APP_HOST]:-}" = "$host" ]; then
-      caution "AGENT_APP_HOST equals the app's own host: browsers send your session cookie to every agent app on ports 3000-3099, which have no auth. Use a different hostname (or the bare IP) for one of the two."
+      caution "AGENT_APP_HOST equals the app's own host: browsers send your session cookie to every agent app on the published agent-app ports, which have no auth. Use a different hostname (or the bare IP) for one of the two."
     fi
   fi
 
@@ -601,7 +601,7 @@ if confirm_or_yes "Set up browser push notifications now?" n; then
   fi
 fi
 
-ask_p APPHOST AGENT_APP_HOST "Hostname agents' web apps (ports 3000-3099) are opened on — Enter to skip" "${CUR[AGENT_APP_HOST]:-}"
+ask_p APPHOST AGENT_APP_HOST "Hostname agents' web apps are opened on (they are published only with AGENT_APPS_PUBLISHED=on) — Enter to skip" "${CUR[AGENT_APP_HOST]:-}"
 if [ -n "$APPHOST" ] && [ "$APPHOST" != "$(getv PUBLIC_ORIGIN)" ]; then
   setv AGENT_APP_HOST "$APPHOST"
 fi
@@ -736,7 +736,7 @@ TMPF=$(mktemp "${ENV_FILE}.XXXXXX")
   fi
   if [ -n "$(getv AGENT_APP_HOST)" ]; then
     echo
-    echo "# Where agent-served web apps (ports 3000-3099, no auth) are opened."
+    echo "# Where agent-served web apps are opened (they are published only with AGENT_APPS_PUBLISHED=on)."
     echo "AGENT_APP_HOST=$(getv AGENT_APP_HOST)"
   fi
   if [ "${#CARRY[@]}" -gt 0 ]; then
@@ -749,7 +749,7 @@ TMPF=$(mktemp "${ENV_FILE}.XXXXXX")
   echo "#   tuning        SESSION_TTL_SECONDS, FRAME_BUFFER_SIZE, SHUTDOWN_DRAIN_TIMEOUT_SECONDS, RUNTIME_START_CACHE"
   echo "#   web search    SEARXNG_*, DDG_* (only when the search profile is on, and only to override)"
   echo "#   push          PUSH_VAPID_* (all three or none)"
-  echo "#   agent apps    AGENT_APP_HOST, AGENT_APPS_BIND"
+  echo "#   agent apps    AGENT_APP_HOST, AGENT_APPS_PUBLISHED, AGENT_APP_PORTS, AGENT_APPS_BIND"
 } > "$TMPF"
 
 if [ -f "$ENV_FILE" ]; then

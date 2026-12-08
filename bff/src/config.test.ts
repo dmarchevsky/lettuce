@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  agentAppsBootLine,
   assertSessionSecretIsStrong,
   enabledFeatureNames,
   googleWritesAllowed,
@@ -7,6 +8,7 @@ import {
   loadConfig,
   parseAllowedUsers,
   signinHasAddress,
+  unauthenticatedAgentAppsNotice,
 } from "./config";
 
 describe("hasProfile", () => {
@@ -579,6 +581,149 @@ describe("loadConfig context watchdog", () => {
   test("a share outside 0-1 is a config error", () => {
     withEnv({ CONTEXT_WATCHDOG_RATIO: "1.5" }, () => {
       expect(() => loadConfig()).toThrow(/CONTEXT_WATCHDOG_RATIO/);
+    });
+  });
+});
+
+describe("the agent-app port block", () => {
+  const base = {
+    PUBLIC_ORIGIN: "http://localhost:8090",
+    LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
+    SESSION_SECRET: "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p67",
+  };
+
+  function withEnv(extra: Record<string, string | undefined>, run: () => void): void {
+    const saved = { ...process.env };
+    try {
+      for (const [key, value] of Object.entries(extra)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      run();
+    } finally {
+      for (const key of Object.keys(process.env)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  }
+
+  function block(extra: Record<string, string | undefined> = {}) {
+    let result = null as unknown as ReturnType<typeof loadConfig>["agentApps"];
+    withEnv({ ...base, ...extra }, () => {
+      result = loadConfig().agentApps;
+    });
+    return result;
+  }
+
+  test("nothing is published unless it is asked for", () => {
+    const off = block();
+    expect(off.published).toBe(false);
+    // The range is still the documented default, and still read: `off` decides what
+    // is reachable, not whether the configuration has to make sense.
+    expect(off.host).toEqual({ first: 3000, last: 3099 });
+    expect(agentAppsBootLine(off)).toContain("not published");
+
+    const on = block({ AGENT_APPS_PUBLISHED: "on" });
+    expect(on.published).toBe(true);
+    expect(on.bind).toBe("0.0.0.0");
+    expect(on.host).toEqual({ first: 3000, last: 3099 });
+    expect(agentAppsBootLine(on)).toContain("host ports 3000-3099");
+  });
+
+  test("AGENT_APP_PORTS moves the container side and the host side together", () => {
+    const moved = block({ AGENT_APPS_PUBLISHED: "on", AGENT_APP_PORTS: "4100-4119" });
+    expect(moved.container).toEqual({ first: 4100, last: 4119 });
+    expect(moved.host).toEqual({ first: 4100, last: 4119 });
+    // A single port is a span of one, which is the narrowest block worth having.
+    const one = block({ AGENT_APPS_PUBLISHED: "on", AGENT_APP_PORTS: "3005" });
+    expect(one.host).toEqual({ first: 3005, last: 3005 });
+    expect(agentAppsBootLine(one)).toContain("host ports 3005 ");
+  });
+
+  test("AGENT_APPS_HOST_PORTS moves the host side alone", () => {
+    const shifted = block({
+      AGENT_APPS_PUBLISHED: "on",
+      AGENT_APPS_HOST_PORTS: "3100-3199",
+    });
+    // Agents bind and are told the container range; the browser reaches the host one.
+    expect(shifted.container).toEqual({ first: 3000, last: 3099 });
+    expect(shifted.host).toEqual({ first: 3100, last: 3199 });
+  });
+
+  test("an inverted range is refused naming the variable", () => {
+    withEnv({ ...base, AGENT_APP_PORTS: "3009-3000" }, () => {
+      expect(() => loadConfig()).toThrow(/AGENT_APP_PORTS is "3009-3000".*smaller port first/);
+    });
+  });
+
+  test("a range that is not a range is refused naming the variable", () => {
+    withEnv({ ...base, AGENT_APP_PORTS: "nonsense" }, () => {
+      expect(() => loadConfig()).toThrow(/AGENT_APP_PORTS is "nonsense".*neither a port/);
+    });
+  });
+
+  test("a range wider than the cap is refused", () => {
+    // Compose would publish every one of these before anything of ours ran.
+    withEnv({ ...base, AGENT_APP_PORTS: "1-65535" }, () => {
+      expect(() => loadConfig()).toThrow(/AGENT_APP_PORTS is "1-65535".*no more than 1024/);
+    });
+    withEnv({ ...base, AGENT_APP_PORTS: "3000-4023" }, () => {
+      expect(loadConfig().agentApps.host).toEqual({ first: 3000, last: 4023 });
+    });
+  });
+
+  test("a host range of another length is refused naming both", () => {
+    withEnv({ ...base, AGENT_APP_PORTS: "3000-3009", AGENT_APPS_HOST_PORTS: "4000-4900" }, () => {
+      expect(() => loadConfig()).toThrow(
+        /AGENT_APPS_HOST_PORTS is "4000-4900" while AGENT_APP_PORTS is "3000-3009"/,
+      );
+    });
+  });
+
+  test("a PUBLISHED that is neither on nor off is refused", () => {
+    // Compose refuses the same typo at parse time by failing to find the service;
+    // this is the copy that a host `bun run dev` still gets, and that says the values.
+    withEnv({ ...base, AGENT_APPS_PUBLISHED: "yes" }, () => {
+      expect(() => loadConfig()).toThrow(
+        /AGENT_APPS_PUBLISHED is "yes", which is not one of: on, off/,
+      );
+    });
+  });
+
+  test("a published block beside SIGNIN=none says it carries no auth of its own", () => {
+    withEnv(
+      { ...base, SIGNIN: "none", LETTA_HOST_BIND: "127.0.0.1", AGENT_APPS_PUBLISHED: "on" },
+      () => {
+        const config = loadConfig();
+        expect(unauthenticatedAgentAppsNotice(config)).toMatch(
+          /nothing in front of them.*SIGNIN=none/s,
+        );
+      },
+    );
+    // A bind that only the machine can reach is not the combination worth shouting about.
+    withEnv(
+      {
+        ...base,
+        SIGNIN: "none",
+        LETTA_HOST_BIND: "127.0.0.1",
+        AGENT_APPS_PUBLISHED: "on",
+        AGENT_APPS_BIND: "127.0.0.1",
+      },
+      () => {
+        expect(unauthenticatedAgentAppsNotice(loadConfig())).toBeNull();
+      },
+    );
+    // And a method that asks for a credential has already closed the app itself.
+    withEnv({ ...base, SIGNIN: "password", AGENT_APPS_PUBLISHED: "on" }, () => {
+      expect(unauthenticatedAgentAppsNotice(loadConfig())).toBeNull();
+    });
+  });
+
+  test("off means nothing is published and the note names the variable", () => {
+    withEnv({ ...base, SIGNIN: "none", LETTA_HOST_BIND: "127.0.0.1" }, () => {
+      const config = loadConfig();
+      expect(config.agentApps.published).toBe(false);
+      expect(unauthenticatedAgentAppsNotice(config)).toBeNull();
+      expect(agentAppsBootLine(config.agentApps)).toContain("AGENT_APPS_PUBLISHED=on");
     });
   });
 });
