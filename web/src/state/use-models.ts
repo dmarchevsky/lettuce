@@ -143,11 +143,11 @@ export function collapseThinkingLevels(entries: ModelEntry[]): ModelEntry[] {
 /**
  * Keep only the handles the backend reports as served, in the order it gave
  * them. A handle with no catalog entry still gets listed — availability is
- * authoritative, the curated catalog is only presentation.
+ * authoritative, the curated catalog is only presentation. Takes collapsed rows,
+ * one per handle.
  */
-function filterToAvailable(entries: ModelEntry[], handles: string[]): ModelEntry[] {
-  const collapsed = collapseThinkingLevels(entries);
-  const byHandle = new Map(collapsed.map((entry) => [entry.handle, entry]));
+function filterToAvailable(rows: ModelEntry[], handles: string[]): ModelEntry[] {
+  const byHandle = new Map(rows.map((entry) => [entry.handle, entry]));
   const seen = new Set<string>();
   return handles.flatMap((handle) => {
     if (seen.has(handle)) return [];
@@ -197,17 +197,21 @@ export function useModels(session: SessionApi): ModelsApi {
         );
 
         const handles = response?.available_handles;
+        // Collapsed before availability is applied rather than inside it: a backend
+        // that reports no availability (or whose lookup failed) still sent one model
+        // as five entries, and its levels have to survive that path too.
+        const rows = collapseThinkingLevels(entries);
 
         if (Array.isArray(handles)) {
           setModels(
             filterToAvailable(
-              entries,
+              rows,
               handles.filter((h): h is string => typeof h === "string"),
             ),
           );
           setAvailability("filtered");
         } else {
-          setModels(entries);
+          setModels(rows);
           setAvailability(handles === null ? "lookup-failed" : "not-reported");
         }
         if (response?.error) setError(response.error);
@@ -265,25 +269,37 @@ export function useCurrentModel(
   const seq = useRef(0);
 
   const read = useCallback(async () => {
-    if (!ready || !agentId) return;
+    // Taken before the early return: leaving a scope has to invalidate whatever its
+    // read has in flight, even when the scope arrived at has nothing to read.
     const mine = ++seq.current;
+    if (!ready || !agentId) return;
+    // Whether anything answered, so a failed read cannot overwrite a value that was
+    // read a moment ago: a rejected request is not the app-server saying "no level".
+    let answered = false;
     try {
       const [agent, conversation] = await Promise.all([
         request<{ agent?: Record<string, unknown> | null }>("agent_retrieve", {
           agent_id: agentId,
         })
-          .then((response) => response?.agent ?? null)
+          .then((response) => {
+            answered = true;
+            return response?.agent ?? null;
+          })
           .catch(() => null),
         conversationId && conversationId !== "default"
           ? request<{ conversation?: Record<string, unknown> | null }>("conversation_retrieve", {
               conversation_id: conversationId,
             })
-              .then((response) => response?.conversation ?? null)
+              .then((response) => {
+                answered = true;
+                return response?.conversation ?? null;
+              })
               .catch(() => null)
           : Promise.resolve(null),
       ]);
       if (seq.current !== mine) return;
       const own = (conversation as { model?: unknown } | null | undefined)?.model;
+      if (!answered && typeof own !== "string") return;
       setHandle(
         typeof own === "string" && own
           ? own
@@ -291,7 +307,7 @@ export function useCurrentModel(
       );
       setThinking(resolveThinking(agent, conversation));
     } catch {
-      // Non-fatal: the picker simply shows no active entry.
+      // Non-fatal: the picker keeps showing whatever it last read.
     }
   }, [ready, agentId, conversationId, request]);
 

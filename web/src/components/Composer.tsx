@@ -147,12 +147,6 @@ function fitToContent(textarea: HTMLTextAreaElement, manual: boolean): void {
 }
 
 /**
- * The single control surface for a turn: the textarea plus one row of controls
- * beneath it. Everything that used to sit in a chip row above the transcript
- * lives here instead — on a phone that row cost a whole line of vertical space
- * and put the model picker as far from the input as it could be.
- */
-/**
  * What the model button says out loud: the model, and the thinking level running
  * with it when one is stored. Kept as a function so the tooltip and the accessible
  * name cannot drift apart, and so an unknown level says its own name rather than
@@ -163,6 +157,12 @@ export function modelDescription(label: string | null, level: string | null): st
   return level ? `Model: ${label} · ${level}` : `Model: ${label}`;
 }
 
+/**
+ * The single control surface for a turn: the textarea plus one row of controls
+ * beneath it. Everything that used to sit in a chip row above the transcript
+ * lives here instead — on a phone that row cost a whole line of vertical space
+ * and put the model picker as far from the input as it could be.
+ */
 export function Composer({
   disabled,
   processing,

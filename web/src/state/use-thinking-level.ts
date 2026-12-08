@@ -27,9 +27,12 @@ export interface ThinkingInForce {
 export const NO_THINKING: ThinkingInForce = { effort: null, source: "none" };
 
 /**
- * The words for a level, matching the suffix the app-server itself puts in its
- * status line (`formatEffortSuffix`, `commands/model-toolset.ts`) so the terminal
- * and the browser do not name the same tier differently.
+ * The words for a level in the sheet. These are ours, not the app-server's: its own
+ * status suffix (`formatEffortSuffix`, `commands/model-toolset.ts`) says
+ * "No Reasoning" for `none`, prints `minimal` and an unknown tier raw, and folds
+ * `xhigh` into "Max" on an Anthropic model without a distinct tier. A row that said
+ * "No Reasoning" would be the longest row in the list to say what "Off" says, so the
+ * picker words it for the control; the tier names still line up one-to-one.
  */
 const LABELS: Record<string, string> = {
   none: "Off",
@@ -51,20 +54,39 @@ export function thinkingValueLabel(thinking: ThinkingInForce): string {
   return thinking.effort ? thinkingLabel(thinking.effort) : "Endpoint default";
 }
 
-/** The stored level in a `model_settings` object, in the order letta-code reads them. */
+/** A JSON object as a record, or null. Everything here decodes an untyped frame. */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** A stored level is a non-empty string or nothing. */
+function effort(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * The stored level in a `model_settings` object, in the order letta-code reads them
+ * (`reasoningForSettings`: `reasoning.reasoning_effort`, then `effort`, then
+ * `reasoning_effort`). Null means nothing stores one, which is not the same claim as
+ * the level `none`.
+ */
 export function readThinkingEffort(settings: unknown): string | null {
-  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return null;
-  const record = settings as Record<string, unknown>;
-  const nested = record.reasoning;
-  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
-    const nestedEffort = (nested as Record<string, unknown>).reasoning_effort;
-    if (typeof nestedEffort === "string" && nestedEffort.length > 0) return nestedEffort;
-  }
-  if (typeof record.effort === "string" && record.effort.length > 0) return record.effort;
-  if (typeof record.reasoning_effort === "string" && record.reasoning_effort.length > 0) {
-    return record.reasoning_effort;
-  }
-  return null;
+  const record = asRecord(settings);
+  if (!record) return null;
+  // Anthropic and Bedrock store "off" as `thinking: {type:"disabled"}` and write no
+  // effort key at all (`agent/modify.ts`), and upstream treats that as decisive over
+  // anything else present. Reading only the effort shapes would report a deliberate
+  // Off as "Endpoint default", which is a different claim about the same conversation.
+  // A `thinking: {type:"enabled", budget_tokens}` record names no tier, so it stays
+  // unlabelled rather than having one invented for it.
+  if (asRecord(record.thinking)?.type === "disabled") return "none";
+  return (
+    effort(asRecord(record.reasoning)?.reasoning_effort) ??
+    effort(record.effort) ??
+    effort(record.reasoning_effort)
+  );
 }
 
 /** Conversation settings win; the agent's are the fallback; nothing is the endpoint's call. */

@@ -109,3 +109,140 @@ describe("collapseThinkingLevels", () => {
     expect(rows.map((row) => row.levels.length)).toEqual([0, 0, 0]);
   });
 });
+
+/**
+ * The read-back half, against the real hook: the pair (model, level) a scope shows
+ * has to be what the app-server stores, and a read that fails is not the app-server
+ * saying anything at all.
+ */
+import { renderHook, settle } from "../test/harness.tsx";
+import { useCurrentModel, useModels } from "./use-models.ts";
+import type { SessionApi } from "./use-session.ts";
+
+interface World {
+  agent?: unknown;
+  conversation?: unknown;
+  /** When set, every request waits on it — how a test holds a read in flight. */
+  pending?: Promise<void>;
+  /** When true, every request rejects: the app-server is not answering. */
+  fail?: boolean;
+}
+
+/** One session per test: a new object each render would re-trigger the read forever. */
+function session(world: World): SessionApi {
+  return {
+    ready: true,
+    request: async (type: string) => {
+      if (world.pending) await world.pending;
+      if (world.fail) throw new Error("socket closed");
+      if (type === "agent_retrieve") return { agent: world.agent ?? null };
+      if (type === "conversation_retrieve") return { conversation: world.conversation ?? null };
+      return {};
+    },
+    send: () => {},
+  } as unknown as SessionApi;
+}
+
+function model(effort: string | null) {
+  return effort ? { reasoning: { reasoning_effort: effort } } : { provider_type: "ai-proxy" };
+}
+
+const mount = (world: World, agentId: string | null, conversationId: string | null) => {
+  const api = session(world);
+  return renderHook(
+    (props) =>
+      useCurrentModel(api, props.agentId as string | null, props.conversationId as string | null),
+    { agentId, conversationId },
+  );
+};
+
+describe("useCurrentModel", () => {
+  test("it reads the pair from the conversation, and from the agent when it has none", async () => {
+    const world: World = {
+      agent: { model: "p/agent-model", model_settings: model("high") },
+      conversation: { model: "p/conv-model", model_settings: model("low") },
+    };
+    const hook = await mount(world, "a1", "c1");
+    await settle();
+    expect(hook.current().handle).toBe("p/conv-model");
+    expect(hook.current().thinking).toEqual({ effort: "low", source: "conversation" });
+
+    // A thread that has never been switched stores neither, so both come from the
+    // agent — and neither label may stay behind from the conversation before it.
+    world.conversation = { id: "c2" };
+    hook.current().refresh();
+    await settle();
+    expect(hook.current().handle).toBe("p/agent-model");
+    expect(hook.current().thinking).toEqual({ effort: "high", source: "agent" });
+
+    // The virtual conversation is the agent itself.
+    const direct = await mount(world, "a1", "default");
+    await settle();
+    expect(direct.current().handle).toBe("p/agent-model");
+    expect(direct.current().thinking).toEqual({ effort: "high", source: "agent" });
+  });
+
+  test("a read that fails keeps the pair already on screen", async () => {
+    const world: World = {
+      agent: { model: "p/agent-model", model_settings: model("high") },
+      conversation: { model: "p/conv-model", model_settings: model("low") },
+    };
+    const hook = await mount(world, "a1", "c1");
+    await settle();
+    expect(hook.current().thinking.effort).toBe("low");
+
+    // The write worked and the toast said so; the re-read after it did not. Nothing
+    // answered, so nothing is known, so the label that was there stays.
+    world.fail = true;
+    hook.current().refresh();
+    await settle();
+    expect(hook.current().handle).toBe("p/conv-model");
+    expect(hook.current().thinking).toEqual({ effort: "low", source: "conversation" });
+  });
+
+  test("a late answer for a scope that was left never lands", async () => {
+    let release: () => void = () => {};
+    const world: World = {
+      conversation: { model: "p/late", model_settings: model("low") },
+      pending: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    };
+    const hook = await mount(world, "a1", "c1");
+    // Walked away before it answered, into a scope with nothing to read at all —
+    // which is the case a `cancelled` flag set in the effect would have missed.
+    await hook.render({ agentId: null, conversationId: null });
+    release();
+    await settle();
+    expect(hook.current().handle).toBeNull();
+    expect(hook.current().thinking).toEqual({ effort: null, source: "none" });
+  });
+});
+
+describe("useModels", () => {
+  test("a backend that reports no availability still gets its levels", async () => {
+    // Availability is about the provider, not the catalog. A backend that does not
+    // report it (or whose lookup failed) has still sent one model as five entries,
+    // and collapsing them is what makes the control exist at all — so it happens on
+    // that path too, rather than the sheet listing five identical names with no
+    // levels to choose between them.
+    const list = {
+      ready: true,
+      request: async () => ({ entries: QWEN }),
+      send: () => {},
+    } as unknown as SessionApi;
+    const hook = await renderHook(() => useModels(list));
+    await settle();
+    expect(hook.current().models.map((entry) => entry.handle)).toEqual([
+      "ai-proxy/Qwen3.8-Flash-Next",
+    ]);
+    expect(hook.current().models[0]?.levels.map((level) => level.effort)).toEqual([
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+    ]);
+    expect(hook.current().availability).toBe("not-reported");
+  });
+});

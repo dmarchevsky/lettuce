@@ -221,6 +221,10 @@ describe("the thinking disclosure", () => {
     const h = await sheet({ entries, available: ["p/Wide", "p/Narrow"], stored: "low" });
     await click(modelRow(h, "Narrow")!);
     expect(h.sent).toEqual([{ model_id: "narrow-low", model_handle: "p/Narrow" }]);
+    // …and the sheet agrees with itself afterwards: the disclosure still names the
+    // level, because the parent re-read it rather than trusting the click.
+    expect(value(h)).toBe("Low");
+    expect(markedTitles(h)).toEqual(["Low"]);
   });
 
   test("a model that cannot take the level is applied its own default, and says so", async () => {
@@ -235,5 +239,9 @@ describe("the thinking disclosure", () => {
     // actually applied, not the one that was lost.
     expect(h.sent).toEqual([{ model_id: "narrow-medium", model_handle: "p/Narrow" }]);
     expect(h.text(".toast")).toContain("Switched to Narrow · Medium");
+    // The header follows the answer: `High` is gone from this conversation, and a
+    // label left behind would be the same lie the feature exists to stop.
+    expect(value(h)).toBe("Medium");
+    expect(markedTitles(h)).toEqual(["Medium"]);
   });
 });

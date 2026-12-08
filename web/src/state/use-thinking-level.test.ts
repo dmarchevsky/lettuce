@@ -37,6 +37,18 @@ describe("readThinkingEffort", () => {
     expect(readThinkingEffort(null)).toBeNull();
     expect(readThinkingEffort("high")).toBeNull();
   });
+  test("an explicit off that is stored as a mode is read as off", () => {
+    // Anthropic and Bedrock write `thinking: {type:"disabled"}` for `none` and no
+    // effort key at all (`agent/modify.ts`), and upstream reads that mode as decisive
+    // (`reasoningForSettings`). Reading only the effort shapes would call a deliberate
+    // Off an untouched conversation, which is the one difference a user can see.
+    expect(readThinkingEffort({ provider_type: "anthropic", thinking: { type: "disabled" } })).toBe(
+      "none",
+    );
+    expect(readThinkingEffort({ thinking: { type: "disabled" }, effort: "low" })).toBe("none");
+    // A budget-shaped record names no tier, so nothing is invented for it.
+    expect(readThinkingEffort({ thinking: { type: "enabled", budget_tokens: 4096 } })).toBeNull();
+  });
 });
 
 describe("resolveThinking", () => {
@@ -60,7 +72,7 @@ describe("resolveThinking", () => {
 });
 
 describe("the words the sheet says", () => {
-  test("level labels match the suffix the app-server puts in its own status line", () => {
+  test("the level names are the sheet's own words, one per tier", () => {
     expect(thinkingLabel("none")).toBe("Off");
     expect(thinkingLabel("minimal")).toBe("Minimal");
     expect(thinkingLabel("low")).toBe("Low");
