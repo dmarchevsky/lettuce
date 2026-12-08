@@ -34,3 +34,6 @@ docker/secrets/
 .pi/local-secrets/
 # OpenSpec changes live in .dev-flow/<slug>/plan/ (dev-flow stages them here only to run the CLI)
 openspec/changes/
+
+# Python bytecode from the sidecar guard run on the host
+__pycache__/

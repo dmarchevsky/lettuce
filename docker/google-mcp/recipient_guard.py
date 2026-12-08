@@ -10,8 +10,9 @@ request Google would act on, so recipients workspace-mcp derives on its own
 What delivers mail, and so what is checked:
   * Gmail `messages.send`: every To/Cc/Bcc address of the raw message;
   * Gmail filters: a `forward` action;
-  * Calendar events: attendees (an invitation is an email), and whoever an
-    update, delete or RSVP notifies.
+  * Calendar events: attendees (an invitation is an email), and whoever an update, delete, RSVP or
+    move notifies. A move that notifies nobody is allowed — moving an event between the user's own
+    calendars mails nobody — but the event is read first, so an auto-declining one still stops.
 
 Fail closed: a mutating Gmail or Calendar request this module does not know is
 refused, so a workspace-mcp upgrade that starts calling a new endpoint is
@@ -100,6 +101,31 @@ class Allowed:
 
 def refused(what, addresses):
     return f"Refused: {what} {', '.join(addresses)}, not on the allowed recipients list ({SETTINGS_HINT})."
+
+
+def event_url(uri):
+    """The URL of the event a request is about.
+
+    A move's URL ends with the action (`…/events/<id>/move`), which is not the event's own URL, so a
+    guard that fetched the request URI as-is would read a 404 where it needed the event.
+    """
+    parts = urlsplit(uri)
+    path = parts.path
+    # Trim the action word only where a move actually is one: there has to be an event id in front
+    # of it. A caller types any event id it likes, so `…/events/move` — an event called "move" — is
+    # a shape that exists, and trimming that word on its own would turn it into the *list* endpoint,
+    # whose payload carries no organizer and no attendees, so a notifying change would be judged
+    # against nobody and allowed.
+    if path.endswith("/move") or path.endswith("/move/"):
+        head = path.rstrip("/")[: -len("/move")].rstrip("/")
+        steps = [step for step in head.split("/") if step]
+        if len(steps) >= 2 and steps[-2] == "events":
+            path = head
+    # An id is left escaped the way it arrived, while `_segments` unquotes. Every shape where those
+    # two disagree — an id carrying an encoded slash, a doubled separator — ends up reading something
+    # that is not the event, and an event the guard cannot read is refused: the mistake can cost a
+    # change, never mail someone.
+    return parts._replace(path=path, query="", fragment="").geturl()
 
 
 def _segments(path, prefix):
@@ -277,6 +303,25 @@ def decide_calendar(method, segments, query, body, allowed, fetch_event):
         outside = allowed.outside(_attendee_emails(payload))
         return refused("inviting", outside) if outside else None
 
+    if method == "POST" and len(tail) == 2 and tail[1] == "move":
+        # events.move changes which calendar owns the event. workspace-mcp defaults a move's
+        # notifications to "none", so the everyday move between the user's own calendars addresses
+        # nobody and is allowed — but the event is still read, because a moved event declines whatever
+        # it now overlaps, and because a move that does notify notifies the same people an update would.
+        existing = fetch_event()
+        if existing is None:
+            return "Refused: the event could not be read to check whether it declines or notifies."
+        if _auto_declines(existing):
+            return AUTO_DECLINE_REFUSAL
+        if not _notifies(query):
+            return None
+        own = _self_emails(existing)
+        organizer = (existing.get("organizer") or {}).get("email")
+        everyone = [*_attendee_emails(existing), *([organizer] if organizer else [])]
+        notified = [address for address in everyone if address.lower() not in own]
+        outside = allowed.outside(notified)
+        return NOTIFY_REFUSAL.format(who=", ".join(outside), hint=SETTINGS_HINT) if outside else None
+
     if len(tail) == 1 and method in ("PATCH", "PUT", "DELETE"):
         existing = fetch_event()
         if existing is None:
@@ -374,7 +419,7 @@ def install(entries, own=None):
 
     def guarded(self, uri, method="GET", body=None, headers=None, *args, **kwargs):
         def fetch_event():
-            event_uri = urlsplit(uri)._replace(query="", fragment="").geturl()
+            event_uri = event_url(uri)
             try:
                 response, content = original(self, event_uri, "GET")
             except Exception:

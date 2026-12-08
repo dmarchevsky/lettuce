@@ -535,7 +535,10 @@ are unset.
 When Gmail can send or Calendar can create events, Settings also offers **Allowed
 recipients**: addresses and whole `@domain`s that agents may email or invite. The
 Google sidecar enforces it on every request it makes, so an agent cannot get
-around it by calling the sidecar directly; empty means anyone.
+around it by calling the sidecar directly; empty means anyone. What an agent does
+by itself is quiet by default — answering an invitation and moving an event mail
+nobody — and a change that would reach an address off that list is refused with
+the way to retry it without telling anyone.
 
 | Variable | Default | Effect |
 |---|---|---|

@@ -40,9 +40,9 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
      installs `recipient_guard.py` on `google_auth_httplib2.AuthorizedHttp.request`, the one call
      every credentialed request goes through, batches included. It reads what Google would act
      on: every To/Cc/Bcc of a `messages.send` raw message (so reply-all and forwards are
-     covered), a filter's `forward`, event attendees, and who a calendar patch/delete/RSVP
-     notifies (it GETs the event first). Unknown mutating Gmail/Calendar requests are refused,
-     so a version bump that adds an endpoint fails closed. The connected account itself is
+     covered), a filter's `forward`, event attendees, and who a calendar patch/delete/RSVP/move
+     notifies (for those it GETs the event behind the URL first). Anything else mutating that
+     Gmail or Calendar shape is refused, so a version bump that adds an endpoint fails closed. The connected account itself is
      always allowed. Its tests run in the image build (`docker/google-mcp/tests/`, also built by
      CI's `image` job) against the installed version — on a `WORKSPACE_MCP_VERSION` bump, also
      re-read which mutating calls `gmail/` and `gcalendar/` make.
@@ -81,9 +81,21 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
 - **Agents use Google through native tools, not the skill** (`bff/src/google/tools.ts`, the
   `lettuce-google-tools.mjs` mod): `gmail_search`, `gmail_read`, `calendar_events`,
   `calendar_freebusy`, `tasks_list`, `contacts_list`, `contacts_get` (reads, never ask) and
-  `gmail_send`, `gmail_draft`, `calendar_event`, `tasks_update`, `contacts_update` (writes,
-  `approval: "ask"`). Each is a compact schema mapped onto one workspace-mcp tool — its own
+  `gmail_send`, `gmail_draft`, `calendar_event`, `calendar_out_of_office`, `tasks_update`,
+  `task_lists_update`, `contacts_update` (writes, `approval: "ask"`). Each is a compact schema
+  mapped onto one workspace-mcp tool — its own
   schemas are large (`manage_event` has 32 parameters) and would ride in every turn's prefill.
+  **The quiet defaults are the contract**, because upstream is loud where the recipient policy
+  refuses: an RSVP sends `send_updates: "none"` unless the caller insists (it otherwise mails every
+  attendee) and a move never notifies at all — a move that asks to notify would only pass the guard
+  when every address it notifies is on the list, so the curated tool does not offer it; a
+  delete sends `only_if_no_attendees: true` until the caller passes `ignore_attendee_guard`,
+  `calendar_out_of_office` pins `auto_decline_mode: "declineNone"` and never offers the decline
+  mode at all (upstream declines every conflicting invitation, which mails each organizer), and
+  `tasks_list` always passes `max_results` (default 200) because upstream silently caps at 20 and
+  signals the cut only as a page token no caller can use. `task_lists_update` maps `rename` to
+  upstream's `update`; its `delete` and `clear_completed` are refused at the `tasks:manage` level
+  although the OAuth scope is identical — level-gated actions, so the description says so.
   **Access control is unchanged:** a curated tool is registered only if the tool it maps to is
   in the sidecar's current `tools/list`, which `--permissions` and the granted scopes already
   filter, so read-only Gmail never shows `gmail_send`. `user_google_email` never reaches the model
@@ -128,9 +140,13 @@ Loaded from `AGENTS.md`. The sidecar is reachable by anything in the container; 
   also went additive-only where we touch it: Gmail sends and drafts gained `priority`,
   `manage_contact` gained contact photos (`set_photo`/`delete_photo`, `photo_base64` and a
   server-side `file_path` the flag above hides), and `manage_event` gained a `move` action (with
-  `only_if_no_attendees`) whose `events/<id>/move` endpoint the guard does not model — so a move is
-  **refused** while an allowed-recipients list is set, like sharing. None of it is exposed by a
-  curated tool; that is a change of its own. The trap this leaves: our table is now **narrower**
+  `only_if_no_attendees`). A move is modelled now: the guard reads the event behind
+  `events/<id>/move`, lets a quiet one through, refuses one that would auto-decline whatever the new
+  window now overlaps, and judges a notifying one by the addresses it notifies — so the old blanket
+  refusal of moves, and the v0.54.8 changelog line saying it, no longer hold. `calendar_event`
+  exposes the move, the RSVP answer and the guest guard, next to reply-all and Out of Office. What
+  upstream added and nothing curated sends: Gmail `priority` and contact photos; that is a change of
+  its own. The trap this leaves: our table is now **narrower**
   than upstream's, and the sidecar filters with upstream's — so the day a listed tool starts
   *requiring* `contacts.other.readonly`, it will be offered and fail. That is the moment to mirror
   the row and say in the changelog that Contacts needs a reconnect. Everything else Google

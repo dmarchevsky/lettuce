@@ -135,8 +135,9 @@ same account without revoking it, and SHALL revoke only a credential belonging t
 
 An allowed-recipients list, when set, SHALL be enforced by a guard installed inside the workspace-mcp
 process at the one call every credentialed request makes — covering every To/Cc/Bcc of a send, a
-filter's forward, event attendees and who a calendar change notifies — and an unrecognised mutating
-Gmail or Calendar request SHALL be refused. A BFF-side check SHALL NOT be the control.
+filter's forward, event attendees, and who a calendar change or event move notifies — and
+an unrecognised mutating Gmail or Calendar request SHALL be refused (`recipient_guard.py`). A BFF-side
+check SHALL NOT be the control.
 
 #### Scenario: A send outside the list
 
@@ -155,6 +156,18 @@ Gmail or Calendar request SHALL be refused. A BFF-side check SHALL NOT be the co
 - **WHEN** `allowedRecipients` is empty
 - **THEN** no restriction applies — which is why a grant that can invite attendees can mail any address
   even with Gmail read-only
+
+#### Scenario: A move that notifies nobody is not a mail
+
+- **WHEN** an agent moves an event to another calendar and notifications are off, which is what the
+  curated tool sends
+- **THEN** the guard allows it: the move changes which calendar owns the event and addresses nobody
+
+#### Scenario: A move that would notify is checked like any notified change
+
+- **WHEN** the same move asks to notify
+- **THEN** whoever the event would notify is checked against the list and the request is refused when
+  one of them is off it, with the retry that changes the event without telling anyone
 
 ### Requirement: The sidecar listens only when the policy says so, and its configuration is unreadable by agents
 
@@ -245,3 +258,146 @@ who did not ask for it. (Refusing Google writes while the sign-in method authent
   out, writes refused, no client saved) it lands on Settings → Google Workspace, which says why
 - **AND** Google's redirect back is accepted on its `state` alone, so a redirect URI on another origin
   still completes
+
+### Requirement: The curated mail tools can reply-all, quote and forward
+
+`gmail_send` SHALL accept `reply_all`, whose recipients the sidecar derives from the thread, and
+`quote_original` (off unless asked), and `gmail_draft` SHALL accept `forward_message_id`, so the everyday
+mail jobs need no general-bridge call. Addresses the sidecar derives itself pass the recipient guard
+like any other (`bff/src/google/tools.ts`).
+
+#### Scenario: Reply-all within the policy
+
+- **WHEN** an agent replies to a conversation with `reply_all` and that thread's id
+- **THEN** the derived To/Cc are the addresses the send carries, so one of them off the allowed list is
+  refused before Google sees it
+
+#### Scenario: Nothing is quoted unless asked
+
+- **WHEN** a reply is sent without asking for the quote
+- **THEN** the body carries only what the agent wrote
+
+#### Scenario: A forward stays a draft until the user sends it
+
+- **WHEN** an agent forwards a message it was asked to forward
+- **THEN** it is saved as a draft — which mails nobody — and the user sends it
+
+### Requirement: Mail reads keep links and arrive bounded
+
+`gmail_read` SHALL keep the URLs a plain-text conversion would drop and SHALL cap how much of one message
+arrives at a time, with a continuation the agent can follow, so a single long message cannot fill a
+turn's context (`bff/src/google/tools.ts`).
+
+#### Scenario: A link is actionable
+
+- **WHEN** an agent reads a message whose HTML body carried links its text part did not
+- **THEN** the links appear in what it reads
+
+#### Scenario: A long body comes in pages
+
+- **WHEN** a message body is longer than the page the tool asks for
+- **THEN** the answer is capped and says where the next page begins
+
+### Requirement: An agent answers an invitation without mailing anyone by default
+
+`calendar_event` SHALL offer `action: "rsvp"` with a response and an optional note, and SHALL ask for no
+notifications by default: upstream notifies everyone on an RSVP unless told otherwise, and the everyday
+answer is a silent one (`bff/src/google/tools.ts`).
+
+#### Scenario: A silent yes
+
+- **WHEN** an agent RSVPs accepted without asking to notify
+- **THEN** the attendee entry shows accepted and no mail leaves the account
+
+#### Scenario: A note that would reach somebody off the list
+
+- **WHEN** an RSVP carries a note and the event's organizer is not an allowed recipient
+- **THEN** the guard refuses it, because the organizer sees the note, and names the retry without it
+
+### Requirement: Event edits stay on the asked-for occurrence and refuse to delete a meeting
+
+`calendar_event` SHALL pass `this_and_following` for an update to one instance of a recurring series and
+SHALL default `only_if_no_attendees` on for delete, so an agent cannot delete an event with guests or
+silently split a series it was not asked to split (`bff/src/google/tools.ts`).
+
+#### Scenario: Deleting an event with guests is refused
+
+- **WHEN** a delete is attempted on an event listing attendees besides the calendar owner
+- **THEN** it is refused with the reason, and the retry that drops the guard is named
+
+#### Scenario: A recurring series cannot be guarded
+
+- **WHEN** the guard is asked of a recurring series
+- **THEN** the delete is refused, because no one can check every instance of it, rather than the whole
+  series going
+
+#### Scenario: One instance onward
+
+- **WHEN** an update says this and following on a recurring instance
+- **THEN** the series is split at that instance and the earlier occurrences keep what they were
+
+### Requirement: An event moves between calendars without notifying by default
+
+`calendar_event` SHALL offer `action: "move"` with a destination calendar and SHALL default its
+notifications to off, matching what upstream itself defaults for a move
+(`bff/src/google/tools.ts`, `gcalendar`'s `manage_event`).
+
+#### Scenario: Move an event to a personal calendar
+
+- **WHEN** an agent moves one of the user's own events to another of their calendars
+- **THEN** the event lands on the destination calendar and no attendee is mailed
+
+### Requirement: An agent sets and clears an Out of Office window
+
+A curated tool SHALL create, list and delete Out of Office events with **automatic declining pinned off**:
+upstream defaults to declining every conflicting invitation, and a decline mails each organizer whose
+meeting conflicts (`bff/src/google/tools.ts`, `docker/google-mcp/recipient_guard.py`).
+
+#### Scenario: Away Monday through Wednesday
+
+- **WHEN** an agent sets the user out of office for a range
+- **THEN** a primary-calendar Out of Office event exists, auto-declining is off, and nothing is mailed
+
+#### Scenario: Back at the desk
+
+- **WHEN** the user says they are back
+- **THEN** the agent lists the Out of Office windows and deletes the one it made
+
+#### Scenario: Auto-decline is not on offer
+
+- **WHEN** an agent looks for a way to decline conflicting invitations automatically
+- **THEN** the curated tool has no such option, and asking for it through the bridge is refused while an
+  allowed-recipients list is set
+
+### Requirement: Task listings arrive complete and filtered
+
+`tasks_list` SHALL ask for more than upstream's 20-task default and SHALL pass the due-window and hidden
+filters, so a task list is not silently truncated and "what is due this week" is answered by the API
+rather than by reading everything (`bff/src/google/tools.ts`).
+
+#### Scenario: A list longer than twenty
+
+- **WHEN** a task list holds more open tasks than the tool's page
+- **THEN** they arrive up to the cap the tool states, instead of twenty and a token no caller can use
+
+#### Scenario: Due before Friday
+
+- **WHEN** an agent asks what is due by a date
+- **THEN** the date window is sent to the API and not filtered by the model afterwards
+
+### Requirement: Task lists are managed through a curated tool
+
+A curated tool SHALL create, rename, delete a task list and clear its completed tasks, and its
+description SHALL say which of those need the `full` level: upstream refuses `delete` and
+`clear_completed` at `tasks:manage` while the OAuth scope is the same (`bff/src/google/tools.ts`,
+`auth/permissions.py`'s `SERVICE_DENIED_ACTIONS`).
+
+#### Scenario: A new list at the manage level
+
+- **WHEN** the tasks level is `manage` and an agent creates or renames a list
+- **THEN** the call goes through
+
+#### Scenario: Deleting a list needs full
+
+- **WHEN** the level is `manage` and an agent deletes a list or clears its completed tasks
+- **THEN** it is refused as not allowed at that level, and offered once the level is `full`

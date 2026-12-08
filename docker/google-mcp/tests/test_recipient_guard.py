@@ -216,7 +216,7 @@ class CalendarTest(unittest.TestCase):
         base = "https://www.googleapis.com/calendar/v3"
         for method, path in [
             ("POST", "calendars/primary/events/quickAdd?text=lunch"),
-            ("POST", "calendars/primary/events/ev1/move?destination=x"),
+            ("POST", "calendars/primary/events/ev1/somethingElse"),
             ("POST", "calendars/primary/acl"),
             ("POST", "calendars/primary/clear"),
             ("POST", "calendars/primary/events/watch"),
@@ -237,21 +237,43 @@ class CalendarTest(unittest.TestCase):
             self.assertIsNotNone(decide(method, f"{base}/{path}", "{}", ALLOWED, no_fetch), path)
         self.assertIsNone(decide("GET", f"{base}/calendars/primary/acl", None, ALLOWED, no_fetch))
 
-    def test_event_move_notifying_nobody_is_still_refused(self):
-        # workspace-mcp 2.9.0 gave manage_event a `move` action, and the endpoint it calls
-        # (events/<id>/move) takes sendUpdates from the caller. The guard does not model it, so a
-        # move is refused while a list is set whatever sendUpdates says. The quietest possible move
-        # is the case that could plausibly slip past; the URL generally is covered by
-        # test_unknown_calendar_writes_refused.
-        move = "https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1/move"
+    def test_move_notifying_nobody_is_allowed(self):
+        # workspace-mcp defaults a move's notifications to "none", and moving an event between the
+        # user's own calendars mails nobody, so it goes — guest off the list and all. The event is
+        # still read first (test_move_of_unreadable_event_refused).
+        existing = event(["me@example.net", "boss@corp.test"])
+        quiet = f"{EVENT}/move?destination=other@group.calendar.google.com&sendUpdates=none"
+        self.assertIsNone(decide("POST", quiet, None, ALLOWED, lambda: existing))
+
+    def test_move_that_notifies_is_checked_like_any_notified_change(self):
+        existing = event(["me@example.net", "boss@corp.test"])
+        moved = f"{EVENT}/move?destination=other@group.calendar.google.com"
+        self.assertIn("boss@corp.test", decide("POST", f"{moved}&sendUpdates=all", None, ALLOWED, lambda: existing))
+        # No sendUpdates is whatever Google defaults to, which notifies: fail closed.
+        self.assertIsNotNone(decide("POST", moved, None, ALLOWED, lambda: existing))
+
+    def test_move_among_allowed_attendees_may_notify(self):
+        existing = event(["me@example.net", "friend@example.com"])
+        self.assertIsNone(
+            decide("POST", f"{EVENT}/move?destination=other@group&sendUpdates=all", None, ALLOWED, lambda: existing)
+        )
+
+    def test_move_of_auto_declining_event_refused(self):
+        # A moved event declines whatever it now overlaps, and a decline mails every organizer whose
+        # meeting is affected — so this stays refused however quietly the move itself is asked for.
+        existing = event(
+            ["me@example.net"],
+            eventType="focusTime",
+            focusTimeProperties={"autoDeclineMode": "declineOnlyNewConflictingInvitations"},
+        )
+        reason = decide(
+            "POST", f"{EVENT}/move?destination=other@group&sendUpdates=none", None, ALLOWED, lambda: existing
+        )
+        self.assertIn("automatic declines", reason)
+
+    def test_move_of_unreadable_event_refused(self):
         self.assertIsNotNone(
-            decide(
-                "POST",
-                f"{move}?destination=other@group.calendar.google.com&sendUpdates=none",
-                "{}",
-                ALLOWED,
-                no_fetch,
-            )
+            decide("POST", f"{EVENT}/move?destination=other@group&sendUpdates=none", None, ALLOWED, lambda: None)
         )
 
     def test_calendar_quiet_writes_pass(self):
@@ -263,6 +285,39 @@ class CalendarTest(unittest.TestCase):
         self.assertIsNone(decide("POST", url, "{}", ALLOWED, no_fetch))
 
 
+class EventUrlTest(unittest.TestCase):
+    def test_a_move_url_is_not_the_event(self):
+        self.assertEqual(recipient_guard.event_url(f"{EVENT}/move?sendUpdates=x"), EVENT)
+        self.assertEqual(recipient_guard.event_url(f"{EVENT}/move/"), EVENT)
+        self.assertEqual(recipient_guard.event_url(f"{EVENT}?sendUpdates=none"), EVENT)
+        self.assertEqual(recipient_guard.event_url(f"{EVENT}/somethingElse"), f"{EVENT}/somethingElse")
+
+    def test_an_event_called_move_is_still_the_event(self):
+        # A caller types whatever event id it likes, so an event literally named "move" is a shape
+        # that exists. Reading the trailing word as the action would fetch the list endpoint
+        # instead, and a list payload has no organizer and no attendees to check against.
+        self.assertEqual(recipient_guard.event_url(f"{EVENTS}/move"), f"{EVENTS}/move")
+        self.assertEqual(recipient_guard.event_url(f"{EVENTS}/move?sendUpdates=all"), f"{EVENTS}/move")
+
+
+class RecordingHttp(HttpMockSequence):
+    """The canned transport, keeping the requests it answered.
+
+    googleapiclient's mock pops responses in order and never looks at the URI, so a guard reading
+    the wrong URL still sees the payload it wanted and passes. Recording the requests is the only
+    way a test can say *which* URL the guard read.
+    """
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.uris = []
+
+    def request(self, uri, *args, **kwargs):
+        # google_auth_httplib2 passes the method positionally; a default keeps the record honest.
+        self.uris.append((args[0] if args else kwargs.get("method", "GET"), uri))
+        return super().request(uri, *args, **kwargs)
+
+
 class InstalledTest(unittest.TestCase):
     """Through the real client stack: discovery client -> AuthorizedHttp -> guard."""
 
@@ -272,7 +327,9 @@ class InstalledTest(unittest.TestCase):
         self.assertTrue(recipient_guard.install(["friend@example.com"], own="me@example.net"))
 
     def service(self, name, version, responses):
-        http = google_auth_httplib2.AuthorizedHttp(Credentials(token="t"), http=HttpMockSequence(responses))
+        http = google_auth_httplib2.AuthorizedHttp(
+            Credentials(token="t"), http=RecordingHttp(responses)
+        )
         return build(name, version, http=http, static_discovery=True), http.http
 
     def test_send_to_unlisted_raises_and_reaches_nothing(self):
@@ -302,6 +359,51 @@ class InstalledTest(unittest.TestCase):
         with self.assertRaises(UserInputError) as caught:
             request.execute()
         self.assertIn("boss@corp.test", str(caught.exception))
+
+    def test_event_move_fetches_the_event_then_moves(self):
+        existing = json.dumps(event(["me@example.net", "boss@corp.test"]))
+        calendar, transport = self.service(
+            "calendar",
+            "v3",
+            [({"status": "200"}, existing), ({"status": "200"}, '{"id": "ev1"}')],
+        )
+        moved = (
+            calendar.events()
+            .move(
+                calendarId="primary",
+                eventId="ev1",
+                destination="other@group.calendar.google.com",
+                sendUpdates="none",
+            )
+            .execute()
+        )
+        self.assertEqual(moved, {"id": "ev1"})
+        self.assertEqual(transport.uris[0], ("GET", EVENT))
+        self.assertEqual(transport.uris[1][0], "POST")
+        self.assertEqual(transport._iterable, [])
+
+    def test_event_move_notifying_unlisted_raises_after_reading_the_event(self):
+        existing = json.dumps(event(["me@example.net", "boss@corp.test"]))
+        calendar, transport = self.service("calendar", "v3", [({"status": "200"}, existing)])
+        with self.assertRaises(UserInputError) as caught:
+            calendar.events().move(
+                calendarId="primary", eventId="ev1", destination="other@group", sendUpdates="all"
+            ).execute()
+        self.assertIn("boss@corp.test", str(caught.exception))
+        self.assertEqual(transport._iterable, [])
+
+    def test_an_event_called_move_is_read_as_the_event(self):
+        # The URL helper's mistake would be a fail-open, so prove it end to end: patching an event
+        # whose id is "move" reads that event, sees the off-list attendee it would notify, and refuses.
+        existing = json.dumps(event(["me@example.net", "boss@corp.test"]))
+        calendar, transport = self.service("calendar", "v3", [({"status": "200"}, existing)])
+        with self.assertRaises(UserInputError) as caught:
+            calendar.events().patch(
+                calendarId="primary", eventId="move", body={"summary": "x"}, sendUpdates="all"
+            ).execute()
+        self.assertIn("boss@corp.test", str(caught.exception))
+        self.assertEqual(transport.uris[0], ("GET", f"{EVENTS}/move"))
+        self.assertEqual(transport._iterable, [])
 
     def test_empty_list_installs_nothing(self):
         self.assertFalse(recipient_guard.install([], own="me@example.net"))
