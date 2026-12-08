@@ -5,6 +5,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.55.1-letta_0.34.93] - 2026-12-08
+
 ### Fixed
 - SearXNG 2026.12.4 → 2026.12.6 — the search sidecar behind `web_search`. A day of upstream data refreshes plus
   the one fix worth having: engine requests now carry a browser-shaped `Accept-Language` (upstream #7027, which
