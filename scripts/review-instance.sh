@@ -30,12 +30,36 @@ export COMPOSE_PROJECT_NAME="lettuce$DEV_FLOW_SUFFIX"
 export BFF_PORT="$DEV_FLOW_PORT"
 export LETTA_STATE_DIR="$DEV_FLOW_DATA"
 export BFF_IMAGE_TAG="dev$DEV_FLOW_SUFFIX"
-# agent web apps: the machine's block is 3000-3099 when it publishes at all; instance N
-# gets 3000+N*100 … Published on purpose even though the stack's own default is `off`: an
-# instance that cannot serve an agent app cannot review a change that touches the block
-# either, and the shifted host range keeps it clear of the machine's own stack beside it.
+# agent web apps: the machine's block is 3000-3099 when it publishes at all, so instance N
+# takes its own slice at 3000+N*100 … Published on purpose even though the stack's own
+# default is `off`: an instance that cannot serve an agent app cannot review a change that
+# touches the block either, and its own slice keeps it clear of the machine's stack beside
+# it.
+#
+# The slice fixes where the host ports start, not how wide the block is. A flow reviewing
+# the block itself may want a narrow one to click through, or the machine's own numbers, so
+# it pins `AGENT_APP_PORTS` (and optionally `AGENT_APPS_HOST_PORTS`) in this checkout's
+# gitignored `docker/.env`: unpinned, the host side is the slice's first `width` ports and
+# matches the container side in length — nothing before the BFF would notice a mismatch,
+# and a BFF that refuses to boot is an instance nobody can review on.
 export AGENT_APPS_PUBLISHED=on
-export AGENT_APPS_HOST_PORTS="$((3000 + offset * 100))-$((3099 + offset * 100))"
+pin=$(sed -n 's/^[[:space:]]*AGENT_APP_PORTS=//p' docker/.env 2>/dev/null | tail -1)
+hostpin=$(sed -n 's/^[[:space:]]*AGENT_APPS_HOST_PORTS=//p' docker/.env 2>/dev/null | tail -1)
+: "${pin:=${AGENT_APP_PORTS:-3000-3099}}"
+case "$pin" in
+  *-*) width=$(( ${pin##*-} - ${pin%%-*} + 1 )) ;;
+  *) width=1 ;;
+esac
+if [ "$width" -lt 1 ] || [ "$width" -gt 100 ]; then
+  echo "  a review instance's agent-app block is 1 to 100 ports wide (docker/.env pins: $pin)" >&2
+  exit 1
+fi
+base=$((3000 + offset * 100))
+if [ -z "$hostpin" ]; then
+  hostpin="$base-$((base + width - 1))"
+fi
+export AGENT_APP_PORTS="$pin"
+export AGENT_APPS_HOST_PORTS="$hostpin"
 # the machine's everyday profiles plus what the plan asked for — never `cloudflared`
 # or `telegram`: a second tunnel or bot poller on the same credentials steals the
 # machine's own traffic
