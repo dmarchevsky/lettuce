@@ -10,6 +10,7 @@ import {
   readMcpServers,
   renderMcpSettings,
 } from "../mcp/settings.ts";
+import { type FileResponse, fileCommand } from "../upstream/file-read-limit.ts";
 import type { DdgCaller } from "./ddg.ts";
 import { loadWebToolsSettings, retireSeededDdgMcp, saveWebToolsSettings } from "./install.ts";
 import { renderWebToolsMod } from "./mod.ts";
@@ -22,7 +23,11 @@ import {
   WEB_TOOLS_SETTINGS_LEGACY_PATH,
   WEB_TOOLS_SETTINGS_PATH,
 } from "./settings.ts";
-import { modErrorsFrom } from "./status.ts";
+import { modErrorsFrom, webToolsStatus } from "./status.ts";
+
+/** The BFF's own reading rule, spelled out here: content when answered, else absent. */
+const modText = (response: FileResponse) =>
+  "content" in response && typeof response.content === "string" ? response.content : null;
 
 const SEARXNG_JSON = {
   results: [
@@ -516,5 +521,58 @@ describe("modErrorsFrom", () => {
     expect(modErrorsFrom(report)).toEqual(["import: boom"]);
     expect(modErrorsFrom(null)).toEqual([]);
     expect(modErrorsFrom("garbage")).toEqual([]);
+  });
+});
+
+describe("a status read under upstream read pressure", () => {
+  /**
+   * The quiet half of the capacity bug, which no test covered: app-server refuses a
+   * `read_file` that arrives past its two slots (`file-commands.ts:675`), and this
+   * loader reads its files with `.catch(() => null)` — so the refusal read as "the
+   * mod is not installed" and Settings → Web search called a working reader
+   * unconfigured. The refusal is upstream answering for *someone else's* reads, so
+   * the only cure is to ask again: this refuses the first two commands outright,
+   * exactly as a full socket does, and nothing but the retry recovers from that.
+   */
+  function fullSocketAppServer(files: Record<string, string>, refusedFirst: number) {
+    let n = 0;
+    return {
+      request: <T extends { success?: boolean }>(payload: { type: string; path?: string }) => {
+        n++;
+        if (n <= refusedFirst) {
+          return Promise.resolve({
+            success: false,
+            error: "File read capacity reached",
+          } as unknown as T);
+        }
+        return Promise.resolve({
+          success: true,
+          content: files[payload.path as string] ?? null,
+        } as unknown as T);
+      },
+      newRequestId: () => `id-${n}`,
+    };
+  }
+
+  test("a refused read is retried, so a configured reader stays configured", async () => {
+    const waits: number[] = [];
+    const fileSend = fullSocketAppServer(
+      { "/root/.letta/mods/lettuce-web-tools.mjs": "export {}" },
+      2,
+    );
+    const read = (path: string) =>
+      fileCommand(
+        fileSend,
+        () => ({ type: "read_file", path, encoding: "utf8" }),
+        modText,
+        `read ${path}`,
+        { sleep: async (ms) => void waits.push(ms) },
+      );
+
+    const status = await webToolsStatus({ searxngUrl: null, ddgMcpUrl: null, read });
+
+    // One refusal each, then both answered: a refusal was retried, not believed.
+    expect(status.modInstalled).toBe(true);
+    expect(waits).toEqual([50, 50]);
   });
 });

@@ -37,6 +37,10 @@ BEHAVIOR_FILES=(
   # absent one turns a refused handshake into an uncaught exception), and its connect()
   # decides whether a failed handshake leaks the socket into every retry.
   "src/app-server-client.ts"
+  # The file-read cap bff/src/upstream/file-read-limit.ts is built to obey: it admits
+  # two concurrent read_file commands per connection and refuses a third with the exact
+  # string that file matches on. Renumber or reword it and Settings -> Telegram 502s again.
+  "src/websocket/listener/file-commands.ts"
   "src/websocket/listener/interrupts.ts"
   "src/websocket/listener/control-inputs.ts"
   # Hand-parsed in web/src/state/use-conversation.ts (readBackgroundProcesses):
