@@ -261,3 +261,58 @@ whatever the share. One conversation SHALL compact at most once a minute.
   error (`conversation-transcript` owns that rendering) and can run `/compact`, the same verb — while the
   only record of the attempt is the BFF log line saying it could not compact, and the next turn is refused
   again
+
+### Requirement: A conversation picks its model's thinking level in the model sheet
+
+A model whose `list_models` entries advertise thinking levels (their `updateArgs.reasoning_effort`) SHALL
+offer those levels in the conversation's Model sheet, beside the Toolset section and never in Settings, and
+the level in force SHALL be readable without opening the sheet. Enforcing path:
+`web/src/components/ModelPicker.tsx`, `web/src/state/use-models.ts`, `web/src/components/Composer.tsx`.
+
+#### Scenario: The model advertises levels
+
+- **WHEN** the Model sheet opens for a conversation whose model has entries carrying more than one
+  `reasoning_effort`
+- **THEN** a Thinking section names the level in force in its header and is collapsed on open, like Toolset
+- **AND** expanding it lists every level that model advertises, with the one in force marked
+
+#### Scenario: The model advertises none
+
+- **WHEN** the sheet opens for a model whose entries carry no `reasoning_effort`
+- **THEN** the sheet shows no Thinking section, because there is nothing to pick
+
+#### Scenario: Nothing has been chosen yet
+
+- **WHEN** neither the conversation nor the agent stores a thinking level for the model in force
+- **THEN** the Thinking section says so in its header (the endpoint's own default) and marks no level
+
+#### Scenario: Pick a level
+
+- **WHEN** the operator picks another level
+- **THEN** the BFF relays `update_model` for the conversation's runtime carrying that level's own
+  `model_id` with the plain `model_handle`, and the sheet and the composer then show the level the
+  app-server's `update_model_response.model_settings` reports, not one the browser assumed
+
+#### Scenario: The level reads back without opening the sheet
+
+- **WHEN** a thinking level is in force for the conversation on screen
+- **THEN** the composer's model button names model and level in its tooltip and accessible name, and its
+  visible label stays the model name alone
+
+### Requirement: Switching a conversation's model keeps the thinking level the new model offers
+
+Switching a conversation's model SHALL NOT drop a chosen thinking level silently: the level in force is
+re-applied where the new model advertises it, and where it does not, the level applied is that model's own
+default entry and the sheet names what was applied.
+
+#### Scenario: The new model offers the level in force
+
+- **WHEN** the operator switches to another model that advertises the level currently in force
+- **THEN** the `update_model` sent names that level's entry for the new model, and the level shown after
+  the switch is the same level
+
+#### Scenario: The new model does not offer it
+
+- **WHEN** the operator switches to a model that does not advertise the level in force
+- **THEN** the switch still succeeds, and the Thinking header shows the level actually applied rather than
+  the one that was lost

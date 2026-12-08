@@ -485,6 +485,17 @@ container recreate. A connection the app-server holds itself still discovers its
 own models, and a model of one that reports nothing keeps the same **Edit**
 action.
 
+**Thinking** on that same edit is what the conversation's model sheet is made of. letta-code mints
+one catalog entry per level a model supports, and the sheet lists exactly those under **Thinking**
+— the one in force named in its header, or *Endpoint default* while nobody has chosen. The row
+appears when the model's entries carry more than one level and not otherwise, so a model with
+nothing to choose gets no control: declaring **Thinking** is how an endpoint that reports nothing
+gets levels, and a model that discovers its own reports them without a declaration. The choice is
+stored on the conversation — on the agent, where a conversation is the virtual `default` scope —
+and read back from the app-server, so the sheet says what the endpoint agreed to rather than what
+was tapped, and the composer's model button carries the same level in its tooltip and accessible
+name.
+
 `VISION_PROVIDERS` remains as a **one-time seed** for existing installs: on the
 first boot with no store file yet, its entries are imported and the env is never
 read again. Per entry: `id` (lowercase, becomes the handle prefix — a provider
