@@ -11,6 +11,11 @@ import {
   savePinnedAgent,
 } from "../lib/agent-flags.ts";
 import type { AvatarPref } from "../lib/agent-tint.ts";
+import {
+  deleteConversationOnServer,
+  refreshDeletedConversations,
+  withoutDeleted,
+} from "../lib/conversation-deletions.ts";
 import { errorMessage, friendlyServerError } from "../lib/errors.ts";
 import { markFreshConversation } from "../lib/fresh-conversations.ts";
 import { upstreamReturned } from "../lib/link-status.ts";
@@ -257,6 +262,12 @@ export interface AgentsApi {
    */
   saveAgentCompaction: (agentId: string, record: Record<string, unknown>) => Promise<void>;
   deleteAgent: (agentId: string) => Promise<void>;
+  /**
+   * Deletes one conversation; rejects with the BFF's reason when it refuses, which is a
+   * conversation with an answer in flight. The transcript leaves the disk when the app-server
+   * next starts (`bff/src/conversations/deletions.ts`).
+   */
+  deleteConversation: (agentId: string, conversationId: string) => Promise<void>;
   /** Agent ids pinned to the top of every agent list; `agents` is already in that order. */
   pinned: ReadonlySet<string>;
   setPinned: (agentId: string, pinned: boolean) => Promise<void>;
@@ -335,7 +346,10 @@ export function useAgents(session: SessionApi): AgentsApi {
         const response = await request("conversation_list", {
           query: { agent_id: targetAgentId, limit: 100 },
         });
-        const list = readConversations(response);
+        // Deleted conversations are still listed by the app-server until its start-up step has
+        // removed them (there is no delete verb to make it forget), so the deletion record is
+        // what takes them out — here and in the hover-borrowed list, which uses the same filter.
+        const list = withoutDeleted(readConversations(response));
         setConversations(list);
         setConversationId((current) => {
           if (current && list.some((c) => c.id === current)) return current;
@@ -374,6 +388,12 @@ export function useAgents(session: SessionApi): AgentsApi {
   useEffect(() => {
     if (ready) void loadFlags();
   }, [ready, loadFlags]);
+
+  // Which conversations have been deleted is BFF state, read once at boot: the lists filter with
+  // it, and a delete on another device takes effect on this one at its next fetch.
+  useEffect(() => {
+    if (ready) void refreshDeletedConversations().catch(() => []);
+  }, [ready]);
 
   const setPinned = useCallback(
     async (target: string, pinned: boolean) => {
@@ -634,6 +654,26 @@ export function useAgents(session: SessionApi): AgentsApi {
     [request, refreshAgents],
   );
 
+  /**
+   * Delete one conversation. The BFF records it and queues the removal for the app-server's next
+   * start — the protocol cannot delete a conversation and upstream has refused one — so this
+   * returns before the bytes are gone, and the sheet says so. Rejects with the BFF's reason when
+   * it refuses, which is a conversation with an answer in flight.
+   */
+  const deleteConversation = useCallback(
+    async (targetAgentId: string, target: string) => {
+      await deleteConversationOnServer(targetAgentId, target);
+      setConversations((current) => current.filter((c) => c.id !== target));
+      // Deleting what you are reading lands you on another conversation rather than a blank
+      // transcript: clearing the selection lets the refetch below choose, as opening the agent
+      // does.
+      if (conversationId === target) setConversationId(null);
+      void refreshDeletedConversations().catch(() => []);
+      if (targetAgentId === agentId) await refreshConversations(targetAgentId);
+    },
+    [agentId, conversationId, refreshConversations],
+  );
+
   const createConversation = useCallback(async () => {
     if (!agentId) return;
     const response = await request<{ conversation?: { id?: string } }>("conversation_create", {
@@ -706,6 +746,7 @@ export function useAgents(session: SessionApi): AgentsApi {
     updateAgent,
     saveAgentCompaction,
     deleteAgent,
+    deleteConversation,
     pinned: pinnedSet,
     setPinned,
     archivedAgents: archivedSet,

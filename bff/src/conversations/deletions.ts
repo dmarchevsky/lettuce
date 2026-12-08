@@ -170,7 +170,7 @@ export class ConversationDeletions {
       return {
         ok: false,
         status: 409,
-        message: "is responding here; let the answer finish before deleting it",
+        message: "This conversation is responding here; let the answer finish before deleting it.",
       };
     }
     this.addRecord(conversationId, agentId);

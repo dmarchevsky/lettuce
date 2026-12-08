@@ -7,16 +7,22 @@ interface Props {
   busy: boolean;
   /** Runs an action with the list's busy flag held. */
   guard: (action: () => Promise<void>) => Promise<void>;
+  /** Ask to delete: the caller opens the confirm sheet, so one sheet serves both lists. */
+  onDelete: () => void;
   onClose: () => void;
 }
 
 /**
- * A conversation's ⋯ menu: Rename and Archive. One component for the phone
+ * A conversation's ⋯ menu: Rename, Archive and Delete. One component for the phone
  * switcher and the desktop sidebar, so the two lists offer the same actions.
  * The caller positions it (`.switcher-menu` is absolute) and decides what
  * closes it besides picking an item.
+ *
+ * Delete is a row like the others and never deletes by itself: it closes the menu and hands off
+ * to the sheet, which is where the person sees what the deletion takes. On the phone that makes
+ * the ⋯ press the only route to it — nothing about deleting a conversation is one swipe away.
  */
-export function ConversationMenu({ agents, conversation, busy, guard, onClose }: Props) {
+export function ConversationMenu({ agents, conversation, busy, guard, onDelete, onClose }: Props) {
   return (
     <div className="switcher-menu" role="menu">
       <button
@@ -44,6 +50,18 @@ export function ConversationMenu({ agents, conversation, busy, guard, onClose }:
       >
         <Icon name={conversation.archived ? "unarchive" : "archive"} />{" "}
         {conversation.archived ? "Unarchive" : "Archive"}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="danger"
+        disabled={busy}
+        onClick={() => {
+          onClose();
+          onDelete();
+        }}
+      >
+        <Icon name="trash" /> Delete…
       </button>
     </div>
   );
