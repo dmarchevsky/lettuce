@@ -197,7 +197,11 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
       parameters: {
         type: "object",
         properties: {
-          to: { type: "string", description: "Recipient address(es), comma-separated." },
+          to: {
+            type: "string",
+            description:
+              "Recipient address(es), comma-separated. Leave it out with reply_all, which derives them from the thread.",
+          },
           subject: { type: "string" },
           body: { type: "string", description: "Plain-text body." },
           cc: { type: "string", description: "Comma-separated (optional)." },
@@ -213,7 +217,7 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
             description: "Include the message being replied to as a quote (default false).",
           },
         },
-        required: ["to", "subject", "body"],
+        required: ["subject", "body"],
         additionalProperties: false,
       },
       approval: "ask",
@@ -223,12 +227,16 @@ export const CURATED_GOOGLE_TOOLS: readonly CuratedGoogleTool[] = [
       const to = str(args, "to");
       const subject = str(args, "subject");
       const body = typeof args.body === "string" ? args.body : undefined;
-      if (!to || !subject || body === undefined) return "`to`, `subject` and `body` are required.";
+      if (!subject || body === undefined) return "`subject` and `body` are required.";
       const replyAll = flag(args, "reply_all");
       // Upstream derives the reply-all recipients from the thread and refuses without one;
       // failing here says why in the same breath and saves the round trip.
       if (replyAll && !str(args, "thread_id"))
         return "`reply_all` needs the `thread_id` to derive the recipients from (see gmail_search).";
+      // With reply_all upstream replaces whatever `to` said with the derived recipients, so asking
+      // for it would only put an address on the approval card that is not the one that gets the mail.
+      if (!to && !replyAll)
+        return "`to` is required unless `reply_all` derives the recipients from `thread_id`.";
       return {
         tool: "send_gmail_message",
         arguments: defined({
