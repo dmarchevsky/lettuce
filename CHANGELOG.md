@@ -5,6 +5,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.57.1-letta_0.34.93] - 2026-12-08
+
 ### Fixed
 - **Settings → Telegram opens again instead of a 502.** Since the app-server began allowing only two
   simultaneous file reads, the pane's three reads made the third fail — and any file read the app is busy
