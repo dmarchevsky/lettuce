@@ -104,6 +104,13 @@ interface Props {
   modelsDisabled: boolean;
   /** The model in force for this conversation; shown on the button on desktop. */
   modelLabel: string | null;
+  /**
+   * The thinking level in force, labelled (`High`, `Off`) or null when nothing
+   * stores one. It is not painted on the button — the name already overflows 14ch
+   * on desktop and is hidden outright on a phone — but it is what the button says,
+   * so the level in force is readable without opening the sheet.
+   */
+  modelLevel: string | null;
   /** This conversation's past user messages, oldest first, for ↑/↓ recall. */
   history: readonly string[];
   /**
@@ -145,6 +152,17 @@ function fitToContent(textarea: HTMLTextAreaElement, manual: boolean): void {
  * lives here instead — on a phone that row cost a whole line of vertical space
  * and put the model picker as far from the input as it could be.
  */
+/**
+ * What the model button says out loud: the model, and the thinking level running
+ * with it when one is stored. Kept as a function so the tooltip and the accessible
+ * name cannot drift apart, and so an unknown level says its own name rather than
+ * leaving the button to imply the endpoint decides.
+ */
+export function modelDescription(label: string | null, level: string | null): string {
+  if (!label) return "Model for this conversation";
+  return level ? `Model: ${label} · ${level}` : `Model: ${label}`;
+}
+
 export function Composer({
   disabled,
   processing,
@@ -168,6 +186,7 @@ export function Composer({
   onOpenModels,
   modelsDisabled,
   modelLabel,
+  modelLevel,
   history,
   prefill,
   onPrefillApplied,
@@ -894,8 +913,8 @@ export function Composer({
               className="icon-button flat model-btn"
               disabled={modelsDisabled}
               onClick={onOpenModels}
-              title={modelLabel ? `Model: ${modelLabel}` : "Model for this conversation"}
-              aria-label={modelLabel ? `Model: ${modelLabel}` : "Model for this conversation"}
+              title={modelDescription(modelLabel, modelLevel)}
+              aria-label={modelDescription(modelLabel, modelLevel)}
             >
               <Icon name="model" />
               {modelLabel ? <span className="model-name">{modelLabel}</span> : null}
