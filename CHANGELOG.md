@@ -6,6 +6,12 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
+- **The specs now say how the BFF notices a dead app-server.** That keepalive shipped before this repo kept
+  specs, so the baseline said nothing about it: `bff-session-multiplexing` now records the protocol ping
+  every 20 s and the 45 s of silence that ends a connection, that the watchdog runs none when there is no
+  probe to make and ends the connection at once when a ping cannot be written, and that a shutdown drain is
+  never cut short by an expiry. Nothing changed in how the app behaves — each requirement is proven by a
+  test that shipped with the keepalive.
 - **OpenSpec now runs through dev-flow.** The playbook declares `specs = openspec`, so a flow's plan *is*
   its OpenSpec change: proposal, spec deltas and tasks are written under `.dev-flow/<slug>/plan/` and never
   committed, and the only thing that writes `openspec/specs/` is `flow spec sync`, which folds a change's
