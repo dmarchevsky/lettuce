@@ -8,13 +8,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [v0.57.1-letta_0.34.93] - 2026-12-08
 
 ### Fixed
-- **Nothing is published for agent web apps until you ask.** An install bound host ports 3000-3099 on every
-  interface, and nothing stood in front of them, so any device on the LAN could reach whatever an agent served
-  there — whether or not anyone was serving anything. The block now appears only with `AGENT_APPS_PUBLISHED=on`,
-  and one variable, `AGENT_APP_PORTS`, decides the range published, the range agents are told, and the ports the
-  app treats as agent apps. It used to change nothing: both the mapping and the app-server's own copy hardcoded
-  3000-3099, so a `docker/.env` that already set it now really moves the ports. Keep the range clear of
-  `BFF_PORT` — an overlapping range collides with the app's own published port.
+- **Settings → Telegram opens again instead of a 502.** Since the app-server began allowing only two
+  simultaneous file reads, the pane's three reads made the third fail — and any file read the app is busy
+  with could quietly read as missing.
 
 ## [v0.57.0-letta_0.34.93] - 2026-12-08
 

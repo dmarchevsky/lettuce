@@ -346,6 +346,13 @@ export function toPublicPending(entry: RawEntry): TelegramPendingSummary | null 
  * everything here is always read fresh, never cached. A read failure throws
  * (a missing file is `io.read` → null): a save that patched an empty store
  * after a swallowed error would overwrite real state.
+ *
+ * The three reads go one after another, not in parallel, and that is the pane's
+ * own protection rather than belt-and-braces: app-server admits two concurrent
+ * `read_file` commands per connection and refuses a third, so three at once is
+ * the one shape that is guaranteed to fail. Sequential, this call never needs
+ * more than one slot whatever else is in flight — and three loopback round trips
+ * on a pane that loads once per open is not a cost worth that risk.
  */
 export async function readChannelFiles(io: ChannelsIo): Promise<{
   accounts: RawEntry[];
@@ -354,11 +361,9 @@ export async function readChannelFiles(io: ChannelsIo): Promise<{
   /** The texts as read, so a write path can refuse a present-but-corrupt file. */
   raw: { accounts: string | null; routing: string | null; pairing: string | null };
 }> {
-  const [accounts, routing, pairing] = await Promise.all([
-    io.read(TELEGRAM_ACCOUNTS_PATH),
-    io.read(TELEGRAM_ROUTING_PATH),
-    io.read(TELEGRAM_PAIRING_PATH),
-  ]);
+  const accounts = await io.read(TELEGRAM_ACCOUNTS_PATH);
+  const routing = await io.read(TELEGRAM_ROUTING_PATH);
+  const pairing = await io.read(TELEGRAM_PAIRING_PATH);
   return {
     accounts: parseAccounts(accounts),
     routes: parseRoutes(routing),

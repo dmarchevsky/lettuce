@@ -186,6 +186,12 @@ import { UpdateChecker } from "./updates/check.ts";
 import { registerUpdatesRoutes } from "./updates/routes.ts";
 import { UpdateSettingsStore } from "./updates/settings.ts";
 import { remoteAppServerNotice, UpstreamConnection } from "./upstream/connection.ts";
+import {
+  type FileResponse,
+  fileCommand,
+  type SentFileCommand,
+  type UpstreamFileSend,
+} from "./upstream/file-read-limit.ts";
 import { readUiVersion } from "./version.ts";
 import { ddgCaller } from "./web-tools/ddg.ts";
 import { loadWebToolsSettings, retireSeededDdgMcp } from "./web-tools/install.ts";
@@ -532,27 +538,14 @@ async function installShippedSkills(): Promise<void> {
 }
 
 /**
- * One app-server file command, decided the same way everywhere: the payload when
- * it answered, `null` when the path is simply not there, and a thrown error
- * quoting what the app-server said for anything else.
- *
- * A missing path is the normal state of a fresh install — no settings file has
- * been written yet — so it is not a failure, and the rule belongs in one place:
- * a call site that gets it wrong turns a first boot into a 502, which is the kind
- * of bug only a new install ever sees.
+ * The BFF's own upstream round trip, with a `request_id` mint so a retried read can
+ * ask again as a new request — see `upstream/file-read-limit.ts`, which owns the
+ * one rule for what an answered file command means.
  */
-async function fileCommand<T extends ReadFileResponseMessage | ListInDirectoryResponseMessage, R>(
-  command: { type: string; request_id: string } & Record<string, unknown>,
-  // `null` from the payload means "answered, nothing there", which is the same
-  // answer as an absent path.
-  payload: (response: T) => R | null,
-  what: string,
-): Promise<R | null> {
-  const response = await upstream.request<T>(command);
-  if (response.success) return payload(response);
-  if (/ENOENT|no such file/i.test(response.error ?? "")) return null;
-  throw new Error(response.error ?? `Could not ${what}`);
-}
+const fileSend: UpstreamFileSend = {
+  request: <T extends FileResponse>(payload: SentFileCommand) => upstream.request<T>(payload),
+  newRequestId: () => `bff-file-${randomUUID()}`,
+};
 
 // Codex workers' files, reached through the app-server like every other file
 // the BFF touches — see `codex/settings.ts`. Only these routes (and the
@@ -561,12 +554,8 @@ async function fileCommand<T extends ReadFileResponseMessage | ListInDirectoryRe
 const codexIo: CodexFileIo = {
   async read(path) {
     return fileCommand<ReadFileResponseMessage, string>(
-      {
-        type: "read_file",
-        path,
-        encoding: "utf8",
-        request_id: `bff-codex-read-${randomUUID()}`,
-      },
+      fileSend,
+      () => ({ type: "read_file", path, encoding: "utf8" }),
       (response) => (typeof response.content === "string" ? response.content : null),
       `read ${path}`,
     );
@@ -582,12 +571,8 @@ const codexIo: CodexFileIo = {
   },
   async listFiles(dir) {
     return fileCommand<ListInDirectoryResponseMessage, string[]>(
-      {
-        type: "list_in_directory",
-        path: dir,
-        include_files: true,
-        request_id: `bff-codex-list-${randomUUID()}`,
-      },
+      fileSend,
+      () => ({ type: "list_in_directory", path: dir, include_files: true }),
       (response) => response.files ?? [],
       `list ${dir}`,
     );
@@ -648,12 +633,8 @@ const claudeIo: ClaudeFileIo = {
   ...codexIo,
   async listDirs(dir) {
     return fileCommand<ListInDirectoryResponseMessage, string[]>(
-      {
-        type: "list_in_directory",
-        path: dir,
-        include_files: true,
-        request_id: `bff-claude-list-dirs-${randomUUID()}`,
-      },
+      fileSend,
+      () => ({ type: "list_in_directory", path: dir, include_files: true }),
       (response) => response.folders ?? [],
       `list ${dir}`,
     );
@@ -668,12 +649,8 @@ const skillCatalog = new SkillCatalog(
   upstreamSkillFs({
     async list(dir) {
       return fileCommand<ListInDirectoryResponseMessage, { folders: string[]; files: string[] }>(
-        {
-          type: "list_in_directory",
-          path: dir,
-          include_files: true,
-          request_id: `bff-skills-list-${randomUUID()}`,
-        },
+        fileSend,
+        () => ({ type: "list_in_directory", path: dir, include_files: true }),
         (response) => ({ folders: response.folders ?? [], files: response.files ?? [] }),
         `list ${dir}`,
       );
