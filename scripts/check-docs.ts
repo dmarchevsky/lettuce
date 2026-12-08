@@ -27,15 +27,12 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 const ROOT = resolve(new URL("..", import.meta.url).pathname);
 
 /**
- * The always-loaded guide's budget. It moved ~46 KB of task-scoped mechanics to
- * `.agents/skills/` on 2026-10-02 (from 81 KB to ~35 KB), and on 2026-10-05 the prose that
- * duplicated a skill description, an incident narrative already in `docs/upstream-notes.md`, or a
- * gate that already enforces the rule came down to ~28 KB. This number is that state plus room to
- * grow, not a target to fill. Raise it deliberately and say what you added.
+ * The always-loaded guide's budget. 81 KB → ~35 KB on 2026-10-02 (task-scoped mechanics moved to
+ * `.agents/skills/`), ~28 KB on 2026-10-05, and ~19 KB on 2026-12-08 (the docs diet: duplicated rules
+ * single-sourced, stories cut to a clause). This number is that state plus room to grow, not a target.
+ * Raise it only by deleting something else, and say what you added.
  */
-// The always-loaded guide's context budget. ~7k tokens; raise only by deleting something else,
-// not by declaring the new size acceptable.
-const SIZE_BUDGET_BYTES = 30_000;
+const SIZE_BUDGET_BYTES = 22_000;
 
 const GUIDE = "AGENTS.md";
 

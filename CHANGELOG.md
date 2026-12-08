@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- Halve the agent harness docs (AGENTS.md, the dev-flow playbook, the skills) and fix where they contradicted the per-flow review instances.
+
 ## [v0.55.1-letta_0.34.93] - 2026-12-08
 
 ### Fixed
