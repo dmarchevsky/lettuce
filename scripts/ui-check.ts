@@ -4745,7 +4745,11 @@ try {
       await editor.locator(".field input").first().fill(`ui-check delete ${stamp}`);
       await editor.locator(".sheet-actions .button", { hasText: "Create" }).click();
       const gotOne = await page
-        .waitForFunction(() => document.querySelectorAll(".switcher-agents .switcher-card.agent").length > 0, undefined, { timeout: 20_000 })
+        .waitForFunction(
+          () => document.querySelectorAll(".switcher-agents .switcher-card.agent").length > 0,
+          undefined,
+          { timeout: 20_000 },
+        )
         .then(() => true)
         .catch(() => false);
       check("New agent makes an agent to work with", gotOne);

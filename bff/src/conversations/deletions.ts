@@ -245,7 +245,10 @@ export class ConversationDeletions {
       return typeof id !== "string" || !this.records.has(id);
     });
     if (kept.length === items.length) return frame;
-    return { ...(frame as unknown as Record<string, unknown>), conversations: kept } as unknown as T;
+    return {
+      ...(frame as unknown as Record<string, unknown>),
+      conversations: kept,
+    } as unknown as T;
   }
 
   /** Retire a record the app-server's own answer proves is finished. See `filterListFrame`. */
