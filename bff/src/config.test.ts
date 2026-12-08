@@ -694,9 +694,11 @@ describe("the agent-app port block", () => {
       { ...base, SIGNIN: "none", LETTA_HOST_BIND: "127.0.0.1", AGENT_APPS_PUBLISHED: "on" },
       () => {
         const config = loadConfig();
-        expect(unauthenticatedAgentAppsNotice(config)).toMatch(
-          /nothing in front of them.*SIGNIN=none/s,
-        );
+        const notice = unauthenticatedAgentAppsNotice(config);
+        expect(notice).toMatch(/nothing in front of them.*SIGNIN=none/s);
+        // Said out loud includes the name to fix, or the line is a warning to read
+        // rather than one to act on.
+        expect(notice).toContain("AGENT_APPS_BIND");
       },
     );
     // A bind that only the machine can reach is not the combination worth shouting about.
@@ -766,9 +768,21 @@ describe("the agent-app port block", () => {
         expect(unauthenticatedAgentAppsNotice(loadConfig())).toMatch(/tunnel.*ACCESS=cloudflared/s);
       },
     );
-    // A plain LAN route has no tunnel to undermine.
-    withEnv({ ...base, SIGNIN: "password", ACCESS: "lan", AGENT_APPS_PUBLISHED: "on" }, () => {
-      expect(unauthenticatedAgentAppsNotice(loadConfig())).toBeNull();
-    });
+    // A plain LAN route has no tunnel to undermine. LETTA_MODE is pinned in both
+    // cases because withEnv overlays rather than clears: a dev shell exporting a
+    // cloudflared mode would otherwise meet ACCESS=lan in this one and throw for a
+    // reason this test is not about.
+    withEnv(
+      {
+        ...base,
+        SIGNIN: "password",
+        ACCESS: "lan",
+        LETTA_MODE: "search",
+        AGENT_APPS_PUBLISHED: "on",
+      },
+      () => {
+        expect(unauthenticatedAgentAppsNotice(loadConfig())).toBeNull();
+      },
+    );
   });
 });
