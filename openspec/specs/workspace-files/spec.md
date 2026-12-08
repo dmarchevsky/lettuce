@@ -191,17 +191,26 @@ WebSocket: a download SHALL stream from the mount, and an upload SHALL turn raw 
 ### Requirement: An agent's web app is reachable only on the published port range
 
 A server an agent starts inside the app-server container SHALL be reachable from the network only on the
-published range 3000–3099, SHALL have no authentication in front of it, and SHALL never have repo files
-bind-mounted into it.
+published agent-app port block, SHALL have no authentication in front of it, and SHALL never have repo
+files bind-mounted into it. The block is published only when `AGENT_APPS_PUBLISHED=on`; its default is
+`off`, and with it off no agent-app port is published and the `serving-web-apps` skill SHALL say the
+feature is off rather than name a range.
 
 #### Scenario: An agent previews what it built
 
-- **WHEN** an agent starts a web server, having been told by the `serving-web-apps` skill which ports the
-  network can reach
-- **THEN** the user opens it on a port in 3000–3099 on the host address given by `AGENT_APP_HOST`, and a
-  server on any other port is unreachable from outside the container
+- **WHEN** an agent starts a web server on a port in `AGENT_APP_PORTS`, having been told by the
+  `serving-web-apps` skill which ports the network can reach
+- **THEN** the user opens it on that port on the host address given by `AGENT_APP_HOST`, and a server on
+  any other port is unreachable from outside the container
 - **AND** anyone who can reach the bind address can open it, so the bind is the operator's door to narrow
 - **AND** the process dies with the container — a durable app is not what this surface promises
+
+#### Scenario: The block is off, which is the default
+
+- **WHEN** the stack is configured with no `AGENT_APPS_PUBLISHED` and an agent starts a web server anyway
+- **THEN** nothing outside the container can reach it, and the installed `serving-web-apps` skill says the
+  feature is off and names the variable to set rather than naming ports an agent could not use
+- **AND** the BFF says in its boot log that agent apps are not published, with the variable to set
 
 #### Scenario: Nothing from the repo is mounted in
 
@@ -229,3 +238,51 @@ recreate without displacing what the image ships.
 - **WHEN** a command runs through `bash -lc`, which re-sources `/etc/profile` and its `PATH` reset
 - **THEN** the agent-tools directories are appended again by the image's `profile.d` script, so the tools
   an agent installed are still found
+
+### Requirement: The agent-app port block is one configuration that cannot drift
+
+`AGENT_APPS_PUBLISHED` (`on`/`off`, default `off`) and `AGENT_APP_PORTS` (a port or an `N-M` range,
+default `3000-3099`) SHALL be the only two decisions about the block, and what Compose publishes, what the
+app-server environment hands agents as `$AGENT_APP_PORTS`, and what the BFF treats as an agent-app port
+SHALL all come from them, so nothing in the app still assumes the literal 3000-3099.
+
+#### Scenario: One range everywhere
+
+- **WHEN** the operator sets `AGENT_APPS_PUBLISHED=on` with `AGENT_APP_PORTS=4100-4119`
+- **THEN** Compose publishes exactly those host ports, the app-server's `$AGENT_APP_PORTS` names the same
+  range, and the BFF's same-origin rule refuses a loopback Origin on one of those ports
+
+#### Scenario: The host side moves alone
+
+- **WHEN** a second stack on the same machine sets `AGENT_APPS_HOST_PORTS` to a range of the same length
+  as `AGENT_APP_PORTS`
+- **THEN** the container side and what agents are told stay where they are, and the BFF defends the host
+  ports a browser actually reaches
+
+#### Scenario: A range nobody can honor stops the stack
+
+- **WHEN** `AGENT_APP_PORTS` is neither a port nor an ordered `N-M` pair, or names a port outside 1-65535
+- **THEN** Compose refuses the mapping at parse time, before a container is created, and the BFF refuses
+  to boot with a message naming the variable and the shape it wants rather than the bad value alone
+
+#### Scenario: A block too wide to be a decision is refused by the app, not by Compose
+
+- **WHEN** `AGENT_APP_PORTS` spans more than 1024 ports, or `AGENT_APPS_HOST_PORTS` is a different length
+  than `AGENT_APP_PORTS`
+- **THEN** the BFF refuses to boot and names the variable — and the residual is stated plainly: Compose
+  would publish every one of those ports before any of our code runs, so a `1-65535` sits bound while the
+  BFF refuses to serve, loudly and in the log, rather than quietly serving through 65 535 open ports
+
+#### Scenario: The block opens no door around the route and sign-in checks
+
+- **WHEN** `AGENT_APPS_PUBLISHED=on` publishes the block on a non-loopback `AGENT_APPS_BIND` while
+  `SIGNIN=none`, or while `ACCESS=cloudflared` says the tunnel is the only way in
+- **THEN** the BFF boots and says out loud that those ports carry no authentication of their own, and the
+  block reaches none of the app's own session, origin or host-bind rules
+
+#### Scenario: A BFF that was told nothing keeps the guard
+
+- **WHEN** the BFF runs without the block's variables at all — a host `bun run dev` beside a running stack,
+  where Compose never configured it — rather than with one explicitly set to `off`
+- **THEN** the same-origin rule still refuses a loopback Origin on the default range, because silence is
+  not evidence that nothing is published
