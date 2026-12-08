@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **OpenSpec now runs through dev-flow.** The playbook declares `specs = openspec`, so a flow's plan *is*
+  its OpenSpec change: proposal, spec deltas and tasks are written under `.dev-flow/<slug>/plan/` and never
+  committed, and the only thing that writes `openspec/specs/` is `flow spec sync`, which folds a change's
+  deltas into that baseline on the feature branch at pre-release — so the spec ships in the same PR as the
+  code it describes. `openspec/changes/` is gitignored CLI staging rather than a to-do list, and nothing
+  hand-runs the archive step any more. `openspec/README.md` and `config.yaml` now say the same thing.
+
 ## [v0.54.8-letta_0.34.93] - 2026-12-07
 
 ### Fixed
