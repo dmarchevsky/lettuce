@@ -17,7 +17,12 @@ import type {
 import type { ServerWebSocket } from "bun";
 import { type Context, Hono } from "hono";
 import { serveStatic } from "hono/bun";
-import { installAgentSkills, readSkillTree, skillsForAgentAppBlock } from "./agent-skills.ts";
+import {
+  installAgentSkills,
+  readSkillTree,
+  SERVING_WEB_APPS_SKILL,
+  skillsForAgentAppBlock,
+} from "./agent-skills.ts";
 import { AgentAncestry } from "./agents/ancestry.ts";
 import {
   AvatarImageLibrary,
@@ -499,9 +504,16 @@ const managedSkillNames = new Map<string, string>([
 async function installShippedSkills(): Promise<void> {
   // With no port block published, the serving skill says so instead of naming ports
   // no agent can use — it can only be overwritten, never taken back (no delete verb
-  // in the file protocol), so the swap has to happen on every connect.
+  // in the file protocol), so the swap has to happen on every connect. Say which way
+  // it went: "why does the agent keep talking about ports" is otherwise undiagnosable.
+  const files = skillsForAgentAppBlock(readSkillTree(agentSkillsDir), config.agentApps.published);
+  if (!config.agentApps.published) {
+    log(
+      `Agent skills: ${SERVING_WEB_APPS_SKILL} replaced with the off stub (no published port block)`,
+    );
+  }
   await installAgentSkills(
-    skillsForAgentAppBlock(readSkillTree(agentSkillsDir), config.agentApps.published),
+    files,
     async (path, content) => {
       const written = `${path}|${createHash("sha256").update(content).digest("base64url")}`;
       if (shippedSkillsWritten.has(written)) return;
@@ -1223,7 +1235,7 @@ const refuseForeignOrigin = async (c: Context, next: () => Promise<void>) => {
     c.req.raw,
     config.access,
     config.publicOrigin,
-    config.agentApps.published ? config.agentApps.host : null,
+    config.agentApps.guardedHostPorts,
   );
   if (!origin.ok) {
     log(`Refused ${c.req.method} ${c.req.path}: ${origin.reason}`);
@@ -2339,7 +2351,7 @@ const server = Bun.serve<SocketData>({
         config.access,
         config.publicOrigin,
         request.headers.get("host"),
-        config.agentApps.published ? config.agentApps.host : null,
+        config.agentApps.guardedHostPorts,
       );
       if (!origin.ok) {
         log(`Refused /ws upgrade: ${origin.reason}`);

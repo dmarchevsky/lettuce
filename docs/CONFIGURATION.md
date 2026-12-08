@@ -606,7 +606,9 @@ in front of those ports authenticates anybody, so the default publishes none: se
 The mechanism is not a plain `ports:` line: Compose cannot include a port mapping
 on a condition, so `docker/compose.yml` picks the block by name from
 `docker/agent-app-ports.yml`. Edit that file's comment before adding a third
-state.
+state. And keep the range off the app's own port — 8080 inside the namespace and
+`BFF_PORT` on the host: a range that covers one makes Docker refuse to start
+`app-server` ("port is already allocated") rather than warn.
 
 With the block off, agents are told it is off: the `serving-web-apps` skill they
 read is replaced by a stub that says so and names this variable, rather than
@@ -627,21 +629,6 @@ origin, so a page on an agent's port cannot act on the app through your browser
 even while the cookie is shared.
 
 Changing any of this recreates `app-server`: run
-`docker compose -f docker/compose.yml up -d` unscoped (by hand — an agent's playbook denies a bare `up`).
-
-**Give the apps a different hostname from the app itself, or serve the app over
-https.** Cookies are scoped by host, not by port: with the app at
-`http://<host>:8090` and an agent's app at `http://<host>:3005`, the browser
-sends your session cookie to the agent's app, and the agent that wrote it can
-read the cookie off its own server. Set `AGENT_APP_HOST` to a name or address
-that is not the host in `PUBLIC_ORIGIN` (a second DNS name, or the bare IP when
-the app is opened by name), or put the app behind https — a `Secure` cookie is
-never sent over plain http. The BFF logs a warning at boot when the two share a
-plain-http host. Separately, a request that would change something is refused
-unless it comes from the app's own origin, so a page on an agent's port cannot
-act on the app through your browser even while the cookie is shared.
-
-Changing either recreates `app-server`: run
 `docker compose -f docker/compose.yml up -d` unscoped (by hand — an agent's playbook denies a bare `up`).
 
 ## Tools agents install

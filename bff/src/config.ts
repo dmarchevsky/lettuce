@@ -540,7 +540,11 @@ export interface PortSpan {
  * `AGENT_APPS_HOST_PORTS`).
  */
 export interface AgentAppsConfig {
-  /** Whether any of it is published. `false` is the default and publishes nothing. */
+  /**
+   * Whether any of it is published. `false` is the default and publishes nothing —
+   * and in the container Compose always states one way or the other
+   * (`${AGENT_APPS_PUBLISHED:-off}`), so a false here is a decision, not an absence.
+   */
   published: boolean;
   /** The host interface those ports are published on — the operator's door to narrow. */
   bind: string;
@@ -553,6 +557,14 @@ export interface AgentAppsConfig {
    * rule defends, because an `Origin` carries the port the user opened.
    */
   host: PortSpan;
+  /**
+   * The ports the same-origin rule must treat as agent apps: `host` when the block
+   * is published, and also when nothing said either way — a BFF started outside
+   * Compose (a host `bun run dev` beside a running stack) knows nothing about the
+   * mapping, and the cheap failure there is an Origin refused, not a session cookie
+   * handed to a page an agent wrote. `null` only when something said `off` aloud.
+   */
+  guardedHostPorts: PortSpan | null;
 }
 
 const PUBLISHED_VALUES = ["on", "off"] as const;
@@ -610,13 +622,17 @@ function readPortSpan(name: string, raw: string): PortSpan {
  * which variable to fix.
  */
 function readAgentApps(): AgentAppsConfig {
-  const published = (readEnvOneOf("AGENT_APPS_PUBLISHED", PUBLISHED_VALUES) ?? "off") === "on";
+  const stated = readEnvOneOf("AGENT_APPS_PUBLISHED", PUBLISHED_VALUES);
+  const published = stated === "on";
   const bind = process.env.AGENT_APPS_BIND?.trim() || "0.0.0.0";
   const containerRaw = process.env.AGENT_APP_PORTS?.trim() || "3000-3099";
   const container = readPortSpan("AGENT_APP_PORTS", containerRaw);
   const hostRaw = process.env.AGENT_APPS_HOST_PORTS?.trim() ?? "";
+  // `stated === null` is a process Compose did not configure: guard as if the
+  // default block were there rather than assume it is not (see `guardedHostPorts`).
+  const guardedHostPorts = published || stated === null ? container : null;
   if (!hostRaw) {
-    return { published, bind, container, host: container };
+    return { published, bind, container, host: container, guardedHostPorts };
   }
   const host = readPortSpan("AGENT_APPS_HOST_PORTS", hostRaw);
   if (host.last - host.first !== container.last - container.first) {
@@ -626,7 +642,13 @@ function readAgentApps(): AgentAppsConfig {
         "be reached on. Set AGENT_APPS_HOST_PORTS to a range as wide as AGENT_APP_PORTS, or unset it.",
     );
   }
-  return { published, bind, container, host };
+  return {
+    published,
+    bind,
+    container,
+    host,
+    guardedHostPorts: published || stated === null ? host : null,
+  };
 }
 
 /** The boot line that states the block's state, so nobody has to guess what is open. */
@@ -644,26 +666,39 @@ export function agentAppsBootLine(agent: AgentAppsConfig): string {
 }
 
 /**
- * The legal-but-loud combination: an unauthenticated block published on an interface
- * the network can reach, by an instance that asks nobody for a credential. Not a
- * refusal — `SIGNIN=none` with the app itself on loopback is the ordinary local
- * install, and these ports never reach the app's own session — but the boot log says
- * it, because "nobody has to sign in" and "100 open ports" read as one decision and
- * are two.
+ * The legal-but-loud combinations: an unauthenticated block published on an interface
+ * the network can reach, on a machine whose whole story about who may reach it is now
+ * incomplete. Not a refusal — `SIGNIN=none` with the app itself on loopback is the
+ * ordinary local install, and these ports never reach the app's own session — but the
+ * boot log says it, because "nobody has to sign in" and "100 open ports" read as one
+ * decision and are two, and a tunnel that is supposed to be the only way in is the
+ * same story with the same hole beside it.
  */
 export function unauthenticatedAgentAppsNotice(
-  config: Pick<BffConfig, "signin" | "agentApps">,
+  config: Pick<BffConfig, "signin" | "access" | "agentApps">,
 ): string | null {
-  const { signin, agentApps } = config;
-  if (!agentApps.published || signin !== "none" || isLoopbackBind(agentApps.bind)) {
+  const { signin, access, agentApps } = config;
+  if (!agentApps.published || isLoopbackBind(agentApps.bind)) {
     return null;
   }
-  return (
-    `Agent apps are published on ${agentApps.bind}:${portSpanText(agentApps.host)} with nothing in ` +
-    "front of them, and SIGNIN=none asks no credential of anyone: whoever can reach those ports " +
-    "sees whatever an agent serves there. Narrow AGENT_APPS_BIND to one interface, or stop " +
-    "publishing the block with AGENT_APPS_PUBLISHED=off."
-  );
+  const where = `${agentApps.bind}:${portSpanText(agentApps.host)}`;
+  if (signin === "none") {
+    return (
+      `Agent apps are published on ${where} with nothing in front of them, and SIGNIN=none asks no ` +
+      "credential of anyone: whoever can reach those ports sees whatever an agent serves there. " +
+      "Narrow AGENT_APPS_BIND to one interface, or stop publishing the block with " +
+      "AGENT_APPS_PUBLISHED=off."
+    );
+  }
+  if (access === "cloudflared") {
+    return (
+      `Agent apps are published on ${where}, which is a second way onto this machine than the tunnel ` +
+      "ACCESS=cloudflared says is the only one. Those ports ask nothing of anyone; narrow " +
+      "AGENT_APPS_BIND to an address nothing outside this machine can reach, or stop publishing " +
+      "the block with AGENT_APPS_PUBLISHED=off."
+    );
+  }
+  return null;
 }
 
 /**

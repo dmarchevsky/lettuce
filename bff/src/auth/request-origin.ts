@@ -33,7 +33,7 @@ export function checkRequestOrigin(
   request: { method: string; headers: Headers },
   access: Access,
   publicOrigin: string,
-  agentAppHostPorts: PortSpan | null = null,
+  agentAppHostPorts: PortSpan | null,
 ): OriginCheck {
   if (SAFE_METHODS.has(request.method.toUpperCase())) return { ok: true };
 

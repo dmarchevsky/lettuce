@@ -726,4 +726,39 @@ describe("the agent-app port block", () => {
       expect(agentAppsBootLine(config.agentApps)).toContain("AGENT_APPS_PUBLISHED=on");
     });
   });
+
+  test("a BFF nobody configured guards the default block rather than nothing", () => {
+    // A host `bun run dev` beside a running stack gets none of these variables, and
+    // Compose always states `on` or `off` explicitly — so silence is not evidence
+    // that nothing is published, and the guard keeps the default range.
+    withEnv({ ...base, AGENT_APPS_PUBLISHED: undefined }, () => {
+      expect(loadConfig().agentApps).toMatchObject({
+        published: false,
+        guardedHostPorts: { first: 3000, last: 3099 },
+      });
+    });
+    // Said aloud, `off` is believed: the container's own default publishes nothing,
+    // and there is no agent-app Origin left to refuse.
+    withEnv({ ...base, AGENT_APPS_PUBLISHED: "off" }, () => {
+      expect(loadConfig().agentApps.guardedHostPorts).toBeNull();
+    });
+    // And a shifted host side is what gets guarded, because that is the port the
+    // browser's Origin carries.
+    withEnv({ ...base, AGENT_APPS_PUBLISHED: "on", AGENT_APPS_HOST_PORTS: "3100-3199" }, () => {
+      expect(loadConfig().agentApps.guardedHostPorts).toEqual({ first: 3100, last: 3199 });
+    });
+  });
+
+  test("a published block beside a tunnel is a second way in, and says so", () => {
+    withEnv({ ...base, SIGNIN: "password", AGENT_APPS_PUBLISHED: "on" }, () => {
+      const config = loadConfig();
+      // A wide agent-app block is the second way in that `assertSigninIsSafe` refuses
+      // for `BFF_BIND`; the block itself cannot be refused, so it is said out loud.
+      expect(unauthenticatedAgentAppsNotice({ ...config, access: "cloudflared" })).toContain(
+        "AGENT_APPS_BIND",
+      );
+      // A plain LAN route has no tunnel to undermine.
+      expect(unauthenticatedAgentAppsNotice({ ...config, access: "lan" })).toBeNull();
+    });
+  });
 });

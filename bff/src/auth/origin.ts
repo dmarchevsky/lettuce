@@ -75,7 +75,7 @@ export function checkUpgradeOrigin(
   access: Access,
   publicOrigin: string,
   hostHeader: string | null,
-  agentAppHostPorts: PortSpan | null = null,
+  agentAppHostPorts: PortSpan | null,
 ): OriginCheck {
   if (originHeader === null || originHeader === "") return { ok: true };
 
@@ -128,9 +128,11 @@ export function isLoopbackHostname(hostname: string): boolean {
  * Whether `port` (as a URL carries it, possibly empty) falls in a published span.
  *
  * The span is the one Compose publishes for agents' own web apps, read from the
- * configuration that produced the mapping (`config.agentApps.host`) — not a literal
- * this file once kept, which was how a second stack's shifted range slipped past the
- * rule. `null` means no block is published, so there is no agent-app port to refuse.
+ * configuration that produced the mapping (`config.agentApps.guardedHostPorts`) — not
+ * a literal this file once kept, which was how a second stack's shifted range slipped
+ * past the rule. `null` means no block is published, so there is no agent-app port to
+ * refuse; the parameter is required so a new call site cannot lose the rule by
+ * forgetting an argument.
  */
 export function isPortInSpan(port: string, span: PortSpan): boolean {
   if (port === "") return false;

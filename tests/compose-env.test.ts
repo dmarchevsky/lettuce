@@ -77,3 +77,19 @@ test("the auth axes are wired through compose by the names config reads", () => 
     expect(keys).toContain(key);
   }
 });
+
+test("the agent-app port block is wired through compose by the names config reads", () => {
+  // Same failure shape: drop one of these from the `bff:` environment and the BFF
+  // quietly guards a range nobody publishes, or believes a block is closed that
+  // docker/agent-app-ports.yml is publishing. Compose cannot say it disagreed with
+  // itself, so this does.
+  const keys = bffServiceEnvKeys();
+  for (const key of [
+    "AGENT_APPS_PUBLISHED",
+    "AGENT_APP_PORTS",
+    "AGENT_APPS_HOST_PORTS",
+    "AGENT_APPS_BIND",
+  ]) {
+    expect(keys).toContain(key);
+  }
+});
