@@ -634,7 +634,13 @@ export class SessionRegistry {
   handleUpstreamFrame(frame: WsProtocolMessage): void {
     if (this.activity.observe(frame)) this.broadcastActivity();
     this.rememberAdvertisedMods(frame);
-    if (this.deletions) this.retireDeletions(frame);
+    // Order is the point: retirement decides from what the **store** lists, so it reads the frame
+    // as it arrived; only then is the frame narrowed for the browsers, so no device ever sees a
+    // deleted conversation in a list — not even on a cold load before it has read the record.
+    if (this.deletions) {
+      this.retireDeletions(frame);
+      frame = this.deletions.filterListFrame(frame);
+    }
 
     const requestId = (frame as { request_id?: unknown }).request_id;
 

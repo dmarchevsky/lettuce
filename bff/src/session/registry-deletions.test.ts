@@ -200,6 +200,28 @@ describe("telling the browsers", () => {
   });
 });
 
+describe("what a browser is shown", () => {
+  test("a list answer never carries a deleted conversation, whoever asked", () => {
+    const t = setup();
+    t.askToDelete();
+    // Uncorrelated, so it goes down the broadcast path — the one a cold-starting device's list
+    // arrives on, before that device has read the deletion record for itself.
+    t.frame({
+      type: "conversation_list_response",
+      conversations: [
+        { id: DELETED, agent_id: AGENT },
+        { id: LIVE, agent_id: AGENT },
+      ],
+    });
+    const seen = t.received.find((m) => m.type === "conversation_list_response");
+    expect(seen).toBeDefined();
+    expect((seen?.conversations as { id: string }[]).map((c) => c.id)).toEqual([LIVE]);
+    // The record is still there: filtering is not proof of removal, and retirement needs the raw
+    // list, which is why it runs before the narrowing.
+    expect(t.deletions.ids()).toEqual([DELETED]);
+  });
+});
+
 describe("what the BFF keeps for the conversation", () => {
   test("the replay window forgets it, so a stale tab cannot have it back", () => {
     const buffer = new FrameBuffer(10);

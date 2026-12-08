@@ -4734,8 +4734,23 @@ try {
       await page.locator(".switcher").waitFor({ timeout: 8_000 });
     };
     const cards = () => page.locator(".switcher-list .switcher-card.conversation");
-    /** A conversation of our own, so the deletion takes nothing anyone else is reading. */
+    // A fresh review instance has no agent at all, and this section needs a conversation of its
+    // own to delete — so both are made the way a person makes them, with the switcher's New cards.
     await openList();
+    if ((await page.locator(".switcher-agents .switcher-card.agent").count()) === 0) {
+      const stamp = Date.now();
+      await page.locator(".switcher-new", { hasText: "New agent" }).click();
+      const editor = page.locator('.sheet-panel[aria-label="New agent"]');
+      await editor.waitFor({ timeout: 8_000 });
+      await editor.locator(".field input").first().fill(`ui-check delete ${stamp}`);
+      await editor.locator(".sheet-actions .button", { hasText: "Create" }).click();
+      const gotOne = await page
+        .waitForFunction(() => document.querySelectorAll(".switcher-agents .switcher-card.agent").length > 0, undefined, { timeout: 20_000 })
+        .then(() => true)
+        .catch(() => false);
+      check("New agent makes an agent to work with", gotOne);
+      await openList().catch(() => undefined);
+    }
     const before = await cards().count();
     await page.locator(".switcher-new", { hasText: "New conversation" }).first().click();
     const grew = await page
@@ -4764,10 +4779,18 @@ try {
     // answered, not stubbed.
     const title = `ui-check delete ${Date.now()}`;
     await mine.locator(".switcher-more").click();
-    const renameDialog = page.waitForEvent("dialog", { timeout: 8_000 });
-    await page.locator(".switcher-menu button", { hasText: "Rename" }).click();
-    const dialog = await renameDialog.catch(() => null);
-    if (dialog) await dialog.accept(title);
+    // The dialog has to be answered while the click is still in flight: `prompt()` blocks the page,
+    // so a click awaited before anything answers the dialog waits on a dialog that waits on it.
+    // Hence arming the accept first and awaiting it after.
+    const renaming = page
+      .waitForEvent("dialog", { timeout: 8_000 })
+      .then((dialog) => dialog.accept(title))
+      .catch(() => undefined);
+    await page
+      .locator(".switcher-menu button", { hasText: "Rename" })
+      .click({ noWaitAfter: true })
+      .catch(() => undefined);
+    await renaming;
     const named = await page
       .waitForFunction(
         (needle) =>
@@ -4824,11 +4847,20 @@ try {
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.locator(".topbar").waitFor({ timeout: 15_000 });
     await openList();
-    check(
-      "a reload does not bring it back",
-      (await page.locator(".switcher-card-title", { hasText: title }).count()) === 0,
-      { title },
-    );
+    // The frame the reload's own list arrives on is already narrowed by the BFF, so this should be
+    // immediate; the wait only forgives a render beat, not a real regression.
+    const backAgain = await page
+      .waitForFunction(
+        (needle) =>
+          ![...document.querySelectorAll(".switcher-card-title")].some((el) =>
+            (el.textContent ?? "").includes(needle),
+          ),
+        title,
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    check("a reload does not bring it back", backAgain, { title });
     await shot(page, "phone-delete-conversation");
     await page.close();
   }

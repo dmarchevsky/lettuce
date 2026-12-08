@@ -226,6 +226,29 @@ export class ConversationDeletions {
     return true;
   }
 
+  /**
+   * Take the deleted ones out of a `conversation_list_response` before any browser sees it.
+   *
+   * The browser's own filter is a nicety on top of this: relaying the truth is what makes every
+   * list right the first time — on a cold load before any record has been fetched, on a device
+   * whose record fetch failed, and for every consumer of the same frame (the per-agent counts come
+   * through this same response). Ordering matters with `retireIfGone`: retirement decides from what
+   * the **store** lists, so it must see the frame before this narrows it.
+   */
+  filterListFrame<T>(frame: T): T {
+    if (this.records.size === 0) return frame;
+    if ((frame as { type?: unknown }).type !== "conversation_list_response") return frame;
+    const items = (frame as unknown as { conversations?: unknown }).conversations;
+    if (!Array.isArray(items)) return frame;
+    const kept = items.filter((item) => {
+      const id = (item as { id?: unknown } | null)?.id;
+      return typeof id !== "string" || !this.records.has(id);
+    });
+    if (kept.length === items.length) return frame;
+    return { ...(frame as unknown as Record<string, unknown>), conversations: kept } as unknown as T;
+  }
+
+  /** Retire a record the app-server's own answer proves is finished. See `filterListFrame`. */
   private retireMatching(keep: (id: string, record: DeletionRecord) => boolean): string[] {
     const retired = [...this.records.entries()]
       .filter(([id, record]) => keep(id, record))

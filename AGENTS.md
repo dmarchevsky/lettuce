@@ -175,7 +175,10 @@ files and traps.
   the BFF records the id and queues a marker in `$LETTA_STATE_DIR/purge-queue`; the app-server
   container's own start-up step removes the transcript before its store scans the tree
   (`bff/src/conversations/deletions.ts`, `docker/codex/app-server-entrypoint.sh`). Deleting under
-  the running process would leave a live ghost: the store lists from a one-shot scan.
+  the running process would leave a live ghost: the store lists from a one-shot scan. Until the bytes
+  leave, the conversation is gone because the BFF says so: a list answer is narrowed before any
+  browser sees it, a command naming it is refused (`isResponding` refuses a answering one), and every
+  session is nudged to refetch with `__bff_conversation_deleted`.
 - **`create_agent` presets** are exactly `memo | tutorial | blank | linus | kawaii`; no `default`.
 
 ## Git workflow
