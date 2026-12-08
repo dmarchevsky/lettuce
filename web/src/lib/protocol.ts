@@ -69,12 +69,23 @@ export interface BffError {
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
 
+/**
+ * A conversation has been deleted — on this device or another one. A nudge, not the data: the
+ * browser re-reads `GET /api/conversations/deleted` (the record is the truth) and rebuilds its
+ * lists, which is also what stops a retired record from hiding a conversation that reused the id.
+ */
+export interface BffConversationDeleted {
+  type: "__bff_conversation_deleted";
+  conversation_id: string;
+}
+
 export type BffControlFrame =
   | BffHello
   | BffResumeResult
   | BffUpstreamState
   | BffActivity
   | BffPiProgress
+  | BffConversationDeleted
   | BffError;
 
 export function isBffControlFrame(frame: unknown): frame is BffControlFrame {

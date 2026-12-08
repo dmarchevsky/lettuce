@@ -17,6 +17,7 @@ import { withModifiedTimes } from "./file-stat.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
+  type BffConversationDeletedMessage,
   type BffServerMessage,
   executeCommandViolation,
   FILE_PATH_FIELDS,
@@ -904,6 +905,25 @@ export class SessionRegistry {
     const scopeKey = scopeKeyOf(agentId, conversationId);
     this.buffer.dropScope(scopeKey);
     this.activity.forget(scopeKey);
+    // A journaled command is re-sent verbatim on the next reconnect, and a cached `runtime_start`
+    // answers one without asking upstream — either would reach, or be answered about, a
+    // conversation the person deleted, and after a restart the id may belong to a new one.
+    this.inFlight.settleScope(scopeKey);
+    this.startCache.forget(scopeKey);
+  }
+
+  /**
+   * Tell every browser a conversation is gone, so the other devices lose it from their open lists
+   * now rather than at their next fetch. The browser's answer is to re-read the BFF's record (this
+   * frame is a nudge, not the data), which is also what stops a retired record from hiding a
+   * conversation that has reused the id.
+   */
+  broadcastConversationDeleted(conversationId: string): void {
+    const text = JSON.stringify({
+      type: "__bff_conversation_deleted",
+      conversation_id: conversationId,
+    } satisfies BffConversationDeletedMessage);
+    for (const session of this.sessions.values()) this.sendText(session.socket, text);
   }
 
   /**

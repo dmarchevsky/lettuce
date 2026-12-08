@@ -162,6 +162,14 @@ export class ConversationDeletions {
     if (typeof agentId !== "string" || agentId.length === 0) {
       return { ok: false, status: 400, message: "Missing agent id." };
     }
+    // The marker's name is capped by what the removal step will accept, and base64url grows: the
+    // store's own spelling is `conversation:` + the id, so a long id can outgrow the grammar even
+    // though the id itself looked fine. Deciding here, where there is someone to answer, is the
+    // honest place — a marker the removal step refuses is a conversation hidden forever with its
+    // bytes still on disk.
+    if (!isMarkerDirName(conversationDirName(conversationId))) {
+      return { ok: false, status: 400, message: "That conversation id is too long to delete." };
+    }
     // Deleting something with a turn in flight is the dangerous case, and the browser cannot see
     // it on its own: only the BFF's connection is subscribed to every scope, so a cron- or
     // Telegram-fired turn is busy here even with no device watching. Stopping it first is not
@@ -264,16 +272,32 @@ export class ConversationDeletions {
 /**
  * The frame-router's own check: nothing a browser sends may be addressed to a conversation that
  * has been deleted. A client-side list filter is what makes the conversation *look* gone; this is
- * what makes it gone, including for a stale tab on a device that has not refreshed — and for the
- * one command shape that would otherwise still reach upstream.
+ * what makes it gone, including for a stale tab on a device that has not refreshed.
+ *
+ * The scope arrives in two shapes and both have to be read: the conversation verbs name it as a
+ * top-level `conversation_id` (`conversation_update`, `conversation_messages_list`,
+ * `conversation_fork`), while everything that acts *inside* a conversation carries it in the
+ * `runtime` envelope (`input`, `approval_response`, `abort_message`, `sync`, `remove_queue_item`,
+ * `resume_queue`) — reading only the first would leave a stale tab sending messages into a
+ * deleted conversation, which is the exact case this exists to refuse. Conversation ids are
+ * global in the local store (one `conversation:<id>` directory), so the id alone decides.
  *
  * Returns the refusal text, or null when the command may go through.
  */
 export function deletedConversationRefusal(
-  command: { type: string; conversation_id?: unknown },
+  command: { type: string; conversation_id?: unknown; runtime?: unknown },
   deletions: ConversationDeletions,
 ): string | null {
-  const id = command.conversation_id;
-  if (typeof id !== "string" || !deletions.has(id)) return null;
+  const runtime =
+    command.runtime && typeof command.runtime === "object"
+      ? (command.runtime as { conversation_id?: unknown })
+      : null;
+  const id =
+    typeof command.conversation_id === "string"
+      ? command.conversation_id
+      : typeof runtime?.conversation_id === "string"
+        ? runtime.conversation_id
+        : null;
+  if (id === null || !deletions.has(id)) return null;
   return `Conversation "${id}" was deleted.`;
 }

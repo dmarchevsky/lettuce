@@ -96,6 +96,20 @@ describe("request()", () => {
     expect(markers(queue)).toEqual([]);
   });
 
+  test("an id whose marker name would not fit the removal step is refused at the ask", () => {
+    const { queue, deletions } = setup();
+    // base64url("conversation:" + id) passes the removal step's 171-character name cap once the
+    // id is ~118 characters, and the charset allows up to 128 — so such an id is charset-valid and
+    // must fail at the ask, not sit in the queue undrainable forever.
+    const tooLong = "c".repeat(128);
+    const result = deletions.request(AGENT, tooLong);
+    expect(result.ok).toBe(false);
+    expect(deletions.ids()).toEqual([]);
+    expect(markers(queue)).toEqual([]);
+    // And one that fits, comfortably.
+    expect(deletions.request(AGENT, "c".repeat(60)).ok).toBe(true);
+  });
+
   test("a conversation the app-server reports as responding is refused", () => {
     const root = mkdtempSync(join(tmpdir(), "lettuce-deletions-busy-"));
     const queue = join(root, "purge-queue");
@@ -196,15 +210,19 @@ describe("the frame router's refusal", () => {
   test("nothing a browser sends is addressed to a deleted conversation", () => {
     const { deletions } = setup();
     deletions.request("agent-1", "local-conv-2");
-    for (const type of ["send_message", "conversation_update", "conversation_messages_list"]) {
-      expect(
-        deletedConversationRefusal({ type, conversation_id: "local-conv-2" }, deletions),
-      ).toContain("was deleted");
+    for (const command of [
+      { type: "conversation_update", conversation_id: DELETED },
+      { type: "conversation_messages_list", conversation_id: DELETED },
+      // The envelope shape is what a turn actually uses.
+      { type: "input", runtime: { agent_id: AGENT, conversation_id: DELETED } },
+      { type: "abort_message", runtime: { agent_id: AGENT, conversation_id: DELETED } },
+    ]) {
+      expect(deletedConversationRefusal(command, deletions)).toContain("was deleted");
     }
     expect(deletedConversationRefusal({ type: "agent_list" }, deletions)).toBeNull();
     expect(
       deletedConversationRefusal(
-        { type: "send_message", conversation_id: "local-conv-1" },
+        { type: "input", runtime: { agent_id: AGENT, conversation_id: "local-conv-1" } },
         deletions,
       ),
     ).toBeNull();

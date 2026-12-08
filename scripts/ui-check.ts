@@ -4751,8 +4751,29 @@ try {
     // the open one, so it is the card marked selected.
     await openList();
     const mine = page.locator(".switcher-card.conversation.selected").first();
-    const title = (await mine.locator(".switcher-card-title").innerText()).trim();
-    check("the new conversation is the one marked open", title.length > 0, { title });
+    check("the new conversation is the one marked open", (await mine.count()) === 1);
+    // Name it, because every assertion below keys on its title and a fresh conversation is
+    // "Untitled" like every other fresh one: a second untitled row on the instance would make
+    // "it is gone" true while nothing was deleted. Rename is a `prompt()`, so the dialog is
+    // answered, not stubbed.
+    const title = `ui-check delete ${Date.now()}`;
+    await mine.locator(".switcher-more").click();
+    const renameDialog = page.waitForEvent("dialog", { timeout: 8_000 });
+    await page.locator(".switcher-menu button", { hasText: "Rename" }).click();
+    const dialog = await renameDialog.catch(() => null);
+    if (dialog) await dialog.accept(title);
+    const named = await page
+      .waitForFunction(
+        (needle) =>
+          [...document.querySelectorAll(".switcher-card-title")].some(
+            (el) => el.textContent?.trim() === needle,
+          ),
+        title,
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    check("Rename names the conversation", named, { title });
     await mine.locator(".switcher-more").click();
     const menu = page.locator(".switcher-menu");
     check(

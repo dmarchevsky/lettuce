@@ -76,6 +76,17 @@ export interface BffActivityMessage {
   active: { agent_id: string; conversation_id: string }[];
 }
 
+/**
+ * A conversation has been deleted, so every browser drops it from what it is holding — now, not at
+ * its next fetch. The record at `GET /api/conversations/deleted` remains the truth (this only says
+ * "look again"), because a browser that missed the frame while its tab was closed catches up on the
+ * fetch it does on reconnect.
+ */
+export interface BffConversationDeletedMessage {
+  type: "__bff_conversation_deleted";
+  conversation_id: string;
+}
+
 export interface BffErrorMessage {
   type: "__bff_error";
   message: string;
@@ -106,6 +117,7 @@ export type BffServerMessage =
   | BffResumeResultMessage
   | BffUpstreamStateMessage
   | BffActivityMessage
+  | BffConversationDeletedMessage
   | BffPiProgressMessage
   | BffErrorMessage;
 

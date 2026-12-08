@@ -389,11 +389,24 @@ export function useAgents(session: SessionApi): AgentsApi {
     if (ready) void loadFlags();
   }, [ready, loadFlags]);
 
-  // Which conversations have been deleted is BFF state, read once at boot: the lists filter with
-  // it, and a delete on another device takes effect on this one at its next fetch.
+  // Which conversations have been deleted is BFF state: read at boot, and re-read whenever the BFF
+  // announces a deletion (this device or another one). Re-reading the record rather than trusting
+  // the frame is deliberate — the same fetch is what lets a retired record stop hiding a
+  // conversation that has taken the reused id.
   useEffect(() => {
     if (ready) void refreshDeletedConversations().catch(() => []);
   }, [ready]);
+
+  const agentIdRef = useRef(agentId);
+  agentIdRef.current = agentId;
+  useEffect(() => {
+    if (session.deletionPulse === 0) return;
+    void refreshDeletedConversations()
+      .then(() => (agentIdRef.current ? refreshConversations(agentIdRef.current) : undefined))
+      .catch(() => undefined);
+    // Rebuilding the list is also what moves the selection off a conversation that is gone: the
+    // refetch chooses the newest remaining one when its id is no longer in the list.
+  }, [session.deletionPulse, refreshConversations]);
 
   const setPinned = useCallback(
     async (target: string, pinned: boolean) => {

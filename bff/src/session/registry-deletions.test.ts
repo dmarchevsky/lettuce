@@ -70,7 +70,14 @@ describe("a deleted conversation cannot be addressed", () => {
   test("a command naming a deleted conversation never reaches upstream", () => {
     const t = setup();
     t.askToDelete();
-    t.send({ type: "input", conversation_id: DELETED, agent_id: AGENT, request_id: "r1" });
+    // The shape the web actually sends for a turn: the scope rides the `runtime` envelope, not a
+    // top-level `conversation_id` (`use-conversation.ts`: `request("input", { runtime: scope })`).
+    t.send({
+      type: "input",
+      runtime: { agent_id: AGENT, conversation_id: DELETED },
+      request_id: "r1",
+      payload: { kind: "create_message", messages: [{ role: "user", content: "still there?" }] },
+    });
     expect(t.toUpstream).toEqual([]);
     expect(t.received).toContainEqual({
       type: "__bff_error",
@@ -80,35 +87,40 @@ describe("a deleted conversation cannot be addressed", () => {
     });
   });
 
-  test("every command shape carrying the id is refused, not just messages", () => {
+  test("every scope shape is refused — the envelope and the flat verbs alike", () => {
     const t = setup();
     t.askToDelete();
+    const scope = { agent_id: AGENT, conversation_id: DELETED };
     for (const command of [
-      { type: "conversation_update", conversation_id: DELETED, agent_id: AGENT, request_id: "a" },
+      // The `runtime` envelope is how a running conversation is addressed.
+      { type: "abort_message", runtime: scope, request_id: "a" },
+      { type: "sync", runtime: scope, request_id: "b" },
+      { type: "approval_response", runtime: scope, request_id: "c" },
+      // The flat conversation verbs name it directly.
+      { type: "conversation_update", conversation_id: DELETED, agent_id: AGENT, request_id: "d" },
       {
         type: "conversation_messages_list",
         conversation_id: DELETED,
         agent_id: AGENT,
-        request_id: "b",
+        request_id: "e",
       },
-      { type: "conversation_fork", conversation_id: DELETED, agent_id: AGENT, request_id: "c" },
+      { type: "conversation_fork", conversation_id: DELETED, agent_id: AGENT, request_id: "f" },
     ]) {
       t.send(command);
     }
     expect(t.toUpstream).toEqual([]);
-    expect(t.received.filter((m) => m.code === "conversation_deleted")).toHaveLength(3);
+    expect(t.received.filter((m) => m.code === "conversation_deleted")).toHaveLength(6);
   });
 
   test("a live conversation is untouched", () => {
     const t = setup();
     t.askToDelete();
     t.send({
-      type: "conversation_messages_list",
-      conversation_id: LIVE,
-      agent_id: AGENT,
+      type: "input",
+      runtime: { agent_id: AGENT, conversation_id: LIVE },
       request_id: "r",
     });
-    expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+    expect(t.toUpstream.map((f) => f.type)).toEqual(["input"]);
   });
 
   test("without a deletion record the router behaves exactly as before", () => {

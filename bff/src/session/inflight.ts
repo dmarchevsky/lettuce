@@ -158,6 +158,23 @@ export class InFlightJournal {
     }
   }
 
+  /**
+   * Forget everything journaled for one conversation, because it has been deleted. A journaled
+   * command is re-sent verbatim on the next reconnect, and re-sending a message into a deleted
+   * conversation is the one thing the deletion says will not happen — worse after the removal has
+   * run, because the app-server would simply re-create the directory nothing will remove again.
+   */
+  settleScope(scopeKey: string): number {
+    let settled = 0;
+    for (const [id, entry] of this.entries) {
+      if (entry.scopeKey === scopeKey) {
+        this.entries.delete(id);
+        settled += 1;
+      }
+    }
+    return settled;
+  }
+
   get(requestId: string): InFlightEntry | undefined {
     return this.entries.get(requestId);
   }

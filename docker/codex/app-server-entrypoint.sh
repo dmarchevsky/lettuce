@@ -28,6 +28,10 @@
 set -eu
 
 QUEUE_DIR="${LETTA_PURGE_QUEUE:-/var/lettuce/purge-queue}"
+# Upstream's own default is $LETTA_HOME/lc-local-backend; compose sets this variable explicitly
+# (docker/compose.yml) so the two agree. If it is ever unset while LETTA_HOME is not /data, this
+# says "nothing to remove" for a queue that has work — the log line below names the root it looked
+# in, which is what makes that drift visible instead of silent.
 BACKEND_DIR="${LETTA_LOCAL_BACKEND_DIR:-/data/local-backend}"
 CONV_ROOT="$BACKEND_DIR/conversations"
 log() { printf '[lettuce-purge] %s\n' "$1"; }
@@ -36,8 +40,10 @@ log() { printf '[lettuce-purge] %s\n' "$1"; }
 [ -d "$CONV_ROOT" ] || { log "no conversations root at $CONV_ROOT — nothing to remove"; exec "$@"; }
 
 # The store's own spelling: base64url of the whole key, so a valid name is one of these and
-# contains no slash, no dot and no way out. 171 bytes of base64 covers an id up to 128
-# characters, which is what the BFF accepts.
+# contains no slash, no dot and no way out. The length cap is arithmetic, not taste: the key is
+# "conversation:" + the id, so 171 bytes of base64url covers an id of about 115 characters, and
+# the BFF refuses anything whose encoded name would not fit here — otherwise a marker would sit in
+# the queue forever, hiding a conversation whose bytes nothing will remove.
 name_ok() {
   printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_-]{1,171}$'
 }
@@ -49,6 +55,8 @@ if [ -L "$CONV_ROOT" ]; then
   exec "$@"
 fi
 conv_real="$(realpath "$CONV_ROOT")"
+# Named because the commonest silent failure is this root not being the tree the server reads.
+log "queue $QUEUE_DIR; conversations root $conv_real"
 
 pending=0
 for marker in "$QUEUE_DIR"/*.req; do

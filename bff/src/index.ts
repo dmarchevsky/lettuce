@@ -1519,6 +1519,9 @@ app.post("/api/conversations/deleted", async (c) => {
   turnErrors.forget(scopeKeyOf(agentId, conversationId));
   turnUsage.forget(scopeKeyOf(agentId, conversationId));
   stepLimitWatchdog?.forget(scopeKeyOf(agentId, conversationId));
+  // Every other device hears it on its socket and re-reads the record; a tab that was closed
+  // catches up on the list fetch it does when it comes back.
+  registry.broadcastConversationDeleted(conversationId);
   return c.json({ deleted: conversationId });
 });
 
