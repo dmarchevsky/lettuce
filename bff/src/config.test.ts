@@ -35,6 +35,9 @@ describe("hasProfile", () => {
 
 describe("loadConfig features", () => {
   const base = {
+    // Cleared rather than inherited: `readAccess` derives `access` from LETTA_MODE, so a dev
+    // shell exported for the real stack would otherwise decide the answer of every case here.
+    LETTA_MODE: undefined,
     PUBLIC_ORIGIN: "http://localhost:8090",
     LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
     SESSION_SECRET: "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p67",
@@ -136,6 +139,9 @@ describe("loadConfig features", () => {
 
 describe("loadConfig access and sign-in", () => {
   const base = {
+    // Cleared rather than inherited: `readAccess` derives `access` from LETTA_MODE, so a dev
+    // shell exported for the real stack would otherwise decide the answer of every case here.
+    LETTA_MODE: undefined,
     PUBLIC_ORIGIN: "https://lettuce.example.com",
     LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
     SESSION_SECRET: "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p67",
@@ -314,6 +320,9 @@ describe("loadConfig access and sign-in", () => {
 
 describe("loadConfig app-server token", () => {
   const base = {
+    // Cleared rather than inherited: `readAccess` derives `access` from LETTA_MODE, so a dev
+    // shell exported for the real stack would otherwise decide the answer of every case here.
+    LETTA_MODE: undefined,
     PUBLIC_ORIGIN: "http://localhost:8090",
     LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
     SESSION_SECRET: "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p67",
@@ -463,6 +472,9 @@ describe("assertSessionSecretIsStrong", () => {
 
 describe("loadConfig session secret", () => {
   const base = {
+    // Cleared rather than inherited: `readAccess` derives `access` from LETTA_MODE, so a dev
+    // shell exported for the real stack would otherwise decide the answer of every case here.
+    LETTA_MODE: undefined,
     PUBLIC_ORIGIN: "http://localhost:8090",
     LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
   };
@@ -552,6 +564,9 @@ describe("loadConfig context watchdog", () => {
         LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
         SESSION_SECRET: "config-tests-session-secret-0123456789",
       });
+      // Same reason as the `LETTA_MODE: undefined` in the fixtures above: this helper
+      // overlays, so a shell exported for the real stack would answer these too.
+      delete process.env.LETTA_MODE;
       for (const [key, value] of Object.entries(extra)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
@@ -587,6 +602,9 @@ describe("loadConfig context watchdog", () => {
 
 describe("the agent-app port block", () => {
   const base = {
+    // Cleared rather than inherited: `readAccess` derives `access` from LETTA_MODE, so a dev
+    // shell exported for the real stack would otherwise decide the answer of every case here.
+    LETTA_MODE: undefined,
     PUBLIC_ORIGIN: "http://localhost:8090",
     LETTA_APP_SERVER_URL: "ws://127.0.0.1:4500",
     SESSION_SECRET: "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p67",
