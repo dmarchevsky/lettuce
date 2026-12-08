@@ -5,7 +5,35 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.55.0-letta_0.34.93] - 2026-12-08
+
+### Added
+- **An agent can answer a calendar invitation.** An RSVP (yes, no, tentative) tells nobody: the answer
+  reaches Google without an email to the organizer, and an answer with a note that would reach an
+  organizer off the allowed-recipients list is refused with the reason.
+- **An agent can reply all, quote the original, and forward.** A reply-all reaches the other people on
+  the thread, and whoever it adds is checked against the allowed-recipients list like any other
+  recipient; a draft can be a forward of a message the agent read.
+- **An agent can set an Out of Office window** on the calendar, with the Workspace away status: the
+  days away, optionally what the calendar says. It never declines conflicting invitations on your
+  behalf — that mails every organizer whose meeting now overlaps, which is exactly what the recipient
+  policy exists to stop — and it is not a Gmail vacation auto-reply.
+- **An agent can manage task lists**, not only the tasks in them: create and rename a list, and clear
+  or delete one where the Tasks level is full.
+
 ### Changed
+- **Deleting a meeting became a deliberate act.** A delete is refused when the event has guests, or is a
+  whole recurring series, until the caller says it means that; an empty personal event still just goes.
+- **An event can move between calendars.** v0.54.8 told you a move was refused while an
+  allowed-recipients list is set; the sidecar guard models that endpoint now, so a move that tells
+  nobody goes through, one that would notify is judged by the addresses it notifies, and one that would
+  auto-decline whatever it now overlaps stays refused. A move from an agent mails nobody either way.
+- **A long mail arrives in pages, with its links.** A read lists the links a plain-text body drops and
+  hands back a body longer than about 6,000 characters in pages, so an agent reads the rest instead of
+  acting on a truncated one.
+- **Task lists arrive complete and filterable.** Upstream returned the first twenty tasks and said
+  nothing useful about the rest; an agent now asks for up to a thousand and can filter by due date and
+  by hidden tasks, so "my whole list" and "due before Friday" are one call.
 - **The specs now say how the BFF notices a dead app-server.** That keepalive shipped before this repo kept
   specs, so the baseline said nothing about it: `bff-session-multiplexing` now records the protocol ping
   every 20 s and the 45 s of silence that ends a connection, that the watchdog runs none when there is no
