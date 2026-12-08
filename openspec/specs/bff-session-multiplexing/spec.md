@@ -236,3 +236,71 @@ outcome rather than left to time out.
 - **AND** a user message so affected shows its delivery note distinguishing `not_sent` from
   `delivery_uncertain`, and its `Send again` reuses the same `client_message_id` so a message that
   did land is not delivered twice
+
+### Requirement: A silent upstream socket is declared dead and reconnected
+
+The BFF SHALL send a WebSocket protocol ping on its upstream socket every 20 s and, when no pong
+answers within 45 s, SHALL close that socket and reconnect through its ordinary retry path, re-syncing
+every known scope (`bff/src/upstream/keepalive.ts`, `KEEPALIVE_PING_MS` / `KEEPALIVE_PONG_TIMEOUT_MS`
+in `bff/src/upstream/connection.ts`).
+
+#### Scenario: The app-server vanished without closing the socket
+
+- **WHEN** the app-server's process is gone, or the network to it black-holes, and the socket still
+  reports OPEN
+- **THEN** within 45 s of the last pong — or of the connect that armed the deadline, if no pong has
+  ever arrived — the BFF logs `Upstream keepalive expired (no pong within 45000 ms); reconnecting`,
+  closes the dead socket once and opens exactly one replacement when the app-server accepts again
+- **AND** browsers show "App-server offline" until it is back, then recover by themselves
+
+#### Scenario: The keepalive is invisible to browsers
+
+- **WHEN** pings and pongs pass on a healthy connection, or a whole expiry and reconnect runs
+- **THEN** no frame is routed, journalled in the ring buffer or relayed to any browser for them
+
+### Requirement: The upstream keepalive fails open
+
+When the upstream socket offers no protocol ping/pong, or its pong listener cannot be attached, the
+BFF SHALL run no keepalive on that connection and log that once, rather than guess at liveness and
+tear down a connection that may carry running turns: an absent probe is no verdict.
+
+#### Scenario: A socket without protocol ping
+
+- **WHEN** the upstream client exposes no raw socket or one without `ping()`
+- **THEN** the BFF logs that it runs no watchdog and the connection stays up past any deadline
+
+#### Scenario: The pong listener is refused
+
+- **WHEN** attaching the `pong` listener throws, whether or not the socket registered the listener on
+  its way out
+- **THEN** the BFF logs that it runs no watchdog, a pong arriving afterwards arms no deadline, and the
+  connection stays up
+
+### Requirement: A failed protocol ping ends the connection at once
+
+When an armed keepalive's `ping()` throws, the BFF SHALL declare the connection dead immediately
+rather than wait out the pong deadline, and SHALL take it through the same close-and-reconnect path as
+any other dead verdict; no exception from the watchdog — a failing ping or a failing expiry handler —
+SHALL escape to the process.
+
+#### Scenario: The ping cannot be written
+
+- **WHEN** the socket offers `ping()` and writing the protocol ping throws
+- **THEN** the dead verdict is immediate with a reason reading `protocol ping failed: …`, and the socket
+  is closed and reconnected once
+
+#### Scenario: The watchdog itself throws
+
+- **WHEN** the expiry handler raises while reporting a dead connection
+- **THEN** the exception is caught and logged and the process keeps running
+
+### Requirement: A shutdown drain is never cut short by the keepalive
+
+Once SIGTERM starts the drain, a keepalive expiry SHALL NOT close or reconnect the upstream socket: the
+drain owns the close (`upstream.requestShutdown()` in `bff/src/index.ts`).
+
+#### Scenario: The keepalive expires mid-drain
+
+- **WHEN** no pong answers while the BFF is draining in-flight turns before exit
+- **THEN** the connection stays as it is and the BFF logs `keepalive: expired (…) during shutdown
+  drain; the drain owns the close`
