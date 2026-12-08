@@ -1,0 +1,183 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  ConversationDeletions,
+  conversationDirName,
+  deletedConversationRefusal,
+  isMarkerDirName,
+} from "./deletions.ts";
+
+/**
+ * Deleting a conversation is two halves the app-server cannot do for us (it has no delete verb,
+ * and upstream refused one), and every sharp edge is in the bookkeeping: the marker name has to be
+ * the name the store will look for, a record that outlives its removal hides a *reused* id, and a
+ * delete that quietly never happened is worse than an error. These pin those down.
+ */
+
+/**
+ * `base64url("conversation:<id>")` — upstream's `encodePathSegment` × `conversationKey`
+ * (`letta-code/src/swe/db/local-store.ts:222` at the pin in `VERSION`). Written out by hand on
+ * purpose: deriving the expectation from the same code would prove nothing about the spelling.
+ */
+const UPSTREAM_DIRS: Record<string, string> = {
+  "local-conv-1": "Y29udmVyc2F0aW9uOmxvY2FsLWNvbnYtMQ",
+  "local-conv-2": "Y29udmVyc2F0aW9uOmxvY2FsLWNvbnYtMg",
+  "local-conv-10": "Y29udmVyc2F0aW9uOmxvY2FsLWNvbnYtMTA",
+};
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), "lettuce-deletions-"));
+  const queue = join(root, "purge-queue");
+  mkdirSync(queue, { recursive: true });
+  const recordFile = join(root, "deleted-conversations.json");
+  const logs: string[] = [];
+  const make = () =>
+    new ConversationDeletions({ recordFile, queueDir: queue, log: (m) => logs.push(m) });
+  return { root, queue, logs, make, deletions: make() };
+}
+
+const markers = (queue: string) => readdirSync(queue).filter((n) => n.endsWith(".req"));
+const markerPath = (queue: string, id: string) => join(queue, `${conversationDirName(id)}.req`);
+
+describe("the marker name", () => {
+  test("is the directory the local store uses for the conversation", () => {
+    for (const [id, dir] of Object.entries(UPSTREAM_DIRS)) {
+      expect(conversationDirName(id)).toBe(dir);
+    }
+  });
+
+  test("is a name the start-up step will act on", () => {
+    for (const dir of Object.values(UPSTREAM_DIRS)) expect(isMarkerDirName(dir)).toBe(true);
+    expect(isMarkerDirName("../etc/passwd")).toBe(false);
+    expect(isMarkerDirName("a/b")).toBe(false);
+  });
+});
+
+describe("request()", () => {
+  test("records the conversation and queues exactly one marker named for it", () => {
+    const { queue, deletions } = setup();
+    expect(deletions.request("agent-1", "local-conv-2").ok).toBe(true);
+    expect(deletions.ids()).toEqual(["local-conv-2"]);
+    expect(markers(queue)).toEqual([`${UPSTREAM_DIRS["local-conv-2"]}.req`]);
+  });
+
+  test("asking twice is the same ask", () => {
+    const { queue, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    deletions.request("agent-1", "local-conv-2");
+    expect(deletions.ids()).toEqual(["local-conv-2"]);
+    expect(markers(queue)).toHaveLength(1);
+  });
+
+  test("refuses ids that are not conversations and queues nothing for them", () => {
+    const { queue, deletions } = setup();
+    const bad = [
+      "default",
+      "",
+      ".",
+      "..",
+      "../..",
+      "a/b",
+      "a\\b",
+      "conv with space",
+      "x".repeat(200),
+    ];
+    for (const id of bad) {
+      const result = deletions.request("agent-1", id);
+      expect([id, result.ok]).toEqual([id, false]);
+      if (!result.ok) expect([id, result.status]).toEqual([id, 400]);
+    }
+    expect(deletions.ids()).toEqual([]);
+    expect(markers(queue)).toEqual([]);
+  });
+
+  test("reports failure and keeps nothing behind when the queue cannot be written", () => {
+    const root = mkdtempSync(join(tmpdir(), "lettuce-deletions-ro-"));
+    // A file where the queue directory belongs: what a missing compose mount looks like.
+    writeFileSync(join(root, "purge-queue"), "");
+    const logs: string[] = [];
+    const deletions = new ConversationDeletions({
+      recordFile: join(root, "deleted.json"),
+      queueDir: join(root, "purge-queue"),
+      log: (m) => logs.push(m),
+    });
+    const result = deletions.request("agent-1", "local-conv-2");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(500);
+    // Nothing is left hidden: a conversation every device has forgotten, with bytes nothing will
+    // ever remove, is the failure this module exists to avoid.
+    expect(deletions.ids()).toEqual([]);
+    expect(logs.join("\n")).toContain("could not queue");
+  });
+
+  test("survives a restart, on disk where every device reads it", () => {
+    const { deletions, make } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    const second = make();
+    expect(second.ids()).toEqual(["local-conv-2"]);
+    expect(second.record("local-conv-2")?.agentId).toBe("agent-1");
+  });
+
+  test("requeues a record whose marker never landed — the removal was interrupted", () => {
+    const { queue, make, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    rmSync(markerPath(queue, "local-conv-2"));
+    expect(make().pendingCount()).toBe(1);
+    expect(existsSync(markerPath(queue, "local-conv-2"))).toBe(true);
+    expect(deletions.pendingCount()).toBe(1);
+  });
+});
+
+describe("retiring a record (conversation ids get reused)", () => {
+  test("needs both proofs: no longer listed, and no marker queued", () => {
+    const { queue, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    // The store restarted while the marker still waits: retiring now would hide a conversation
+    // whose transcript is still on disk and will reappear at the next start.
+    expect(deletions.retireIfGone("agent-1", ["local-conv-1"])).toEqual([]);
+    expect(deletions.ids()).toEqual(["local-conv-2"]);
+    // Another agent's list says nothing about ours.
+    rmSync(markerPath(queue, "local-conv-2"));
+    expect(deletions.retireIfGone("agent-2", ["local-conv-1"])).toEqual([]);
+    // Both proofs, and the id comes back into circulation.
+    expect(deletions.retireIfGone("agent-1", ["local-conv-1"])).toEqual(["local-conv-2"]);
+    expect(deletions.ids()).toEqual([]);
+  });
+
+  test("still-listed means still-hiding: the marker is gone but the store has not restarted", () => {
+    const { queue, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    rmSync(markerPath(queue, "local-conv-2"));
+    expect(deletions.retireIfGone("agent-1", ["local-conv-1", "local-conv-2"])).toEqual([]);
+    expect(deletions.ids()).toEqual(["local-conv-2"]);
+  });
+
+  test("a conversation created into a recorded id wins — hiding a live one is the one failure", () => {
+    const { deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    expect(deletions.retireIfReused("local-conv-2")).toBe(true);
+    expect(deletions.ids()).toEqual([]);
+    expect(deletions.retireIfReused("local-conv-9")).toBe(false);
+  });
+});
+
+describe("the frame router's refusal", () => {
+  test("nothing a browser sends is addressed to a deleted conversation", () => {
+    const { deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    for (const type of ["send_message", "conversation_update", "conversation_messages_list"]) {
+      expect(
+        deletedConversationRefusal({ type, conversation_id: "local-conv-2" }, deletions),
+      ).toContain("was deleted");
+    }
+    expect(deletedConversationRefusal({ type: "agent_list" }, deletions)).toBeNull();
+    expect(
+      deletedConversationRefusal(
+        { type: "send_message", conversation_id: "local-conv-1" },
+        deletions,
+      ),
+    ).toBeNull();
+  });
+});

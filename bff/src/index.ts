@@ -73,6 +73,7 @@ import {
   signinLabel,
   unauthenticatedAgentAppsNotice,
 } from "./config.ts";
+import { ConversationDeletions } from "./conversations/deletions.ts";
 import {
   CODING_MARKER_LEGACY_PATH,
   CODING_MARKER_PATH,
@@ -163,7 +164,7 @@ import { TurnOutcomeWatcher } from "./push/turn-watcher.ts";
 import { createTaskLogStore } from "./runs/task-logs.ts";
 import { registerTaskRunRoutes } from "./runs/task-routes.ts";
 import { hardenedResponse, securityHeaders } from "./security-headers.ts";
-import { scopeKeyOf } from "./session/buffer.ts";
+import { parseScopeKey, scopeKeyOf } from "./session/buffer.ts";
 import {
   accounting,
   agentModelHandle,
@@ -264,6 +265,24 @@ const turnUsage = new TurnUsageLog(
   new JsonUsageDisk(config.contextUsageFile, (error) =>
     log(`context usage file not saved: ${errorMessage(error)}`),
   ),
+);
+/**
+ * Which conversations the user has deleted (see `conversations/deletions.ts`). The app-server has
+ * no delete verb and upstream refused one, so this is the whole of it: a record (so every device
+ * stops listing the conversation and nothing may be addressed to it) plus one marker per
+ * conversation in the queue the app-server's own start-up step drains before its store reads the
+ * tree. Nothing here is ever sent upstream.
+ */
+const conversationDeletions = new ConversationDeletions({
+  recordFile: config.deletedConversationsFile,
+  queueDir: config.purgeQueueDir,
+  log,
+});
+// A turn that was in flight when its conversation was deleted still finishes upstream. It is
+// announced to nobody: the conversation is gone from every device, and a push naming it would be
+// the one way it came back (`push/turn-watcher.ts`).
+turnOutcomeWatcher?.suppressDeleted((scopeKey) =>
+  conversationDeletions.has(parseScopeKey(scopeKey)[1]),
 );
 /** Set just below, once the connection it needs exists. */
 let contextWatchdog: ContextWatchdog | null = null;
@@ -403,6 +422,7 @@ if (remoteAppServerLine) {
 
 const registry = new SessionRegistry(upstream, config.frameBufferSize, log, undefined, undefined, {
   cacheRuntimeStart: config.runtimeStartCache,
+  deletions: conversationDeletions,
 });
 
 // Compacts a conversation the app-server's own pressure trigger cannot save —
@@ -1470,6 +1490,47 @@ app.put("/api/agents/pins/:agentId", async (c) => {
   return c.json({ pinned: agentPins.set(agentId, body.pinned) });
 });
 
+// ── Deleted conversations ───────────────────────────────────────────────────
+// The app-server protocol cannot delete a conversation and upstream has refused to add it, so
+// this is the BFF's own verb: `POST` records the deletion and queues the removal, `GET` is what
+// every device filters its lists with. The bytes themselves go at the app-server's next start
+// (`conversations/deletions.ts`, docker/codex/app-server-entrypoint.sh) — which is what the
+// confirm sheet says out loud rather than implying the transcript is gone at the press.
+
+app.get("/api/conversations/deleted", (c) => c.json({ ids: conversationDeletions.ids() }));
+
+app.post("/api/conversations/deleted", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    agent_id?: unknown;
+    conversation_id?: unknown;
+  } | null;
+  const agentId = typeof body?.agent_id === "string" ? body.agent_id : "";
+  const conversationId = typeof body?.conversation_id === "string" ? body.conversation_id : "";
+
+  // Deleting something with a turn in flight is the dangerous case, and the browser cannot see
+  // it: only this connection is subscribed to every scope, so a cron- or Telegram-fired turn is
+  // busy here even when no device has the conversation open. Stopping it first is not offered —
+  // upstream's abort cannot cancel a local generation — so the answer is to wait, and the sheet
+  // says so in the agent's own name.
+  if (conversationId) {
+    const busy = registry.activeScopes().some((scope) => scope.conversation_id === conversationId);
+    if (busy) {
+      return c.text("is responding here; let the answer finish before deleting it", 409);
+    }
+  }
+
+  const result = conversationDeletions.request(agentId, conversationId);
+  if (!result.ok) return c.text(result.message, result.status);
+
+  // Everything the BFF keeps for a conversation is live-only, and an id can be handed out again
+  // once the store restarts — so drop it all now rather than let it leak or be inherited.
+  registry.dropScope(agentId, conversationId);
+  turnErrors.forget(scopeKeyOf(agentId, conversationId));
+  turnUsage.forget(scopeKeyOf(agentId, conversationId));
+  stepLimitWatchdog?.forget(scopeKeyOf(agentId, conversationId));
+  return c.json({ deleted: conversationId });
+});
+
 // ── Per-agent tool access ───────────────────────────────────────────────────
 // Codex workers and Google, narrowed per agent (Agent → Tools); enforced by the
 // rendered mods, see `agents/tool-access.ts`.
@@ -2466,6 +2527,16 @@ if (config.agentApps.published) {
     );
   }
 }
+
+// A deleted conversation waits in this queue for the app-server's own start-up step to remove its
+// transcript, so it is the one part of the state tree this container writes. Saying it at boot is
+// the only way a delete that never landed would ever be noticed: the UI has already forgotten the
+// conversation, and the files have not.
+log(
+  existsSync(config.purgeQueueDir)
+    ? `purge queue ${config.purgeQueueDir}: ${conversationDeletions.pendingCount()} conversation deletion(s) waiting for the app-server to start`
+    : `purge queue MISSING at ${config.purgeQueueDir} — deleting a conversation cannot be queued; check the compose mount`,
+);
 
 if (config.signin === "none") {
   log("!".repeat(72));

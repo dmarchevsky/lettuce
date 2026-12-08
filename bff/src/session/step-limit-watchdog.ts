@@ -183,6 +183,15 @@ export class StepLimitWatchdog {
     if (stop?.confirmed) void this.resumeQueue(key);
   }
 
+  /**
+   * Forget one conversation because it was deleted — and deliberately do NOT release anything its
+   * stop parked, the way `drop` does: the queued messages belong to a conversation that is going
+   * away, and resuming them would start a turn in it.
+   */
+  forget(scopeKey: string): boolean {
+    return this.scopes.delete(scopeKey);
+  }
+
   /** Count steps and stop a turn at its agent's limit. */
   observe(frame: WsProtocolMessage): void {
     if ((frame as { subagent_id?: unknown }).subagent_id) return;

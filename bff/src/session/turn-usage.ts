@@ -193,6 +193,17 @@ export class TurnUsageLog {
     return { last: entry?.last ?? null, current: entry?.current ?? null };
   }
 
+  /**
+   * Forget a conversation's token usage — memory and the disk record alike — because it has been
+   * deleted. The disk file is keyed by scope and a conversation id can be handed out again, so a
+   * record left behind would be read as the next conversation's history.
+   */
+  forget(scopeKey: string): boolean {
+    const had = this.scopes.delete(scopeKey);
+    if (had) this.persist();
+    return had;
+  }
+
   private persist(): void {
     if (!this.disk) return;
     const records: Record<string, TurnUsageRecord> = {};

@@ -61,6 +61,12 @@ interface ScopeState {
 export class TurnOutcomeWatcher {
   private readonly scopes = new Map<string, ScopeState>();
   private isWatched: (scopeKey: string) => boolean = () => false;
+  /**
+   * Whether a scope's conversation has been deleted. A turn that was already running when the
+   * delete was asked for still finishes, and announcing it would push a notification about a
+   * conversation the person just removed — from an agent whose name the push would even carry.
+   */
+  private isDeleted: (scopeKey: string) => boolean = () => false;
 
   constructor(
     private readonly store: PushSubscriptionStore,
@@ -70,6 +76,11 @@ export class TurnOutcomeWatcher {
     private readonly notify: typeof defaultNotify = defaultNotify,
     private readonly clock: Clock = REAL_CLOCK,
   ) {}
+
+  /** Tell the watcher how to ask whether a scope is a deleted conversation — see `isDeleted`. */
+  suppressDeleted(isDeleted: (scopeKey: string) => boolean): void {
+    this.isDeleted = isDeleted;
+  }
 
   observe(frame: WsProtocolMessage, isWatched: (scopeKey: string) => boolean): void {
     this.isWatched = isWatched;
@@ -163,6 +174,10 @@ export class TurnOutcomeWatcher {
       // Logged because a suppressed push and a broken one used to look identical
       // from outside: silence either way.
       this.log(`Push for finished turn in ${key} suppressed: a visible session is watching it`);
+      return;
+    }
+    if (this.isDeleted(key)) {
+      this.log(`Push for finished turn in ${key} dropped: the conversation was deleted`);
       return;
     }
     void this.send(key, outcome.error, outcome.awaitingAnswer);

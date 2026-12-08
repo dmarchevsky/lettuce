@@ -5,6 +5,10 @@ import type {
   GetTreeResponseMessage,
   WsProtocolMessage,
 } from "@letta-ai/letta-code/app-server-protocol";
+import {
+  type ConversationDeletions,
+  deletedConversationRefusal,
+} from "../conversations/deletions.ts";
 import { errorMessage } from "../errors.ts";
 import type { UpstreamConnection, UpstreamState } from "../upstream/connection.ts";
 import { type ActiveScope, ActivityTracker } from "./activity.ts";
@@ -35,6 +39,12 @@ export interface RegistryOptions {
   cacheRuntimeStart?: boolean;
   /** Clock for the staleness rule; a test waits out a minute without sleeping. */
   cacheNow?: () => number;
+  /**
+   * The deleted-conversation record (`bff/src/conversations/deletions.ts`). Optional so a test
+   * or a lean build can run a registry without it; with it, no command may be addressed to a
+   * deleted conversation and the frames that prove a deletion has finished retire its record.
+   */
+  deletions?: ConversationDeletions;
 }
 
 export interface SessionSocket {
@@ -179,6 +189,8 @@ export class SessionRegistry {
   private readonly inFlight = new InFlightJournal();
   /** Whether a repeat `runtime_start` may be answered here — see `RegistryOptions`. */
   private readonly cachesRuntimeStart: boolean;
+  /** The deleted-conversation record, when this registry was given one — see `RegistryOptions`. */
+  private readonly deletions?: ConversationDeletions;
   private requestCounter = 0;
 
   constructor(
@@ -194,6 +206,7 @@ export class SessionRegistry {
     this.buffer = new FrameBuffer(frameBufferSize);
     this.startCache = new RuntimeStartCache(options.cacheNow);
     this.cachesRuntimeStart = options.cacheRuntimeStart ?? true;
+    this.deletions = options.deletions;
     // Subscribed here rather than passed in from `index.ts`: a registry cannot exist without the connection
     // it is handed, so this seam cannot be quietly missed — and the one that re-sends in-flight work has to
     // wait for the re-subscribe, which is exactly what `onReconnect` means.
@@ -362,6 +375,23 @@ export class SessionRegistry {
         ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
       });
       return;
+    }
+
+    // A deleted conversation is gone, not merely hidden: a stale tab on a device that has not
+    // refreshed may still address it, and nothing it sends may reach the app-server — not a
+    // message, not a rename, not a history read. The list filter is what it looks like; this is
+    // what it is.
+    if (this.deletions) {
+      const refusal = deletedConversationRefusal(command, this.deletions);
+      if (refusal) {
+        this.sendTo(session.socket, {
+          type: "__bff_error",
+          code: "conversation_deleted",
+          message: refusal,
+          ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
+        });
+        return;
+      }
     }
 
     if (command.type === "execute_command") {
@@ -603,6 +633,7 @@ export class SessionRegistry {
   handleUpstreamFrame(frame: WsProtocolMessage): void {
     if (this.activity.observe(frame)) this.broadcastActivity();
     this.rememberAdvertisedMods(frame);
+    if (this.deletions) this.retireDeletions(frame);
 
     const requestId = (frame as { request_id?: unknown }).request_id;
 
@@ -831,6 +862,48 @@ export class SessionRegistry {
       success: false,
       error: "The memory listing ended early.",
     });
+  }
+
+  /**
+   * Retire deleted-conversation records from what the app-server just said.
+   *
+   * A record is only dropped when the store no longer lists the conversation AND its removal is
+   * no longer queued — which together mean the start-up step has run since. A record kept past
+   * that would hide a new conversation wearing the reused id (`nextConversationId` hands out
+   * max surviving + 1), and hiding a live conversation is the one thing this must not do; a
+   * `conversation_create` answer carrying a recorded id drops it on the spot for the same
+   * reason.
+   */
+  private retireDeletions(frame: WsProtocolMessage): void {
+    if (frame.type === "conversation_list_response") {
+      const items = (frame as { conversations?: unknown }).conversations;
+      if (!Array.isArray(items)) return;
+      const agentIds = new Set<string>();
+      const ids = new Set<string>();
+      for (const raw of items) {
+        if (!raw || typeof raw !== "object") continue;
+        const item = raw as { id?: unknown; agent_id?: unknown };
+        if (typeof item.id === "string") ids.add(item.id);
+        if (typeof item.agent_id === "string") agentIds.add(item.agent_id);
+      }
+      for (const agentId of agentIds) this.deletions?.retireIfGone(agentId, [...ids]);
+      return;
+    }
+    if (frame.type === "conversation_create_response") {
+      const created = (frame as { conversation?: { id?: unknown } }).conversation;
+      if (typeof created?.id === "string") this.deletions?.retireIfReused(created.id);
+    }
+  }
+
+  /**
+   * Forget everything this registry holds about one conversation, because it has been deleted:
+   * the replay window keeps its frames, the activity set its responding flag. Anything that out
+   * lives a deleted conversation either leaks or lands on the next conversation to wear the id.
+   */
+  dropScope(agentId: string, conversationId: string): void {
+    const scopeKey = scopeKeyOf(agentId, conversationId);
+    this.buffer.dropScope(scopeKey);
+    this.activity.forget(scopeKey);
   }
 
   /**

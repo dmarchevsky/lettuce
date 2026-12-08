@@ -126,6 +126,10 @@ export interface BffConfig {
    * reading "—" until the next turn.
    */
   contextUsageFile: string;
+  /** The deleted-conversation record — see `bff/src/conversations/deletions.ts`. */
+  deletedConversationsFile: string;
+  /** Where a requested deletion leaves its marker, for the app-server's start-up step to drain. */
+  purgeQueueDir: string;
   contextSizeFile: string;
   /**
    * Share of the declared context window at which the BFF compacts a
@@ -883,6 +887,13 @@ export function loadConfig(): BffConfig {
     avatarRecentsFile: process.env.AVATAR_RECENTS_FILE?.trim() || "/app/data/avatar-recents.json",
     contextUsageFile: process.env.CONTEXT_USAGE_FILE?.trim() || "/app/data/context-usage.json",
     contextSizeFile: process.env.CONTEXT_SIZE_FILE?.trim() || "/app/data/context-size.json",
+    // Deleted conversations (bff/src/conversations/deletions.ts). The list is a preference like
+    // the agent pin/archive lists, so it lives on `bff-data` and every device agrees; the queue
+    // is the one directory of the state tree this container may write, and the app-server's own
+    // start-up step is what drains it.
+    deletedConversationsFile:
+      process.env.DELETED_CONVERSATIONS_FILE?.trim() || "/app/data/deleted-conversations.json",
+    purgeQueueDir: process.env.LETTA_PURGE_QUEUE?.trim() || "/var/lettuce/purge-queue",
     // 0.9 = earlier than letta-code's own trigger; 0 turns it off. See
     // session/context-watchdog.ts.
     contextWatchdogRatio: optionalShare("CONTEXT_WATCHDOG_RATIO", 0.9),

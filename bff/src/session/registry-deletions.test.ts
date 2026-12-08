@@ -1,0 +1,181 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WsProtocolMessage } from "@letta-ai/letta-code/app-server-protocol";
+import { ConversationDeletions, conversationDirName } from "../conversations/deletions.ts";
+import type { UpstreamConnection } from "../upstream/connection.ts";
+import { FrameBuffer } from "./buffer.ts";
+import { type RegistryOptions, SessionRegistry, type SessionSocket } from "./registry.ts";
+
+/**
+ * What a deletion has to hold at the frame router: a browser may not address a deleted
+ * conversation any more — not with a message, not with a rename, not with a history read — and the
+ * record has to be retired once the removal has really happened, because the app-server hands the
+ * id out again.
+ */
+
+const DELETED = "local-conv-2";
+const LIVE = "local-conv-1";
+const AGENT = "agent-1";
+
+function setup(options: RegistryOptions = {}) {
+  const root = mkdtempSync(join(tmpdir(), "lettuce-registry-deletions-"));
+  const queue = join(root, "purge-queue");
+  mkdirSync(queue, { recursive: true });
+  const deletions = new ConversationDeletions({
+    recordFile: join(root, "deleted.json"),
+    queueDir: queue,
+    log: () => {},
+  });
+  const toUpstream: Record<string, unknown>[] = [];
+  const upstream = {
+    getState: () => "connected",
+    getInfo: () => null,
+    isReady: () => true,
+    send: (frame: Record<string, unknown>) => toUpstream.push(frame),
+    isInternalRequest: () => false,
+    getGeneration: () => 1,
+    onReconnect: () => {},
+  } as unknown as UpstreamConnection;
+
+  const registry = new SessionRegistry(upstream, 100, () => undefined, undefined, undefined, {
+    deletions,
+    ...options,
+  });
+  const received: Record<string, unknown>[] = [];
+  const socket: SessionSocket = {
+    send: (data) => received.push(JSON.parse(data) as Record<string, unknown>),
+    close: () => {},
+  };
+  const session = registry.add(socket, { email: "someone@example.com" });
+  const send = (command: Record<string, unknown>) =>
+    registry.handleSessionMessage(session, JSON.stringify(command));
+  const frame = (f: Record<string, unknown>) =>
+    registry.handleUpstreamFrame(f as WsProtocolMessage);
+
+  return {
+    registry,
+    deletions,
+    queue,
+    toUpstream,
+    received,
+    send,
+    frame,
+    askToDelete: () => deletions.request(AGENT, DELETED),
+  };
+}
+
+describe("a deleted conversation cannot be addressed", () => {
+  test("the command never reaches the app-server and the browser is told why", () => {
+    const t = setup();
+    t.askToDelete();
+    t.send({ type: "input", conversation_id: DELETED, agent_id: AGENT, request_id: "r1" });
+    expect(t.toUpstream).toEqual([]);
+    expect(t.received).toContainEqual({
+      type: "__bff_error",
+      code: "conversation_deleted",
+      message: `Conversation "${DELETED}" was deleted.`,
+      request_id: "r1",
+    });
+  });
+
+  test("every command shape carrying the id is refused, not just messages", () => {
+    const t = setup();
+    t.askToDelete();
+    for (const command of [
+      { type: "conversation_update", conversation_id: DELETED, agent_id: AGENT, request_id: "a" },
+      {
+        type: "conversation_messages_list",
+        conversation_id: DELETED,
+        agent_id: AGENT,
+        request_id: "b",
+      },
+      { type: "conversation_fork", conversation_id: DELETED, agent_id: AGENT, request_id: "c" },
+    ]) {
+      t.send(command);
+    }
+    expect(t.toUpstream).toEqual([]);
+    expect(t.received.filter((m) => m.code === "conversation_deleted")).toHaveLength(3);
+  });
+
+  test("a live conversation is untouched", () => {
+    const t = setup();
+    t.askToDelete();
+    t.send({
+      type: "conversation_messages_list",
+      conversation_id: LIVE,
+      agent_id: AGENT,
+      request_id: "r",
+    });
+    expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+  });
+
+  test("without a deletion record the router behaves exactly as before", () => {
+    const t = setup();
+    t.send({
+      type: "conversation_messages_list",
+      conversation_id: DELETED,
+      agent_id: AGENT,
+      request_id: "r",
+    });
+    expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+  });
+});
+
+describe("retiring the record (ids are reused)", () => {
+  test("the list no longer carrying it and no marker queued retires it", () => {
+    const t = setup();
+    t.askToDelete();
+    // Still queued: the store may have restarted without the start-up step having run.
+    t.frame({ type: "conversation_list_response", conversations: [{ id: LIVE, agent_id: AGENT }] });
+    expect(t.deletions.ids()).toEqual([DELETED]);
+    rmSync(join(t.queue, `${conversationDirName(DELETED)}.req`));
+    t.frame({ type: "conversation_list_response", conversations: [{ id: LIVE, agent_id: AGENT }] });
+    expect(t.deletions.ids()).toEqual([]);
+  });
+
+  test("a conversation created into the recorded id wins over the record", () => {
+    const t = setup();
+    t.askToDelete();
+    t.frame({
+      type: "conversation_create_response",
+      conversation: { id: DELETED, agent_id: AGENT },
+    });
+    expect(t.deletions.ids()).toEqual([]);
+    // And it is addressable again from now on: hiding a live conversation is the one failure.
+    t.toUpstream.length = 0;
+    t.send({
+      type: "conversation_messages_list",
+      conversation_id: DELETED,
+      agent_id: AGENT,
+      request_id: "r",
+    });
+    expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+  });
+});
+
+describe("what the BFF keeps for the conversation", () => {
+  test("the replay window forgets it, so a stale tab cannot have it back", () => {
+    const buffer = new FrameBuffer(10);
+    const scope = `${AGENT}::${DELETED}`;
+    const other = `${AGENT}::${LIVE}`;
+    const frameFor = (type: string, conversationId: string) =>
+      ({
+        type,
+        runtime: { agent_id: AGENT, conversation_id: conversationId },
+      }) as unknown as WsProtocolMessage;
+    buffer.append(frameFor("x", DELETED), scope);
+    buffer.append(frameFor("y", LIVE), other);
+    expect(buffer.dropScope(scope)).toBe(1);
+    const replay = buffer.replayFrom(0, new Set([scope]));
+    expect(replay.frames).toEqual([]);
+    expect(buffer.replayFrom(0, new Set([other])).frames).toHaveLength(1);
+  });
+
+  test("a delete only ever queues a marker; nothing here touches the state tree", () => {
+    const t = setup();
+    t.askToDelete();
+    expect(readdirSync(t.queue).filter((n) => n.endsWith(".req"))).toHaveLength(1);
+  });
+});

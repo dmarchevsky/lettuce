@@ -62,4 +62,12 @@ export class TurnErrorLog {
   list(scopeKey: string): TurnError[] {
     return [...(this.scopes.get(scopeKey) ?? [])];
   }
+
+  /**
+   * Forget a conversation's remembered failures, because it has been deleted. Nothing else ever
+   * drops them — the log outlives the transcript otherwise, and the id may be reused.
+   */
+  forget(scopeKey: string): boolean {
+    return this.scopes.delete(scopeKey);
+  }
 }
