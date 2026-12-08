@@ -16,6 +16,8 @@ CLI's own write verbs (`archive`, `init`, `update`, `new`). What that means in p
   and `view` all work from the repo root and are the way to check this directory by hand.
 - **Never edit a spec to fix it.** A wrong or missing requirement is folded the same way as a new one:
   a flow whose change carries that delta. `flow spec [slug]` prints whether a flow's change is folded.
+  The same rule holds for the specs' prose quoted in `config.yaml`: it is a tracked file, so its fix rides a
+  docs flow's branch like any other documentation.
 - **`changes/` is scratch, not a record.** The CLI only knows `openspec/changes/<id>/`, so dev-flow stages
   a copy there for the moment it needs one and removes it again; the directory is gitignored and normally
   empty. Anything sitting in it is residue, not a proposal waiting for review.
@@ -60,9 +62,10 @@ existing code, and whose single commit on the branch is the fold itself. It neve
 
 ## How a plan is the change
 
-With `specs = openspec` there is no `plan/plan.md`: **the plan of every flow is an OpenSpec change**,
-written by hand at plan stage into `.dev-flow/<slug>/plan/` and never committed — Jira carries a copy
-when the flow is linked to an issue. The files:
+With `specs = openspec` there is no `plan/plan.md`: **a code flow's plan is an OpenSpec change**, written
+by hand at plan stage into `.dev-flow/<slug>/plan/` and never committed — Jira carries a copy when the
+flow is linked to an issue. (`--patch`, `--docs` and fold flows carry no change: their plan is one chat
+line.) The files:
 
 ```
 .openspec.yaml        schema: spec-driven   (skip_specs: true when no behavior changes)
@@ -75,7 +78,7 @@ tasks.md              numbered tasks, then ## Verify with the ```flow-verify blo
 `specs/<cap>/` under `plan/` is the **delta**; `openspec/specs/<cap>/` is the baseline, and the exact
 capability directory name is reused, never invented. Approve? runs `openspec validate --strict` over the
 change against the baseline in a scratch tree — dev-flow's own `flow approve`, not a CLI call typed here.
-Implement works `tasks.md`, and the code rides the branch with the code it plans.
+Implement works `tasks.md`, and the change's artifacts land on the same branch as the code they plan.
 
 At pre-release, `flow spec sync [slug]` folds it in: it restores `openspec/specs/` from the default
 branch, applies the change's deltas, commits the result as `spec: fold <slug> into the OpenSpec
@@ -99,11 +102,13 @@ Nothing in CI compares these files against the code: the validator checks shape,
 
 - **Change behavior, update the spec in the same PR.** The same duty `AGENTS.md` already applies to docs,
   extended to behavior. Under dev-flow this is not a discipline but a consequence: the spec delta *is* the
-  plan, so a behavior change with no delta has no plan to approve.
+  plan, so a behavior change with no delta has no plan to approve — and `flow spec sync` folds that delta
+  into this directory on the same branch.
 - **Trust a requirement only as far as its citation.** Each spec names the files, routes and env vars that
   enforce it; when a rename moves one, the fix is a flow with that delta, in the same PR as the rename.
 - **Numbers drift first.** Limits, timeouts, retention windows and pixel sizes quoted in a scenario are the
   first things a change makes false. Prefer pointing at the constant to repeating its value.
-- **A `TODO`, `TBD` or placeholder Purpose is a validation failure**, which is the only honesty check here
-  that actually runs — at Approve? for a change, and by hand (`openspec validate --specs --strict`) for
-  this directory.
+- **A `TODO`, `TBD` or placeholder Purpose fails the shape gate** — for `specs/`, under
+  `openspec validate --specs --strict`, which is run by hand: Approve? validates the *change*, where a
+  placeholder Purpose is only a warning, so the check that catches it is the one on this directory, before
+  you read the fold as reviewed.
