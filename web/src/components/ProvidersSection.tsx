@@ -198,6 +198,10 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     try {
       const saved = await setDefaultModel(handle);
       setDefaultModelState(saved.default);
+      // The route only ever stores a handle something serves, so the warning about a
+      // dead default is false from here — leaving it up would tell the operator the
+      // fix they just made is still broken.
+      setDefaultModelServed(true);
       if (saved.default === null) {
         toast("No fallback model. An agent that loses its model will keep pointing at it.");
         return;

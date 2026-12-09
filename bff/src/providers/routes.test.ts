@@ -39,6 +39,8 @@ async function setup(
     connectError?: string;
     /** Base URLs the app-server holds for a connection (`connected.base_url`). */
     bases?: Record<string, string>;
+    /** A default already stored — the way to ask about one that stopped being served. */
+    defaultModel?: string | null;
     /** What the refresh pass returns, and what the fallback pass moves. */
     reconcile?: ReconciledProvider[];
     moves?: FallbackMove[];
@@ -53,7 +55,7 @@ async function setup(
   const calls: string[] = [];
   /** Why the fallback pass ran, and the handle it was set to. */
   const heals: string[] = [];
-  let defaultHandle: string | null = null;
+  let defaultHandle: string | null = overrides.defaultModel ?? null;
   let refreshes = 0;
   const sight = {
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
@@ -667,12 +669,27 @@ describe("GET /api/providers/model-status", () => {
     ).toEqual({ served: false, hidden: false, default: "openrouter/beta", defaultServed: true });
   });
 
-  test("a default nothing serves says so, because every fallback from there is a no-op", async () => {
-    const { app } = await setup({ served: { llm: ["beta"] } });
-    // Stored before the endpoint went quiet on it: the pane has to be able to say it.
+  test("a stored default nothing serves is said, because every fallback from there is a no-op", async () => {
+    // Set while it was served, and the endpoint has since dropped it — the one state
+    // in which the fallback fails quietly, so the pane has to be able to say it.
+    const { app } = await setup({ served: { llm: ["beta"] }, defaultModel: "llm/gone" });
     const json = (await (
       await send(app, "GET", "/api/providers/model-status?handle=llm/beta")
-    ).json()) as { defaultServed: boolean };
-    expect(json.defaultServed).toBe(false);
+    ).json()) as {
+      served: boolean;
+      hidden: boolean;
+      default: string | null;
+      defaultServed: boolean;
+    };
+    expect(json).toEqual({
+      served: true,
+      hidden: false,
+      default: "llm/gone",
+      defaultServed: false,
+    });
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModelServed: boolean;
+    };
+    expect(list.defaultModelServed).toBe(false);
   });
 });

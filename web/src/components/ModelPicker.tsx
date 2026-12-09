@@ -234,6 +234,40 @@ export function ModelChoices({
   );
 }
 
+/**
+ * What the server knows about one handle: whether it is gone (not served and not
+ * merely left out of a connection's picks — the browser's list cannot tell those
+ * apart, because it is already trimmed by the same picks) and the default it could
+ * move to. Every sheet that claims anything about a model's standing asks this; a
+ * failed request claims nothing, which is the same answer as not knowing.
+ */
+export function useModelStatus(handle: string | null): {
+  gone: boolean;
+  defaultHandle: string | null;
+} {
+  const [status, setStatus] = useState<ModelStatus | null>(null);
+  useEffect(() => {
+    if (!handle) {
+      setStatus(null);
+      return;
+    }
+    let live = true;
+    setStatus(null);
+    fetchModelStatus(handle)
+      .then((answer) => {
+        if (live) setStatus(answer);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [handle]);
+  return {
+    gone: status !== null && !status.served && !status.hidden,
+    defaultHandle: status?.defaultServed ? status.default : null,
+  };
+}
+
 /** The toolset in force, as its own label — or "Auto" while nothing is chosen. */
 export function toolsetLabel(
   preference: string | null,
@@ -261,32 +295,7 @@ export function ModelPicker({
 }: Props) {
   const models = useModels(session);
   const current = currentModel;
-  /**
-   * What the BFF knows about the handle in force — gone, or merely left out of a
-   * connection's picks — and the fallback it could move to. Asked of the server
-   * because the list on this page cannot answer it: it is already trimmed by the
-   * same picks, and it says nothing at all until it has arrived.
-   */
-  const [status, setStatus] = useState<ModelStatus | null>(null);
-  useEffect(() => {
-    const handle = current.handle;
-    if (!handle) {
-      setStatus(null);
-      return;
-    }
-    let live = true;
-    setStatus(null);
-    fetchModelStatus(handle)
-      .then((answer) => {
-        if (live) setStatus(answer);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [current.handle]);
-  const gone = status !== null && !status.served && !status.hidden;
-  const defaultHandle = status?.defaultServed ? status.default : null;
+  const { gone, defaultHandle } = useModelStatus(current.handle);
   const [busy, setBusy] = useState(false);
   const [thinkingBusy, setThinkingBusy] = useState(false);
   const [toolsetBusy, setToolsetBusy] = useState(false);

@@ -208,3 +208,21 @@ describe("reconcileProviders — the pass does not overwrite what changed while 
     expect(modelCaps.endpoint("llm")?.apiKey).toBe("new-key");
   });
 });
+
+describe("reconcileProviders — a provider removed mid-pass stays removed", () => {
+  test("a Remove landing during a probe is not undone by the pass", async () => {
+    const modelCaps = store();
+    provider(modelCaps, "llm", ["alpha"]);
+
+    const probe = async () => {
+      modelCaps.removeProvider("llm");
+      return ["alpha", "beta"];
+    };
+    const result = await reconcileProviders({ modelCaps, probe });
+
+    // The pass must not write the provider, its key and its models back into
+    // existence just because it started before the Remove did.
+    expect(result).toEqual([]);
+    expect(modelCaps.endpoint("llm")).toBeUndefined();
+  });
+});

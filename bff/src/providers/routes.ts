@@ -230,12 +230,17 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     // whether anything serves it *now* — a default that has since disappeared has to
     // be said in the pane, because every fallback from then on is a no-op.
     const defaultHandle = defaults.get();
+    // "Nothing is known yet" is its own answer: the mirror is primed after connect, so
+    // on a restart with a slow endpoint an empty mirror would call a perfectly good
+    // default gone and leave the pane saying so until something reloaded it.
+    const known = providerSight.isLoaded();
     return c.json({
       types: PROVIDER_TYPES,
       providers,
       connections,
       defaultModel: defaultHandle,
-      defaultModelServed: defaultHandle !== null && isHandleServed(providerSight, defaultHandle),
+      defaultModelServed:
+        defaultHandle === null || !known || isHandleServed(providerSight, defaultHandle),
     });
   });
 
@@ -581,11 +586,14 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         ?.has(queried.slice(cut + 1)) ??
         false);
     const fallback = defaults.get();
+    // Same rule as `GET /api/providers`: an empty mirror is not a list that excludes
+    // anything, so nothing may be called gone from one.
+    const known = providerSight.isLoaded();
     return c.json({
-      served: cut > 0 ? isHandleServed(providerSight, queried) : false,
+      served: !known || (cut > 0 && isHandleServed(providerSight, queried)),
       hidden,
       default: fallback,
-      defaultServed: fallback !== null && isHandleServed(providerSight, fallback),
+      defaultServed: !known || fallback === null || isHandleServed(providerSight, fallback),
     });
   });
 

@@ -106,8 +106,15 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
 
     // Read the group again after the probe: a probe can take fifteen seconds, and a
     // save that landed in one of them must not be overwritten by what was read
-    // before it. The diff is against what is stored *now*.
-    const current = deps.modelCaps.endpoint(prefix) ?? info;
+    // before it. The diff is against what is stored *now*. And a provider removed in
+    // that window is not written back into existence: it is reported as gone.
+    const current = deps.modelCaps.endpoint(prefix);
+    if (current === undefined) {
+      deps.log?.(
+        `Providers: ${prefix} was removed while its endpoint was being asked — nothing written`,
+      );
+      continue;
+    }
     const stored = current.models ?? [];
     if (reported.length === 0 && stored.length > 0) {
       // An endpoint that lists nothing is not evidence that its models are gone —
@@ -134,14 +141,15 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
       deps.modelCaps.removeModel(`${prefix}/${id}`);
     }
     const kept = stored.filter((id) => !removed.includes(id));
+    const still = deps.modelCaps.endpoint(prefix) ?? current;
     deps.modelCaps.setEndpoint(prefix, {
-      ...(current.baseUrl ? { baseUrl: current.baseUrl } : {}),
-      ...(current.name ? { name: current.name } : {}),
-      ...(current.type ? { type: current.type } : {}),
-      ...(current.api ? { api: current.api } : {}),
-      ...(current.scope ? { scope: current.scope } : {}),
-      ...(current.apiKey ? { apiKey: current.apiKey } : {}),
-      ...(current.headers !== undefined ? { headers: current.headers } : {}),
+      ...(still.baseUrl ? { baseUrl: still.baseUrl } : {}),
+      ...(still.name ? { name: still.name } : {}),
+      ...(still.type ? { type: still.type } : {}),
+      ...(still.api ? { api: still.api } : {}),
+      ...(still.scope ? { scope: still.scope } : {}),
+      ...(still.apiKey ? { apiKey: still.apiKey } : {}),
+      ...(still.headers !== undefined ? { headers: still.headers } : {}),
       models: [...kept, ...added],
     });
     deps.log?.(
