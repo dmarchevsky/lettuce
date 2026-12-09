@@ -1093,3 +1093,114 @@ describe("a message too big for a history reply to carry", () => {
     expect(answers(toBrowser)).toEqual([]);
   });
 });
+
+describe("a history page that never comes", () => {
+  const { lstatSync } = require("node:fs");
+
+  function wired(
+    pages: { messages: unknown[]; has_more?: boolean; next_before?: string | null }[],
+  ) {
+    const toBrowser: string[] = [];
+    const toUpstream: string[] = [];
+    const socket: SessionSocket = {
+      send: (raw: string) => toBrowser.push(String(raw)),
+      close: () => {},
+    };
+    let internal = 0;
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: { type: string }) => toUpstream.push(JSON.stringify(frame)),
+      isInternalRequest: () => true,
+      getGeneration: () => 1,
+      onReconnect: () => {},
+      request: async (command: { request_id: string }) => {
+        internal += 1;
+        const page = pages.shift() ?? { messages: [], has_more: false, next_before: null };
+        return {
+          type: "conversation_messages_list_response",
+          request_id: command.request_id,
+          success: true,
+          ...page,
+        };
+      },
+    } as unknown as UpstreamConnection;
+    const registry = new SessionRegistry(upstream, 100, () => {}, "/tmp", lstatSync, {
+      historyRescueMs: 5,
+    });
+    const id = registry.add(socket, { email: "someone@example.com" });
+    const answers = () =>
+      toBrowser
+        .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+        .filter((f) => f.type !== "__bff_hello");
+    return { registry, id, toUpstream, answers, internals: () => internal };
+  }
+
+  const listCommand = {
+    type: "conversation_messages_list",
+    request_id: "req-1",
+    conversation_id: "conv-1",
+    query: { limit: 4 },
+  };
+
+  const wait = async (fn: () => boolean) => {
+    for (let i = 0; i < 100; i += 1) {
+      if (fn()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    return false;
+  };
+
+  test("it is answered from pages instead, under the id the browser asked with", async () => {
+    const { registry, id, answers, internals } = wired([
+      { messages: [{ id: "m4" }, { id: "m3" }], has_more: true, next_before: "m3" },
+      { messages: [{ id: "m2" }, { id: "m1" }], has_more: false, next_before: null },
+    ]);
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    const [reply] = answers();
+    expect(reply?.type).toBe("conversation_messages_list_response");
+    expect(reply?.request_id).toBe("req-1");
+    expect((reply?.messages as unknown[]) ?? []).toHaveLength(4);
+    expect(reply?.has_more).toBe(false);
+    expect(internals()).toBe(2);
+  });
+
+  test("the answer that arrives afterwards goes nowhere", async () => {
+    const { registry, id, toUpstream, answers } = wired([
+      { messages: [{ id: "m1" }], has_more: false, next_before: null },
+    ]);
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    // The id the browser's request was forwarded under — upstream may still deliver on it.
+    const forwarded = JSON.parse(toUpstream[0] ?? "{}") as { request_id?: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [{ id: "late" }],
+    } as never);
+    expect(answers()).toHaveLength(1);
+  });
+
+  test("a healthy conversation is left alone: the answer that comes is the answer", async () => {
+    const { registry, id, toUpstream, answers, internals } = wired([]);
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    const forwarded = JSON.parse(toUpstream[0] ?? "{}") as { request_id?: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [{ id: "m1" }],
+      has_more: false,
+      next_before: null,
+    } as never);
+    // Bounding a page for the browser is async, so the answer lands a tick later.
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    // The rescue never fires for a conversation that answers: nothing was paged.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(internals()).toBe(0);
+    expect(answers()).toHaveLength(1);
+  });
+});

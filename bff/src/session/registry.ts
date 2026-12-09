@@ -16,6 +16,7 @@ import { oversizedInlinePictures } from "./attachment-budget.ts";
 import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { withModifiedTimes } from "./file-stat.ts";
 import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
+import { type HistoryPageWire, stitchHistoryPages } from "./history-pages.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
@@ -48,6 +49,12 @@ export interface RegistryOptions {
    * deleted conversation and the frames that prove a deletion has finished retire its record.
    */
   deletions?: ConversationDeletions;
+  /**
+   * How long a history request may go unanswered before the BFF re-reads it in smaller pages
+   * (`session/history-pages.ts`). A test shrinks it; production wants it long enough that a merely
+   * slow conversation is not made to pay for the rescue too.
+   */
+  historyRescueMs?: number;
 }
 
 export interface SessionSocket {
@@ -82,6 +89,12 @@ interface PendingRequest {
   history?: true;
   /** Set only for `list_memory`; see `mergeMemoryChunk`. */
   memory?: MemoryAccumulator;
+  /**
+   * Set when the paged rescue already answered this request, so the answer that upstream is
+   * eventually going to send — if it ever sends one — is dropped instead of reaching the browser
+   * twice or being broadcast to everyone. See `armHistoryRescue`.
+   */
+  rescued?: boolean;
 }
 
 /** The chunks of a chunked `list_memory` stream, collected until `done`. */
@@ -137,6 +150,13 @@ const LARGE_FRAME_LOG_BYTES = 1_000_000;
 
 /** A history reply carrying more picture bytes than this says how big it was, whether or not anything changed. */
 const HISTORY_LOG_BYTES = 4_000_000;
+/**
+ * How long a history request may go unanswered before it is judged never-coming rather than slow.
+ * A healthy conversation answers in about a second; the hung ones never answer at all.
+ */
+const HISTORY_RESCUE_AFTER_MS = 8_000;
+/** One page of a rescue read gets this long before it counts as too big and is halved. */
+const HISTORY_RESCUE_PAGE_MS = 20_000;
 
 /**
  * Ceiling on the requests one browser session may have in flight.
@@ -213,6 +233,8 @@ export class SessionRegistry {
   private readonly cachesRuntimeStart: boolean;
   /** The deleted-conversation record, when this registry was given one — see `RegistryOptions`. */
   private readonly deletions?: ConversationDeletions;
+  /** See `RegistryOptions.historyRescueMs`. */
+  private readonly historyRescueMs: number;
   private requestCounter = 0;
 
   constructor(
@@ -229,6 +251,7 @@ export class SessionRegistry {
     this.startCache = new RuntimeStartCache(options.cacheNow);
     this.cachesRuntimeStart = options.cacheRuntimeStart ?? true;
     this.deletions = options.deletions;
+    this.historyRescueMs = options.historyRescueMs ?? HISTORY_RESCUE_AFTER_MS;
     // Subscribed here rather than passed in from `index.ts`: a registry cannot exist without the connection
     // it is handed, so this seam cannot be quietly missed — and the one that re-sends in-flight work has to
     // wait for the re-subscribe, which is exactly what `onReconnect` means.
@@ -527,6 +550,12 @@ export class SessionRegistry {
           : {}),
       });
       // What it was for, so its response can settle or forget the entry.
+      if (command.type === "conversation_messages_list") {
+        // An unanswered history page is not slow, it is never coming: past a few megabytes of inline
+        // pictures the app-server stops answering that conversation for good. Give it a moment,
+        // then read the same window in pages small enough to be answered.
+        this.armHistoryRescue(session, bffRequestId, command);
+      }
       if (repeatStart) {
         this.pendingStarts.set(bffRequestId, repeatStart);
         while (this.pendingStarts.size > MAX_PENDING_STARTS) {
@@ -692,6 +721,14 @@ export class SessionRegistry {
       for (const session of this.sessions.values()) {
         const pending = session.pendingRequests.get(requestId);
         if (pending === undefined) continue;
+        if (pending.rescued) {
+          // Already answered from pages. This is the answer upstream may eventually send for the
+          // request that never came, and it goes nowhere: the browser must not see the transcript
+          // twice, and an unanswered id left in place would let this frame reach every session.
+          session.pendingRequests.delete(requestId);
+          this.inFlight.settle(requestId);
+          return;
+        }
         // A memory listing arrives as a chunk stream under one id; collect it
         // here instead of settling on the first chunk (see `mergeMemoryChunk`).
         if (pending.memory !== undefined && frame.type === "list_memory_response") {
@@ -805,6 +842,93 @@ export class SessionRegistry {
    * check on prod is "no `runtime_start` reached the app-server", and that is
    * only visible from the browser side if the answer admits where it came from.
    */
+  /**
+   * Watch a history request the BFF just forwarded, and answer it from paged reads if upstream
+   * goes quiet. See `session/history-pages.ts` for why an unanswered page is never just slow.
+   */
+  private armHistoryRescue(
+    session: Session,
+    requestId: string,
+    command: Record<string, unknown>,
+  ): void {
+    const conversationId =
+      typeof command.conversation_id === "string" ? command.conversation_id : "";
+    if (!conversationId) return;
+    const timer = setTimeout(() => {
+      const pending = session.pendingRequests.get(requestId);
+      if (pending === undefined || pending.rescued) return;
+      void this.rescueHistoryPage(session, requestId, pending, command, conversationId);
+    }, this.historyRescueMs);
+    // Never the reason the process stays alive.
+    timer.unref?.();
+  }
+
+  private async rescueHistoryPage(
+    session: Session,
+    requestId: string,
+    pending: PendingRequest,
+    command: Record<string, unknown>,
+    conversationId: string,
+  ): Promise<void> {
+    const query = (command.query ?? {}) as { limit?: unknown; before?: unknown };
+    const wanted = Number.isFinite(Number(query.limit)) ? Math.max(1, Number(query.limit)) : 25;
+    const before = typeof query.before === "string" && query.before ? query.before : null;
+    try {
+      const stitched = await stitchHistoryPages(
+        conversationId,
+        async (pageQuery) => {
+          this.requestCounter += 1;
+          return (await this.upstream.request<WsProtocolMessage>(
+            {
+              type: "conversation_messages_list",
+              request_id: `bff-rescue-${this.requestCounter}`,
+              conversation_id: conversationId,
+              query: pageQuery,
+            },
+            HISTORY_RESCUE_PAGE_MS,
+          )) as unknown as HistoryPageWire;
+        },
+        wanted,
+        before,
+      );
+      // Upstream may have answered the original in the meantime; then it owns the answer.
+      if (session.pendingRequests.get(requestId) !== pending) return;
+      pending.rescued = true;
+      this.log(
+        `History for one conversation never came as one page; ${stitched.messages.length} message(s) ` +
+          `arrived in ${stitched.pages} page(s) of at most ${stitched.finalLimit}.`,
+      );
+      const composed = {
+        type: "conversation_messages_list_response",
+        success: true,
+        messages: stitched.messages,
+        has_more: stitched.has_more,
+        next_before: stitched.next_before,
+      };
+      void normaliseHistoryResponse(composed)
+        .then(({ frame: bounded }) =>
+          this.sendTo(session.socket, {
+            ...bounded,
+            request_id: pending.originalId,
+          } as unknown as BffServerMessage),
+        )
+        .catch(() =>
+          this.sendTo(session.socket, {
+            ...composed,
+            request_id: pending.originalId,
+          } as unknown as BffServerMessage),
+        );
+    } catch (error) {
+      // Nothing could be read, not even one message on its own. Say so in the log and let the
+      // browser's own clock do the telling: a page that refused to be rescued is worth a line.
+      this.log(
+        `History for one conversation could not be read even in pages: ${
+          error instanceof Error ? error.message : String(error)
+        }.`,
+      );
+    }
+  }
+
   private answerRuntimeStart(
     session: Session,
     command: Record<string, unknown>,
