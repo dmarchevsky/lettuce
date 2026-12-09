@@ -177,3 +177,17 @@ describe("picturePath", () => {
     expect(file).toContain(`${"a".repeat(40)}-${"b".repeat(40)}-`);
   });
 });
+
+test("a picture that could not be shrunk says so in the answer", async () => {
+  // Bytes over the bound that nothing can decode: no preview is possible, so the whole picture
+  // travels — the one case the answer has to explain rather than let someone wonder why it is huge.
+  const huge = Buffer.from("not an image but large".repeat(10_000)).toString("base64");
+  const bridge = harness({
+    text: "",
+    isError: false,
+    images: [{ base64: huge, mimeType: "image/png" }],
+  });
+  const answer = await bridge.call("screenshot");
+  expect(answer.text).toContain("No preview could be made for");
+  expect(answer.text).toContain("the full picture travels in its place");
+});

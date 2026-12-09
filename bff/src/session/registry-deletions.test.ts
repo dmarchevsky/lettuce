@@ -35,6 +35,7 @@ function setup(options: RegistryOptions = {}) {
     isReady: () => true,
     send: (frame: Record<string, unknown>) => toUpstream.push(frame),
     isInternalRequest: () => false,
+    markInternal: () => {},
     forgetScope: () => {},
     getGeneration: () => 1,
     onReconnect: () => {},

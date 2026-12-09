@@ -123,18 +123,19 @@ export async function stitchHistoryPages(
       }
       messages.push(...kept);
       if (capped) {
-        // The cursor of a cut page is the oldest message kept — which is exactly what upstream's
-        // own `next_before` is (`list-messages-handler.ts`: the oldest id of the page it sent).
-        hasMore = true;
-        nextBefore = messageId(kept.at(-1)) ?? pageCursor;
+        // The cursor is the oldest message actually served, never upstream's cursor for the page we
+        // trimmed: pointing below messages nobody received makes them unreachable forever, and the
+        // browser would go on offering "Load older" past them.
+        const dropped = batch.length - kept.length;
+        hasMore = dropped > 0 || page?.has_more === true;
+        nextBefore = messageId(messages.at(-1));
         break;
       }
       nextBefore = pageCursor;
       if (batch.length === 0 || !hasMore) break;
       if (nextBefore === null) {
-        // No cursor and more to come is upstream telling us it is done paging. Without this the
-        // browser reads "more to come" with nowhere to continue and stops silently.
-        hasMore = false;
+        // Upstream answering "more to come" with no cursor means it is done paging. Asking again
+        // from nowhere would just re-read the newest page forever.
         break;
       }
       cursor = nextBefore;
@@ -156,7 +157,9 @@ export async function stitchHistoryPages(
 
   return {
     messages,
-    has_more: hasMore,
+    // "More to come" with no cursor is read by the browser as a complete transcript, so it is never
+    // returned: either there is a place to continue from, or this is the end of what we can give.
+    has_more: hasMore && nextBefore !== null,
     next_before: nextBefore,
     pages,
     finalLimit: limit,

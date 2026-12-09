@@ -172,3 +172,45 @@ test("a cancelled rescue stops at once instead of halving and trying again", asy
   // The abort is not a page being too big, so nothing was retried at half the size.
   expect(asked).toHaveLength(1);
 });
+
+test("a page dropped whole hands back the cursor of what was served, not of what was thrown away", async () => {
+  const big = "x".repeat(900_000);
+  const { fetch } = scripted([
+    // Two pages of two: the first fits, the second's first message no longer does, so the whole
+    // second page is dropped — and its own cursor would point below messages nobody received.
+    {
+      messages: [
+        { id: "m9", data: big },
+        { id: "m8", data: big },
+      ],
+      has_more: true,
+      next_before: "m8",
+    },
+    {
+      messages: [
+        { id: "m7", data: big },
+        { id: "m6", data: big },
+      ],
+      has_more: true,
+      next_before: "m6",
+    },
+    { messages: [{ id: "m5", data: big }], has_more: true, next_before: "m5" },
+  ]);
+  const out = await stitchHistoryPages("conv-1", fetch, 100);
+  expect(out.messages.map((m) => (m as { id: string }).id)).toEqual(["m9", "m8"]);
+  expect(out.capped).toBe(true);
+  // "m6" would strand m7 and m6 forever; the cursor is the oldest message actually served.
+  expect(out.next_before).toBe("m8");
+  expect(out.has_more).toBe(true);
+});
+
+test("running out of rescue time is not returned as an empty promise", async () => {
+  // The deadline is checked between pages, so a budget already spent stops the read before a page.
+  const { fetch } = scripted([{ messages: [{ id: "m9" }], has_more: true, next_before: null }]);
+  const out = await stitchHistoryPages("conv-1", fetch, 100, null, Date.now() - 1);
+  // More was claimed, but there is no cursor to continue from — the pair the web reads as a
+  // complete transcript. The invariant belongs at the return, not in one branch.
+  expect(out.messages).toHaveLength(0);
+  expect(out.has_more).toBe(false);
+  expect(out.next_before).toBeNull();
+});

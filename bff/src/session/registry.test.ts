@@ -17,6 +17,7 @@ const fakeUpstream = {
   isReady: () => true,
   send: () => {},
   isInternalRequest: () => false,
+  markInternal: () => {},
   getGeneration: () => 1,
   onReconnect: () => {},
 } as unknown as UpstreamConnection;
@@ -172,6 +173,7 @@ describe("internal upstream responses", () => {
       isReady: () => true,
       send: () => {},
       isInternalRequest: (id: string) => ids.includes(id),
+      markInternal: () => {},
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
     const registry = new SessionRegistry(upstream, 100, () => {});
@@ -213,6 +215,7 @@ describe("symlink escape", () => {
       isReady: () => true,
       send: () => {},
       isInternalRequest: () => false,
+      markInternal: () => {},
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
     const sent: Record<string, unknown>[] = [];
@@ -248,6 +251,7 @@ describe("symlink escape", () => {
       isReady: () => true,
       send: () => {},
       isInternalRequest: () => false,
+      markInternal: () => {},
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
     const sent: Record<string, unknown>[] = [];
@@ -362,6 +366,7 @@ describe("repeat runtime_start", () => {
       isReady: () => true,
       send: (frame: Record<string, unknown>) => forwarded.push(frame),
       isInternalRequest: () => false,
+      markInternal: () => {},
       getGeneration: () => clock.generation,
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
@@ -581,6 +586,7 @@ describe("memory listing chunks", () => {
       isReady: () => true,
       send: (frame: Record<string, unknown>) => forwarded.push(frame),
       isInternalRequest: () => false,
+      markInternal: () => {},
       getGeneration: () => 1,
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
@@ -867,6 +873,7 @@ describe("history replies and oversized sends", () => {
         upstreamSends.push(frame);
       },
       isInternalRequest: () => false,
+      markInternal: () => {},
       getGeneration: () => 1,
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
@@ -1039,6 +1046,7 @@ describe("a message too big for a history reply to carry", () => {
       isReady: () => true,
       send: (frame: { type: string }) => toUpstream.push(JSON.stringify(frame)),
       isInternalRequest: () => false,
+      markInternal: () => {},
       getGeneration: () => 1,
       onReconnect: () => {},
     } as unknown as UpstreamConnection;

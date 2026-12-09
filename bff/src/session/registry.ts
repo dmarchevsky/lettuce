@@ -16,7 +16,12 @@ import { oversizedInlinePictures } from "./attachment-budget.ts";
 import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { withModifiedTimes } from "./file-stat.ts";
 import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
-import { HistoryAbortedError, type HistoryPageWire, stitchHistoryPages } from "./history-pages.ts";
+import {
+  HistoryAbortedError,
+  type HistoryPageWire,
+  HistoryUnreadableError,
+  stitchHistoryPages,
+} from "./history-pages.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
@@ -152,10 +157,11 @@ const HISTORY_RESCUE_AFTER_MS = 8_000;
 /** One page of a rescue read gets this long before it counts as too big and is halved. */
 const HISTORY_RESCUE_PAGE_MS = 20_000;
 /**
- * How long the whole rescue may take. A browser waiting on this request gives up at its own timeout
- * (120 s in `web/src/lib/session-client.ts`); reading past that spends app-server work on nobody.
+ * How long the whole rescue may take. The arithmetic has to fit inside the browser's own 120 s wait
+ * (`web/src/lib/session-client.ts`): the rescue arms 8 s in, and the deadline is only checked between
+ * pages, so one more page may still burn its full 20 s — 120 - 8 - 20 = 92 s is the most it can claim.
  */
-const HISTORY_RESCUE_BUDGET_MS = 100_000;
+const HISTORY_RESCUE_BUDGET_MS = 75_000;
 
 /**
  * Ceiling on the requests one browser session may have in flight.
@@ -929,12 +935,36 @@ export class SessionRegistry {
           } as unknown as BffServerMessage),
         );
     } catch (error) {
-      // Nothing could be read, not even one message on its own. Say so in the log and let the
-      // browser's own clock do the telling: a page that refused to be rescued is worth a line.
+      const unreadable = error instanceof HistoryUnreadableError;
+      if (session.pendingRequests.get(requestId) === pending) {
+        // Giving up is still finishing. Nobody is waiting on an answer this process will send, so the
+        // request is closed: deleting it stops the timer path firing again, settling the journal stops
+        // a reconnect from re-sending the read that is known not to answer, and claiming the id
+        // internal is what keeps the doomed original — which this rescue assumes may still turn up —
+        // out of every other session's replay. Without this the request stays open and a late huge
+        // frame is broadcast.
+        session.pendingRequests.delete(requestId);
+        this.inFlight.settle(requestId);
+        this.upstream.markInternal(requestId);
+        if (unreadable && this.sessions.has(session.id)) {
+          // The one case the browser is still there to be told: the conversation cannot be read at
+          // all, and its own wait would otherwise end in a plain timeout with no reason in it.
+          this.sendTo(session.socket, {
+            type: "__bff_error",
+            request_id: pending.originalId,
+            message:
+              "That conversation has a message too big to be read, on its own or in pages. " +
+              "Its history cannot be shown until that message is gone.",
+          });
+        }
+      }
       this.log(
-        `History for one conversation could not be read even in pages: ${
-          error instanceof Error ? error.message : String(error)
-        }.`,
+        unreadable
+          ? `Conversation ${conversationId} could not be read even one message at a time: its history ` +
+              "is unusable until the oversized message is removed."
+          : `History rescue for conversation ${conversationId} stopped: ${
+              error instanceof Error ? error.message : String(error)
+            }.`,
       );
     }
   }

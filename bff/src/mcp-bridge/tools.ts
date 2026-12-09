@@ -251,13 +251,30 @@ export function bridgeHandlers(
               };
             }),
           );
-      const body =
+      // The same rule as `generate_image`: a picture travelling whole is the one answer that has to
+      // explain itself, because it costs the next reload and nobody can guess why from looking. A
+      // picture over the bound that came back without a preview is exactly that case.
+      const unpreviewed = (result.images ?? [])
+        .map((image, index) =>
+          previewIsNeeded(Buffer.from(image.base64, "base64").length) &&
+          pictures[index]?.preview_b64 === undefined
+            ? pictures[index]?.path
+            : null,
+        )
+        .filter((path): path is string => typeof path === "string");
+      const body = [
         result.text ||
-        (result.isError
-          ? "The tool reported an error with no details."
-          : pictures.length > 0
-            ? "The tool returned a picture."
-            : "(no output)");
+          (result.isError
+            ? "The tool reported an error with no details."
+            : pictures.length > 0
+              ? "The tool returned a picture."
+              : "(no output)"),
+        unpreviewed.length && !result.isError
+          ? `(No preview could be made for ${unpreviewed.join(", ")}; the full picture travels in its place.)`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       if (result.isError && google && found.server.url === google.url) {
         const lost = await googleErrorAnswer(google.lostAccess, body);
         if (lost) return lost;
