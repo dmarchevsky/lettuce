@@ -407,3 +407,23 @@ consequences worth remembering when this area is touched: conversation ids are h
 surviving + 1* (`local-store.ts:3076-3084`), so a deletion record that outlives its removal hides
 a new conversation wearing the reused id; and the marker name has to be the store's own spelling,
 `base64url("conversation:" + id)` (`local-store.ts:222`), or nothing will ever act on it.
+
+## Inline picture read hang
+
+**Above a couple of megabytes of inline pictures, `conversation_messages_list` never answers at
+all** — measured on letta-code 0.34.93 against the app-server socket directly, with the BFF out of
+the path, so nothing of ours is in the loop. A conversation holding six injected pictures of
+300 KB each (1.85 MB of base64) answers in about a second; the same conversation shape with four
+pictures of 788 KB each (3.15 MB) never answers, not at 20 s and not at 120 s. It is not a busy
+runtime: a conversation with a turn in flight answers its history read in milliseconds, and
+`abort_message` on the hung one changes nothing. Bad image data fails differently and quietly —
+`input` returns `input_accepted` and the message is simply **not stored** (a bogus 3 MB base64
+payload left the conversation with no messages), so a dropped picture looks like a successful send.
+
+Why it matters here: LET-29's fix is read-time preview normalisation in the BFF, and this failure
+mode is one it cannot reach — there is no reply frame to shrink when the app-server never sends
+one. It is also why `scripts/image-budget-probe.ts` seeds six 300 KB pictures and no bigger: the
+live gate steps prove the bound at the largest payload this app-server will serve a conversation
+from, and the multi-megabyte case the ticket is about is proven offline against a real transcript
+(`--history <file>`). Re-measure the boundary before relying on it; it is a measured cliff, not a
+documented limit, and it may be about a single message's payload rather than a conversation's total.

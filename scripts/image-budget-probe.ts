@@ -43,7 +43,13 @@ import { chromiumExecutable, requireServedBuild, signInPage } from "./harness.ts
 
 const MB = 1024 * 1024;
 /** What the seeded conversation is called, so `history-repeat` and `browser` can find it again. */
-const SEED_SUMMARY = "LET-29 probe";
+/**
+ * The seed's name carries its shape on purpose: a conversation seeded with pictures too big for
+ * the app-server to serve its history from poisons that name forever (measured above), and a
+ * re-run must not inherit one. So changing the seed size changes the name and makes a new
+ * conversation instead of re-reading a hung one.
+ */
+const SEED_SUMMARY = "LET-29 probe (6x320px)";
 
 function mb(bytes: number): string {
   return `${(bytes / MB).toFixed(2)} MB`;
@@ -268,7 +274,23 @@ async function withPage<T>(run: (page: import("playwright").Page) => Promise<T>)
 
 /** Shared by the two live history phases; `seed` decides whether to write a conversation first. */
 async function liveHistoryPhase(seed: boolean): Promise<void> {
-  const big = await bigPngBase64();
+  /**
+   * Six 320×320 noise pictures, ~300 KB each (~2.5 MB of base64 between them). That size is a
+   * measured ceiling, not a preference: asked directly on the app-server socket with the BFF out
+   * of the path, a conversation holding four 788 KB inline pictures (3.1 MB) never answers
+   * `conversation_messages_list` at all, while 1.85 MB of them answer in about a second
+   * (letta-code 0.34.93, docs/upstream-notes.md#inline-picture-read-hang). So the live steps
+   * prove the bound at the biggest size upstream will serve, and the much bigger payload the
+   * ticket is about is proven offline against the real 7.32 MB conversation with
+   * `--history <file>`.
+   */
+  const SEED_W = 320;
+  const SEED_H = 320;
+  const SEED_COUNT = 6;
+  const seedPics: string[] = [];
+  for (let i = 0; i < SEED_COUNT; i++) {
+    seedPics.push(await bigPngBase64(SEED_W, SEED_H, 0x2545f491 + i * 7919));
+  }
   const result = await withPage((page) =>
     page.evaluate(
       async (options) => {
@@ -382,7 +404,10 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
           const created = (await rpc("conversation_create", { body: { agent_id: agentId } })).frame;
           conversationId = String((created.conversation as { id?: string } | undefined)?.id ?? "");
           if (!conversationId) throw new Error("conversation_create gave no id");
-          const sentence = `Drew 2 pictures at 1024x1024. Saved to generated/let29-probe-1.png, generated/let29-probe-2.png.`;
+          const paths = options.pics
+            .map((_: string, i: number) => `generated/let29-probe-${i + 1}.png`)
+            .join(", ");
+          const sentence = `Drew ${options.pics.length} pictures at ${SEED_W}x${SEED_H}. Saved to ${paths}.`;
           await rpc("input", {
             runtime: { agent_id: agentId, conversation_id: conversationId },
             payload: {
@@ -393,14 +418,10 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
                   client_message_id: "probe-seed",
                   content: [
                     { type: "text", text: sentence },
-                    {
+                    ...options.pics.map((data: string) => ({
                       type: "image",
-                      source: { type: "base64", media_type: "image/png", data: options.big },
-                    },
-                    {
-                      type: "image",
-                      source: { type: "base64", media_type: "image/png", data: options.big },
-                    },
+                      source: { type: "base64", media_type: "image/png", data },
+                    })),
                   ],
                 },
               ],
@@ -483,7 +504,7 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
       {
         seed,
         summary: SEED_SUMMARY,
-        big,
+        pics: seedPics,
         conversationId: args.conversation,
         agentId: args.agent,
       },
@@ -493,7 +514,7 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
   // What went in, by construction: the seed wrote exactly these bytes into the
   // conversation, so the comparison the gate makes is stored versus served and
   // `maxPictureBytes` is the proof the served ones are previews.
-  const storedBytes = seed ? Math.round((big.length * 3) / 4) * 2 : 0;
+  const storedBytes = seed ? seedPics.reduce((n, b) => n + Math.round((b.length * 3) / 4), 0) : 0;
   console.log(
     `${seed ? "seeded" : "re-read"} conversation ${result.conversationId} (agent ${result.agentId})`,
   );
