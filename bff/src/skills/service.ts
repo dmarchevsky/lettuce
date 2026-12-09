@@ -8,7 +8,7 @@ import {
   type SkillFs,
 } from "./discovery.ts";
 
-const WORKSPACE_ROOT = "/work";
+export const WORKSPACE_ROOT = "/work";
 
 export class InvalidSkillScopeError extends Error {}
 
