@@ -41,6 +41,8 @@ async function setup(
     bases?: Record<string, string>;
     /** A default already stored — the way to ask about one that stopped being served. */
     defaultModel?: string | null;
+    /** False before the first model list has landed: nothing may be called gone then. */
+    mirrorLoaded?: boolean;
     /** What the refresh pass returns, and what the fallback pass moves. */
     reconcile?: ReconciledProvider[];
     moves?: FallbackMove[];
@@ -61,7 +63,7 @@ async function setup(
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
     baseUrlFor: (prefix: string) => overrides.bases?.[prefix],
     servedModels: (prefix: string) => overrides.served?.[prefix]?.map((id) => ({ id })),
-    isLoaded: () => true,
+    isLoaded: () => overrides.mirrorLoaded ?? true,
     servedSnapshot: () =>
       new Map(
         Object.entries(overrides.served ?? {}).map(([prefix, ids]) => [
@@ -691,5 +693,26 @@ describe("GET /api/providers/model-status", () => {
       defaultModelServed: boolean;
     };
     expect(list.defaultModelServed).toBe(false);
+  });
+});
+
+describe("Nothing is known yet — an empty served mirror", () => {
+  test("no route calls a default or a handle gone before the first list lands", async () => {
+    // The mirror is primed after connect, so on a BFF restart every handle is absent
+    // from it for a moment. Answering `false` there would put a false warning in the
+    // pane and refuse a perfectly good default.
+    const { app } = await setup({
+      served: { llm: ["beta"] },
+      defaultModel: "llm/beta",
+      mirrorLoaded: false,
+    });
+
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModelServed: boolean;
+    };
+    expect(list.defaultModelServed).toBe(true);
+    expect(
+      await (await send(app, "GET", "/api/providers/model-status?handle=llm/gone")).json(),
+    ).toEqual({ served: true, hidden: false, default: "llm/beta", defaultServed: true });
   });
 });

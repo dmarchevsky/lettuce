@@ -230,9 +230,11 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     // whether anything serves it *now* — a default that has since disappeared has to
     // be said in the pane, because every fallback from then on is a no-op.
     const defaultHandle = defaults.get();
-    // "Nothing is known yet" is its own answer: the mirror is primed after connect, so
-    // on a restart with a slow endpoint an empty mirror would call a perfectly good
-    // default gone and leave the pane saying so until something reloaded it.
+    // "Nothing is known yet" is its own answer, and it is a process-wide one: the
+    // mirror flips loaded on the first list that lands, so this covers a restart (every
+    // handle absent from an empty mirror) and not one endpoint being slower than another.
+    // The pane's warning and this route's refusal both stand down while nothing is known,
+    // which is the whole point: an empty mirror excludes nothing.
     const known = providerSight.isLoaded();
     return c.json({
       types: PROVIDER_TYPES,
@@ -614,7 +616,10 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     if (!handle.includes("/")) {
       return c.text('A model must be picked from the list ("provider/model")', 400);
     }
-    if (!isHandleServed(providerSight, handle)) {
+    // Only a loaded mirror may refuse: before the first list lands, everything looks
+    // unserved, and refusing there would make the setting unusable right after a
+    // restart — the opposite of why the check exists.
+    if (providerSight.isLoaded() && !isHandleServed(providerSight, handle)) {
       return c.text(`${handle} is not served by any connected endpoint right now`, 409);
     }
     const changed = defaults.set(handle);
