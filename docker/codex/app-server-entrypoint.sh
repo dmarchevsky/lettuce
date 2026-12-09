@@ -1,8 +1,9 @@
 #!/bin/sh
 # The app-server container's own start-up step, prefixed onto compose's `command:` so the
 # base image's entrypoint still runs first (its legacy-variable check, its system-cron
-# install) and then execs this, which does its work and execs `letta server` — so PID 1
-# stays the node process, which is what compose's zombie note depends on.
+# install) and then execs this, which does its work and execs `letta server` — so this script
+# leaves no process of its own behind, and PID 1 stays what the base image makes it (docker-init
+# under `init: true`, reaping for the node server that follows).
 #
 # WHAT IT DOES: removes the conversation directories the app has been asked to delete.
 #
@@ -94,9 +95,16 @@ for marker in "$QUEUE_DIR"/*.req; do
     log "REFUSING $name: $real is not a directory — left in place"
     continue
   fi
-  rm -rf "$real"
-  rm -f "$marker"
-  log "removed conversation $name"
+  # A removal that fails must not take the app-server down with it. `set -e` would end the
+  # container right here and every start after it would fail the same way; an immutable
+  # attribute, a read-only remount after an FS error, or a mount point inside the directory all
+  # read like this. The marker stays queued and the next start tries again.
+  if rm -rf "$real"; then
+    rm -f "$marker"
+    log "removed conversation $name"
+  else
+    log "could not remove $real — left in place, will try again at the next start"
+  fi
 done
 
 if [ "$pending" -gt 0 ]; then

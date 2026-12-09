@@ -206,6 +206,38 @@ describe("retiring a record (conversation ids get reused)", () => {
   });
 });
 
+describe("narrowing a list answer", () => {
+  test("copies rather than touches the frame the app-server's own reader is holding", () => {
+    const { make } = setup();
+    const deletions = make();
+    deletions.request(AGENT, DELETED);
+    const raw = {
+      type: "conversation_list_response",
+      conversations: [
+        { id: DELETED, agent_id: AGENT },
+        { id: "local-conv-1", agent_id: AGENT },
+      ],
+    };
+    const narrowed = deletions.filterListFrame(raw);
+    expect(narrowed).not.toBe(raw);
+    expect(narrowed.conversations.map((c) => c.id)).toEqual(["local-conv-1"]);
+    // The scope sweep walks this same response to decide whether there is an older page: a frame
+    // narrowed in place would end that walk early and silently un-subscribe live conversations.
+    expect(raw.conversations.map((c) => c.id)).toEqual([DELETED, "local-conv-1"]);
+  });
+
+  test("is not a copy when there is nothing to take out", () => {
+    const { root } = setup();
+    const empty = new ConversationDeletions({
+      recordFile: join(root, "nothing-recorded.json"),
+      queueDir: join(root, "purge-queue"),
+      log: () => {},
+    });
+    const raw = { type: "conversation_list_response", conversations: [{ id: "local-conv-1" }] };
+    expect(empty.filterListFrame(raw)).toBe(raw);
+  });
+});
+
 describe("the frame router's refusal", () => {
   test("nothing a browser sends is addressed to a deleted conversation", () => {
     const { deletions } = setup();

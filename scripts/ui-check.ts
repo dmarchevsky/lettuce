@@ -4833,18 +4833,37 @@ try {
       .then(() => true)
       .catch(() => false);
     check("Delete says it is done", told);
+    // Back to the list to check the deletion in it — and scope the check to the rows: the success
+    // toast reads `Deleted <title>.`, so a body-wide search would be holding the title on screen.
+    await openList();
     const gone = await page
-      .waitForFunction((needle) => !document.body.innerText.includes(needle), title, {
-        timeout: 10_000,
-      })
+      .waitForFunction(
+        (needle) =>
+          document.querySelectorAll(".switcher-card").length > 0 &&
+          ![...document.querySelectorAll(".switcher-card-title")].some((el) =>
+            (el.textContent ?? "").includes(needle),
+          ),
+        title,
+        { timeout: 10_000 },
+      )
       .then(() => true)
       .catch(() => false);
-    check("the conversation is out of what is on screen", gone, { title });
-    // And it lands on another conversation rather than a blank transcript.
+    check("the conversation is out of the list", gone, { title });
+    // And it lands on another conversation rather than a blank transcript — the header falls back
+    // to the app's own name when nothing is open, so that is what "blank" looks like here.
+    await page.keyboard.press("Escape");
+    const openTitle = (
+      await page
+        .locator(".topbar .title")
+        .innerText()
+        .catch(() => "")
+    ).trim();
     check(
       "another conversation is open, not a blank one",
       (await page.locator(".composer").count()) === 1 &&
-        (await page.locator(".topbar .title").innerText()).trim().length > 0,
+        openTitle.length > 0 &&
+        openTitle !== "Lettuce",
+      { openTitle },
     );
     // The reload is the point: a list filtered only in the tab that pressed the button
     // would show it again.

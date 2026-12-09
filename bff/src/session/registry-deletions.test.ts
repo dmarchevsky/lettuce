@@ -148,6 +148,28 @@ describe("retiring the record (ids are reused)", () => {
     expect(t.deletions.ids()).toEqual([]);
   });
 
+  test("what the browsers are shown is not what retirement decides from", () => {
+    const t = setup();
+    t.askToDelete();
+    rmSync(join(t.queue, `${conversationDirName(DELETED)}.req`));
+    // The store still lists the conversation — its start-up step has not run yet — so the record
+    // has to stand. Narrow the frame first and retirement reads the BFF's own hiding as proof the
+    // removal happened, which is exactly how a reused id ends up hidden from every device.
+    t.frame({
+      type: "conversation_list_response",
+      conversations: [
+        { id: DELETED, agent_id: AGENT },
+        { id: LIVE, agent_id: AGENT },
+      ],
+    });
+    expect(t.deletions.ids()).toEqual([DELETED]);
+    // And the browser was shown neither of the two truths about the deleted one.
+    const seen = t.received.filter((m) => m.type === "conversation_list_response");
+    expect(seen).toHaveLength(1);
+    const listed = seen[0] as unknown as { conversations: { id: string }[] };
+    expect(listed.conversations.map((c) => c.id)).toEqual([LIVE]);
+  });
+
   test("a conversation created into the recorded id wins over the record", () => {
     const t = setup();
     t.askToDelete();
@@ -217,8 +239,8 @@ describe("what a browser is shown", () => {
     expect(seen).toHaveLength(1);
     const listed = seen[0] as unknown as { conversations: { id: string }[] };
     expect(listed.conversations.map((c) => c.id)).toEqual([LIVE]);
-    // The record is still there: filtering is not proof of removal, and retirement needs the raw
-    // list, which is why it runs before the narrowing.
+    // Nothing was removed — the marker is still queued — so the record stands. That the record and
+    // the narrowing do not interfere is what the retirement test above is for.
     expect(t.deletions.ids()).toEqual([DELETED]);
   });
 });

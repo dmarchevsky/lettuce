@@ -42,11 +42,10 @@ export interface SessionApi {
   /** Agents with at least one conversation in `activeScopes`. */
   activeAgentIds: ReadonlySet<string>;
   /**
-   * The conversation id of the last deletion the BFF announced (any device), and a counter that
-   * rises with each one. Consumers re-read the deletion record on a change — see
+   * A counter that rises with each deletion the BFF announced, here or on any other device.
+   * Consumers re-read the deletion record when it moves — see
    * `web/src/lib/conversation-deletions.ts`; the frame is a nudge, the record is the truth.
    */
-  conversationDeleted: string | null;
   deletionPulse: number;
 }
 
@@ -59,12 +58,11 @@ export function useSession(enabled: boolean): SessionApi {
   const [lastError, setLastError] = useState<string | null>(null);
   const [active, setActive] = useState<RuntimeScope[]>([]);
   /**
-   * The last deletion the BFF announced, here or on another device. A counter-shaped value rather
-   * than the id alone so two deletes in a row each count as news, and a nudge rather than the data:
-   * the record at `GET /api/conversations/deleted` is the truth, and re-reading it is also what
-   * stops a retired record from hiding a conversation that has taken the reused id.
+   * A count of the deletions the BFF has announced, here or on another device — counter-shaped
+   * rather than the id alone so two deletes in a row each count as news, and a nudge rather than
+   * the data: the record at `GET /api/conversations/deleted` is the truth, and re-reading it is
+   * also what stops a retired record from hiding a conversation that has taken the reused id.
    */
-  const [conversationDeleted, setConversationDeleted] = useState<string | null>(null);
   const [deletionPulse, setDeletionPulse] = useState(0);
 
   const clientRef = useRef<SessionClient | null>(null);
@@ -90,8 +88,9 @@ export function useSession(enabled: boolean): SessionApi {
       onAppServerInfo: (info) => setAppServerInfo(info),
       onError: (error) => setLastError(error.message),
       onActivity: (next) => setActive(next),
-      onConversationDeleted: (id) => {
-        setConversationDeleted(id);
+      onConversationDeleted: () => {
+        // The id is deliberately dropped: which conversation went is what the record says, and the
+        // record is re-read anyway so a retirement and a fresh deletion are treated alike.
         setDeletionPulse((n) => n + 1);
       },
       onPiProgress: (facts) => applyPiProgressFrame(facts),
@@ -181,7 +180,6 @@ export function useSession(enabled: boolean): SessionApi {
       clearError,
       activeScopes,
       activeAgentIds,
-      conversationDeleted,
       deletionPulse,
     }),
     [
@@ -199,7 +197,6 @@ export function useSession(enabled: boolean): SessionApi {
       clearError,
       activeScopes,
       activeAgentIds,
-      conversationDeleted,
       deletionPulse,
     ],
   );
