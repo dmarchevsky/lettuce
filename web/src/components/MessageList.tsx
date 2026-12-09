@@ -973,9 +973,10 @@ const MessageItem = memo(function MessageItem({
 const DELIVERY_WORDING: Record<"unsent" | "uncertain" | "refused", string> = {
   unsent: "Not sent — it never reached the app-server",
   uncertain: "Delivery unconfirmed — the connection dropped before it answered",
-  // The opposite of `unsent`: the app-server did answer, and what it said was no. Nothing ran, and the
-  // reason is in the error line above, so the note only has to say the message is not in.
-  refused: "Not accepted — the app-server refused it",
+  // The opposite of `unsent`: something answered, and what it said was no — the app-server itself, or
+  // this BFF's own bound before the message left. Nothing ran either way, and the reason is in the
+  // error line above, so the note only has to say the message is not in, without naming who said no.
+  refused: "Not accepted — it never became a turn",
 };
 
 /** A message's time: short in the header, the full date and time on hover. */
