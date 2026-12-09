@@ -119,11 +119,7 @@ export function AgentSkills({ session, agentId, cwd, version, onOpenGlobal }: Ag
             {open ? (
               <ul className="list compact skill-list">
                 {group.skills.map((skill) => (
-                  <SkillRow
-                    key={skill.id}
-                    skill={skill}
-                    onRead={agentId ? () => setReading(skill) : undefined}
-                  />
+                  <SkillRow key={skill.id} skill={skill} onRead={() => setReading(skill)} />
                 ))}
               </ul>
             ) : null}
@@ -254,7 +250,7 @@ export function GlobalSkills({ session, agentId, cwd, version }: GlobalSkillsPro
             <SkillRow
               key={skill.id}
               skill={skill}
-              onRead={agentId ? () => setReading(skill) : undefined}
+              onRead={() => setReading(skill)}
               onDisable={() => void disable(skill)}
             />
           ))}
@@ -329,7 +325,7 @@ function SkillRow({
 }: {
   skill: SkillSummary;
   onDisable?: () => void;
-  onRead?: () => void;
+  onRead: () => void;
 }) {
   const badges = [
     ...(skill.overrides?.length ? [`overrides ${skill.overrides.join(", ")}`] : []),
@@ -343,7 +339,7 @@ function SkillRow({
           type="button"
           className="skill-main"
           onClick={onRead}
-          title={onRead ? `Read ${skill.name}'s SKILL.md` : undefined}
+          title={`Read ${skill.name}'s SKILL.md`}
         >
           <span className="skill-title">
             <strong>{skill.name}</strong>
@@ -352,7 +348,7 @@ function SkillRow({
                 {badge}
               </span>
             ))}
-            {onRead ? <Icon name="chevron-right" className="chevron" /> : null}
+            <Icon name="chevron-right" className="chevron" />
           </span>
           <span className="skill-desc muted">{skill.description}</span>
         </button>

@@ -138,12 +138,11 @@ function isSkillFile(path: string): boolean {
 }
 
 /** The client-named `id` has to be a discovery id: a relative path fragment, never a path of its own. */
-function guardId(rawId: string): string {
-  if (!rawId || rawId.length > 256) throw new SkillContentRefusedError("A skill id is required.");
-  if (rawId.includes("\0"))
-    throw new SkillContentRefusedError("The skill id contains a null byte.");
+function guardId(rawId: string, what = "skill id"): string {
+  if (!rawId || rawId.length > 256) throw new SkillContentRefusedError(`A ${what} is required.`);
+  if (rawId.includes("\0")) throw new SkillContentRefusedError(`The ${what} contains a null byte.`);
   if (posix.isAbsolute(rawId) || rawId.split("/").includes("..")) {
-    throw new SkillContentRefusedError(`"${rawId}" cannot name a skill.`);
+    throw new SkillContentRefusedError(`"${rawId}" cannot name a ${what.replace(" id", "")}.`);
   }
   return rawId;
 }
@@ -184,8 +183,14 @@ export async function readSkillContent(
   // The same default the list route uses, so a query and the list it came from walk the same roots. The
   // agent id is guarded here too, not only on the route: it is interpolated into a root, and a `../`-shaped
   // one would widen that root to the filesystem instead of narrowing it.
-  const agentId = guardId(query.agentId);
+  const agentId = guardId(query.agentId, "agent id");
   const cwd = query.cwd ? posix.normalize(query.cwd) : `${WORKSPACE_ROOT}/${agentId}`;
+  // `SkillCatalog.list` refuses a working directory outside the agent workspaces, and this guard is the same
+  // rule rather than a second opinion: a caller that went straight here would otherwise get project roots
+  // picked by whoever set `cwd`.
+  if (!under(cwd, WORKSPACE_ROOT)) {
+    throw new SkillContentRefusedError(`The working directory must be inside ${WORKSPACE_ROOT}.`);
+  }
 
   const { skills } = await deps.list(agentId, query.cwd);
   const skill = skills.find((one) => one.id === id && one.source === source);

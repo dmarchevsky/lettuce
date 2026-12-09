@@ -94,6 +94,19 @@ test("raw HTML in a skill body renders as text, not markup", async () => {
   handle.unmount();
 });
 
+test("the strip names the file that was read, not the row that was pressed", async () => {
+  // A list is a snapshot: a skill `skill_enable`d from a new directory since the list was drawn has moved,
+  // and the strip has to describe the file behind the answer rather than the stale row behind the sheet.
+  answerWith(content({ path: "/work/shared-skills/web-apps/SKILL.md" }));
+  const handle = await mount(
+    <SkillReader skill={skill} agentId="agent-local-1" cwd={null} onClose={() => {}} />,
+  );
+  await settle();
+  expect(handle.text(".skill-doc-meta")).toContain("/work/shared-skills/web-apps");
+  expect(handle.text(".skill-doc-meta")).not.toContain("/root/.letta/skills");
+  handle.unmount();
+});
+
 test("the truncation line appears only when the file was cut", async () => {
   answerWith(content({ truncated: true, shownBytes: 65_536, totalBytes: 420_864 }));
   const handle = await mount(

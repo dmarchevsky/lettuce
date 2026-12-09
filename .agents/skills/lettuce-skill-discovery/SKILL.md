@@ -32,7 +32,7 @@ description: 'lettuce skill-scope mechanics: the four discovery scopes (bundled,
 - **`GET /api/skills/content` reads one skill's own `SKILL.md`** (`bff/src/skills/content.ts`, for
   `web/src/components/SkillReader.tsx`). It takes `id` + `source` plus the list's `agent_id`/`cwd` and **no
   path**: the file is whatever a fresh `SkillCatalog.list` returned for that pair, then re-checked after
-  `realpath` against the roots (global, `agents/`, memfs, `/work`, bundled). The rule is "the resolved file
+  `realpath` against the roots (global, `agents/`, memfs, `/work`, bundled) and for still being a `SKILL.md`. The rule is "the resolved file
   stays inside a root", never "no symlinks" — `skill_enable` links directories in by design, so a link into
   `/work` is every enabled skill and only a link out of all the roots is refused, unread. Capped at 64 KiB
   with the cut announced in the sheet's status line, and the reader covers all four scopes because both skills

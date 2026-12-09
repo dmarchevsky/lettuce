@@ -206,6 +206,19 @@ test("an id discovery did not report is refused, and so are traversal and NUL sp
   await expect(
     readSkillContent(deps, { agentId: "../../..", id: "web-apps", source: "global" }),
   ).rejects.toBeInstanceOf(SkillContentRefusedError);
+  expect(await refusalMessage(deps, { agentId: "", id: "web-apps", source: "global" })).toContain(
+    "agent id is required",
+  );
+  // A working directory is guarded the same way `SkillCatalog.list` guards it: it picks the project roots,
+  // so a caller that came straight here must not get to widen them either.
+  expect(
+    await refusalMessage(deps, {
+      agentId: "agent-local-1",
+      id: "web-apps",
+      source: "global",
+      cwd: "/etc",
+    }),
+  ).toContain("inside /work");
   // A bogus source is refused before the list is even consulted.
   await expect(readSkillContent(deps, query("web-apps", "sideways"))).rejects.toBeInstanceOf(
     SkillContentRefusedError,
