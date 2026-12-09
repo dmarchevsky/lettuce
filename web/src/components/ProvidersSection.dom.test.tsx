@@ -40,6 +40,7 @@ const session = {
 /** Answer each route the pane fetches; `refresh` may be a promise a test holds open. */
 function stubFetch(routes: {
   defaultModel?: string | null;
+  defaultModelServed?: boolean;
   refresh?: unknown | Promise<unknown>;
 }): void {
   globalThis.fetch = (async (input: unknown) => {
@@ -54,6 +55,7 @@ function stubFetch(routes: {
         providers: [PROVIDER],
         connections: {},
         defaultModel: routes.defaultModel ?? null,
+        defaultModelServed: routes.defaultModelServed ?? true,
       });
     }
     return new Response("unexpected", { status: 500 });
@@ -145,6 +147,15 @@ describe("The default model row", () => {
     const h = await pane();
     expect(rows(h)).toContain("llama.cpp / qwen3-14b");
     expect(button(h, "Change")).toBeDefined();
+  });
+
+  test("a default nothing serves is said, not left to fail every move quietly", async () => {
+    // The handle is stored, the endpoint stopped serving it, and every fallback from
+    // here would answer success having moved nobody. This row is the only place that
+    // can say it.
+    stubFetch({ defaultModel: "llama/gone", defaultModelServed: false });
+    const h = await pane();
+    expect(h.text(".warning")).toContain("Nothing serves this model right now");
   });
 
   test("with none set it says so and offers Set", async () => {

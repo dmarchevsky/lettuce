@@ -26,14 +26,17 @@ const SCOPE: RuntimeScope = { agent_id: "agent-1", conversation_id: "conv-1" };
 const QWEN = "ai-proxy/Qwen3.8-Flash-Next";
 
 /**
- * What `GET /api/providers/default-model` answers, for the sheet's not-served line.
- * One stub for the file: the sheet reads the fallback handle the moment it opens.
+ * What `GET /api/providers/model-status` answers for the handle in force. The sheet
+ * asks that rather than reading its own list, because the list it is shown is already
+ * trimmed by a connection's picks: absent can mean gone or merely unticked.
  */
 let DEFAULT_MODEL: string | null = null;
+let STATUS = { served: false, hidden: false };
 globalThis.fetch = (async () =>
-  new Response(JSON.stringify({ default: DEFAULT_MODEL }), {
-    status: 200,
-    headers: { "content-type": "application/json" },
+  Response.json({
+    ...STATUS,
+    default: DEFAULT_MODEL,
+    defaultServed: DEFAULT_MODEL !== null,
   })) as unknown as typeof globalThis.fetch;
 
 /** One `list_models` entry; a level rides in `updateArgs` and nowhere else. */
@@ -78,8 +81,9 @@ async function sheet(options: {
   answersWith?: string | null;
   /** The handle the conversation arrives with; the first served one by default. */
   current?: string | null;
-  /** `"absent"` is a server too old to report availability at all. */
-  availability?: "filtered" | "absent";
+  /** `"absent"` is a server too old to report availability at all; `"pending"` is a
+   * list that has not arrived, which is the state a warning must never speak from. */
+  availability?: "filtered" | "absent" | "pending";
 }): Promise<Sheet> {
   const sent: Array<Record<string, string>> = [];
   /** What the fake app-server holds after the last write — the read-back source. */
@@ -89,6 +93,7 @@ async function sheet(options: {
     ready: true,
     request: async (type: string, body?: Record<string, unknown>) => {
       if (type === "list_models") {
+        if (options.availability === "pending") return new Promise<never>(() => {});
         return {
           entries: options.entries,
           ...(options.availability === "absent" ? {} : { available_handles: options.available }),
@@ -281,6 +286,7 @@ describe("a model the endpoints no longer serve", () => {
 
   test("it is named, the default is named with it, and one tap moves to it", async () => {
     DEFAULT_MODEL = "p/Wide";
+    STATUS = { served: false, hidden: false };
     try {
       const h = await sheet({
         entries: WIDE,
@@ -300,7 +306,37 @@ describe("a model the endpoints no longer serve", () => {
     }
   });
 
+  test("nothing is said while the list is still on its way", async () => {
+    STATUS = { served: false, hidden: false };
+    const h = await sheet({
+      entries: WIDE,
+      available: ["p/Wide"],
+      availability: "pending",
+      stored: null,
+      current: "p/Healthy",
+    });
+    // An empty list is not a list that excludes anything: warning on this state is
+    // how a healthy model gets told it is gone on every open.
+    expect(warnings(h)).not.toContain("no longer served");
+    expect(h.text(".menu-list, p")).toContain("Loading models");
+  });
+
+  test("a model merely left out of a connection's picks is not called gone", async () => {
+    // The browser never sees it, so its own list would say "gone" about a model the
+    // endpoint still answers for. Only the server knows the difference.
+    STATUS = { served: true, hidden: true };
+    const h = await sheet({
+      entries: WIDE,
+      available: ["p/Wide"],
+      stored: null,
+      current: "p/Unticked",
+    });
+    expect(warnings(h)).not.toContain("no longer served");
+    expect(sheetRow(h, "p/Unticked (not in the list)")).toBeDefined();
+  });
+
   test("with no default to offer it stays selectable instead", async () => {
+    STATUS = { served: false, hidden: false };
     const h = await sheet({
       entries: WIDE,
       available: ["p/Wide"],
@@ -315,6 +351,7 @@ describe("a model the endpoints no longer serve", () => {
   });
 
   test("nothing is claimed when the server reported no availability", async () => {
+    STATUS = { served: false, hidden: false };
     const h = await sheet({
       entries: WIDE,
       available: [],

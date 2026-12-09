@@ -82,18 +82,22 @@ export async function fetchProviders(): Promise<{
   providers: Provider[];
   connections: Record<string, ConnectionModels>;
   defaultModel: string | null;
+  /** Whether anything serves that handle right now. */
+  defaultModelServed: boolean;
 }> {
   const body = (await (await ok(await fetch("/api/providers"))).json()) as Partial<{
     types: ProviderType[];
     providers: Provider[];
     connections: Record<string, ConnectionModels>;
     defaultModel: string | null;
+    defaultModelServed: boolean;
   }>;
   return {
     types: body.types ?? [],
     providers: body.providers ?? [],
     connections: body.connections ?? {},
     defaultModel: body.defaultModel ?? null,
+    defaultModelServed: body.defaultModelServed ?? true,
   };
 }
 
@@ -292,10 +296,27 @@ export async function setDefaultModel(
   return { default: body.default ?? null, moved: body.moved ?? 0 };
 }
 
-/** The fallback handle, for a sheet that needs it without the whole provider list. */
-export async function fetchDefaultModel(): Promise<string | null> {
-  const body = (await (await ok(await fetch("/api/providers/default-model"))).json()) as Partial<{
-    default: string | null;
-  }>;
-  return body.default ?? null;
+/**
+ * One handle's standing, from the side that can actually say: the browser is shown
+ * the served list *minus* what a connection's picks left out, so an absent handle
+ * on the page may be gone or merely unticked. `default` comes back with it, because
+ * the sheet that asks has nowhere else to learn what it can move to.
+ */
+export interface ModelStatus {
+  served: boolean;
+  hidden: boolean;
+  default: string | null;
+  defaultServed: boolean;
+}
+
+export async function fetchModelStatus(handle: string): Promise<ModelStatus> {
+  const body = (await (
+    await ok(await fetch(`/api/providers/model-status?handle=${encodeURIComponent(handle)}`))
+  ).json()) as Partial<ModelStatus>;
+  return {
+    served: body.served ?? false,
+    hidden: body.hidden ?? false,
+    default: body.default ?? null,
+    defaultServed: body.defaultServed ?? false,
+  };
 }

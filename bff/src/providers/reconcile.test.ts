@@ -187,3 +187,24 @@ describe("reconcileProviders — the endpoint is the existence check", () => {
     expect(asked).toEqual([]);
   });
 });
+
+describe("reconcileProviders — the pass does not overwrite what changed while it was probing", () => {
+  test("an edit that lands during a probe is the one kept", async () => {
+    const modelCaps = store();
+    provider(modelCaps, "llm", ["alpha"]);
+
+    // A probe can take fifteen seconds. A save that lands in one of them is newer
+    // than the snapshot the pass started from, and must win.
+    const probe = async () => {
+      modelCaps.setEndpoint("llm", { baseUrl: "http://moved/v1", apiKey: "new-key" });
+      return ["alpha", "beta"];
+    };
+    const result = await reconcileProviders({ modelCaps, probe });
+
+    // Something changed, so the group is written back — and what it is written from
+    // has to be the group as it is now, not as it was read before the probe.
+    expect(result).toEqual([{ prefix: "llm", name: "llm", added: ["beta"], removed: [] }]);
+    expect(modelCaps.endpoint("llm")?.baseUrl).toBe("http://moved/v1");
+    expect(modelCaps.endpoint("llm")?.apiKey).toBe("new-key");
+  });
+});

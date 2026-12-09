@@ -130,6 +130,8 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [refreshing, setRefreshing] = useState(false);
   const [report, setReport] = useState("");
   const [defaultModel, setDefaultModelState] = useState<string | null>(null);
+  /** Whether anything still serves it. A default nothing serves fails every fallback silently. */
+  const [defaultModelServed, setDefaultModelServed] = useState(true);
   const [choosingDefault, setChoosingDefault] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<{ editing: Provider | null } | null>(null);
@@ -144,6 +146,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       setProviders(registry.providers);
       setPicks(registry.connections);
       setDefaultModelState(registry.defaultModel);
+      setDefaultModelServed(registry.defaultModelServed);
       const response = await session.request<{
         providers?: ConnectionEntry[];
         success?: boolean;
@@ -552,6 +555,14 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           </div>
         </li>
       </ul>
+      {defaultModel && !defaultModelServed ? (
+        // Said here because nowhere else can it be said: every fallback from now on
+        // is a no-op that will answer success, and the handle on this row is the only
+        // sign of it. Choosing it again is the fix.
+        <p className="warning small" role="alert">
+          Nothing serves this model right now, so nothing would be moved onto it.
+        </p>
+      ) : null}
       <p className="pad-x muted small">
         The fallback for a model that is no longer served. An agent that loses its model is moved
         onto it.

@@ -226,8 +226,17 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         ];
       }),
     );
-    // The fallback handle, so the pane renders it without a second request.
-    return c.json({ types: PROVIDER_TYPES, providers, connections, defaultModel: defaults.get() });
+    // The fallback handle, so the pane renders it without a second request, and
+    // whether anything serves it *now* — a default that has since disappeared has to
+    // be said in the pane, because every fallback from then on is a no-op.
+    const defaultHandle = defaults.get();
+    return c.json({
+      types: PROVIDER_TYPES,
+      providers,
+      connections,
+      defaultModel: defaultHandle,
+      defaultModelServed: defaultHandle !== null && isHandleServed(providerSight, defaultHandle),
+    });
   });
 
   // The models picked from a connection the app-server holds. What is stored is the
@@ -552,6 +561,33 @@ export function registerProviderRoutes<Env extends RouteEnv>(
    * able to name what it can move to.
    */
   app.get("/api/providers/default-model", (c) => c.json({ default: defaults.get() }));
+
+  /**
+   * One handle's standing, for the two screens that have to say something about it:
+   * the model sheet (is the conversation's model gone, and is there a default to
+   * move to?) and nothing else. The browser cannot answer either question — it is
+   * shown the served list *minus* what a connection's picks left out, so an absent
+   * handle on the page may be gone or merely unticked, and only this side knows
+   * which. `served` is the mirror, `hidden` is the picks.
+   */
+  app.get("/api/providers/model-status", (c) => {
+    const queried = c.req.query("handle") ?? "";
+    const cut = queried.indexOf("/");
+    const hidden =
+      cut > 0 &&
+      (modelCaps
+        .hiddenModels()
+        .get(queried.slice(0, cut))
+        ?.has(queried.slice(cut + 1)) ??
+        false);
+    const fallback = defaults.get();
+    return c.json({
+      served: cut > 0 ? isHandleServed(providerSight, queried) : false,
+      hidden,
+      default: fallback,
+      defaultServed: fallback !== null && isHandleServed(providerSight, fallback),
+    });
+  });
 
   /**
    * The fallback handle. Setting one moves every agent already stranded on a model

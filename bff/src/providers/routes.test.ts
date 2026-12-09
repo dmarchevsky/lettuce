@@ -640,3 +640,39 @@ describe("The default model", () => {
     expect(defaultModel()).toBeNull();
   });
 });
+
+describe("GET /api/providers/model-status", () => {
+  test("it tells gone and merely-unticked apart, and names the default", async () => {
+    const { app } = await setup({
+      served: { openrouter: ["beta", "unticked"] },
+      connected: ["openrouter"],
+    });
+    // Left out of a connection's picks: the browser never sees it, and the sheet must
+    // not call a model that still answers gone.
+    await send(app, "PUT", "/api/providers/connection-models", {
+      prefix: "openrouter",
+      models: ["beta"],
+    });
+    await send(app, "PUT", "/api/providers/default-model", { handle: "openrouter/beta" });
+
+    expect(
+      await (
+        await send(app, "GET", "/api/providers/model-status?handle=openrouter/unticked")
+      ).json(),
+    ).toEqual({ served: true, hidden: true, default: "openrouter/beta", defaultServed: true });
+    expect(
+      await (
+        await send(app, "GET", "/api/providers/model-status?handle=openrouter/nothing")
+      ).json(),
+    ).toEqual({ served: false, hidden: false, default: "openrouter/beta", defaultServed: true });
+  });
+
+  test("a default nothing serves says so, because every fallback from there is a no-op", async () => {
+    const { app } = await setup({ served: { llm: ["beta"] } });
+    // Stored before the endpoint went quiet on it: the pane has to be able to say it.
+    const json = (await (
+      await send(app, "GET", "/api/providers/model-status?handle=llm/beta")
+    ).json()) as { defaultServed: boolean };
+    expect(json.defaultServed).toBe(false);
+  });
+});

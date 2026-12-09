@@ -13,16 +13,23 @@ import type { EndpointInfo, ModelCapsStore } from "./store.ts";
  * `list_models` can never add or drop one: the only way a model added to llama.cpp
  * reaches the pickers is for the BFF to ask the endpoint and rewrite the list.
  *
- * The rule the whole feature runs on: **the endpoint decides which ids exist; the
- * operator's ticks decide which of them are published.** So:
+ * The rule the whole feature runs on: **the endpoint decides which ids exist.** For
+ * a provider this app added, what it serves is what is published — which is also
+ * what makes a model added to llama.cpp appear without anyone editing the provider,
+ * and it means an id left unticked in the provider's form is not remembered past the
+ * next refresh (the operator chose that trade: a model that exists and is silent is
+ * worse than one that comes back after being unticked). A connection the app-server
+ * holds is different, and is not touched here at all: its picks are its own list
+ * (`providers/store.ts`'s hidden models), and their existence is upstream's to know.
+ *
+ * So, per provider we own:
  *
  * - an id the endpoint serves that was never stored becomes published (that is what
  *   "the endpoint gained a model" means here);
  * - an id stored and no longer served is retired, **with its capability
  *   declaration** — a declaration re-publishes the handle it describes
  *   (`bff/src/providers/vision.ts:290-298`), so retiring without it un-retires;
- * - an id stored and still served is left exactly as it is, which is what lets a
- *   deliberate untick keep a model hidden.
+ * - an id stored and still served is left exactly as it is.
  *
  * A provider whose endpoint does not answer keeps its list whole: "I could not
  * reach it" is not evidence that its models are gone, and emptying a working
@@ -97,7 +104,11 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
       continue;
     }
 
-    const stored = info.models ?? [];
+    // Read the group again after the probe: a probe can take fifteen seconds, and a
+    // save that landed in one of them must not be overwritten by what was read
+    // before it. The diff is against what is stored *now*.
+    const current = deps.modelCaps.endpoint(prefix) ?? info;
+    const stored = current.models ?? [];
     if (reported.length === 0 && stored.length > 0) {
       // An endpoint that lists nothing is not evidence that its models are gone —
       // the real probe refuses that answer for the same reason (`registry.ts`).
@@ -116,7 +127,7 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
     }
 
     // Drop each retired declaration first (that is what actually removes it from
-    // the render), then write the whole group back with the fields it came with —
+    // the render), then write the whole group back with the fields it has now —
     // `removeModel` deletes the group when its last model goes, and a provider that
     // loses its last model keeps existing with none rather than vanishing.
     for (const id of removed) {
@@ -124,13 +135,13 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
     }
     const kept = stored.filter((id) => !removed.includes(id));
     deps.modelCaps.setEndpoint(prefix, {
-      ...(info.baseUrl ? { baseUrl: info.baseUrl } : {}),
-      ...(info.name ? { name: info.name } : {}),
-      ...(info.type ? { type: info.type } : {}),
-      ...(info.api ? { api: info.api } : {}),
-      ...(info.scope ? { scope: info.scope } : {}),
-      ...(info.apiKey ? { apiKey: info.apiKey } : {}),
-      ...(info.headers !== undefined ? { headers: info.headers } : {}),
+      ...(current.baseUrl ? { baseUrl: current.baseUrl } : {}),
+      ...(current.name ? { name: current.name } : {}),
+      ...(current.type ? { type: current.type } : {}),
+      ...(current.api ? { api: current.api } : {}),
+      ...(current.scope ? { scope: current.scope } : {}),
+      ...(current.apiKey ? { apiKey: current.apiKey } : {}),
+      ...(current.headers !== undefined ? { headers: current.headers } : {}),
       models: [...kept, ...added],
     });
     deps.log?.(
