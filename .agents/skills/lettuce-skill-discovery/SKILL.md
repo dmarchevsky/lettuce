@@ -1,6 +1,6 @@
 ---
 name: lettuce-skill-discovery
-description: 'lettuce skill-scope mechanics: the four discovery scopes (bundled, global, agent memfs, project /work/<agent-id>/.agents/skills) and their priority, why skill_enable always means global and skill_disable refuses a real directory, the bundled skills hidden from local agents, why the BFF re-implements discovery instead of reading protocol state, and its read-only mounts. Read before touching bff/src/skills/, docker/agent-skills/, Settings → Global skills, the Agent → Skills tab, or anything that writes /root/.letta/skills.'
+description: 'lettuce skill-scope mechanics: the four discovery scopes (bundled, global, agent memfs, project /work/<agent-id>/.agents/skills) and their priority, why skill_enable always means global and skill_disable refuses a real directory, the bundled skills hidden from local agents, why the BFF re-implements discovery instead of reading protocol state, its read-only mounts, and what confines the reader that shows one skill's own SKILL.md (`GET /api/skills/content`: resolve through discovery, then a post-realpath root check). Read before touching bff/src/skills/, docker/agent-skills/, Settings → Global skills, the Agent → Skills tab, or anything that writes /root/.letta/skills.'
 ---
 
 # How skills are discovered, listed and enabled
@@ -29,6 +29,14 @@ description: 'lettuce skill-scope mechanics: the four discovery scopes (bundled,
   `letta-data/local-backend/memfs` at the app-server's paths (`list_in_directory`/`get_tree` skip symlinks,
   and every enabled skill is one). `sync-upstream.sh` watches the mirrored files. Agent → Skills and Settings →
   Global skills re-read on every `skills_updated` frame.
+- **`GET /api/skills/content` reads one skill's own `SKILL.md`** (`bff/src/skills/content.ts`, for
+  `web/src/components/SkillReader.tsx`). It takes `id` + `source` plus the list's `agent_id`/`cwd` and **no
+  path**: the file is whatever a fresh `SkillCatalog.list` returned for that pair, then re-checked after
+  `realpath` against the roots (global, `agents/`, memfs, `/work`, bundled). The rule is "the resolved file
+  stays inside a root", never "no symlinks" — `skill_enable` links directories in by design, so a link into
+  `/work` is every enabled skill and only a link out of all the roots is refused, unread. Capped at 64 KiB
+  with the cut announced in the sheet's status line, and the reader covers all four scopes because both skills
+  panes share `SkillRow`.
 - **`skillsDirectory` is unreachable** (on `runtime-context.ts`, but no `runtime_start` field or settings
   key): a repo's own `.letta/skills` or `.claude/skills` must be symlinked into a scanned path.
 - **Upstream quirk**: `permissions/analyzer.ts` `projectRegex` matches only `<cwd>/.skills/<name>/scripts/`, so

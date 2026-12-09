@@ -5,6 +5,16 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Added
+- **A skill's own file, in the app.** Settings → Global skills and Agent → Skills showed a name and a one-line
+  description and nothing else — the body of a `SKILL.md`, which is the instruction an agent actually loads,
+  never reached the browser. Tapping a row now opens that file: its front matter as metadata, its body rendered
+  as markdown, and the scope and directory pinned above it — for every scope a list can show, bundled skills
+  included, since a global-only reader would have made an agent's own skill look unreadable. A body past 64 KB
+  is shown up to that and says how much was cut; a skill whose file has gone (an enabled directory someone
+  deleted) says that too and names the path it tried. The browser names a skill by its id and scope and never a
+  path, and the BFF reads only what its own discovery listed, only inside the skill roots.
+
 ## [v0.57.2-letta_0.34.93] - 2026-12-08
 
 ### Fixed
