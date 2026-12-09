@@ -8,7 +8,7 @@
  * loads — so the field asks the BFF, and these tests are that question and the three
  * ways it can be answered: gone, merely hidden, or nothing said yet.
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { ModelEntry, ModelsApi } from "../state/use-models.ts";
 import { click, mount, type RenderHandle, settle } from "../test/harness.tsx";
 import { ModelField } from "./AgentEditor.tsx";
@@ -41,12 +41,18 @@ function api(handles: string[]): ModelsApi {
  * `null` for `default` is "no fallback set"; `served` is the mirror's answer for the
  * handle in force, and `hidden` that it is merely left out of a connection's picks.
  */
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
 function stubStatus(answer: { served: boolean; hidden: boolean; default: string | null }): void {
-  globalThis.fetch = (async () =>
-    Response.json({
-      ...answer,
-      defaultServed: answer.default !== null,
-    })) as unknown as typeof globalThis.fetch;
+  globalThis.fetch = (async (input: unknown) => {
+    // Only the route this field asks about: a request to anything else is a bug, and
+    // answering it too would hide it.
+    if (!String(input).startsWith("/api/providers/model-status")) return realFetch(input as never);
+    return Response.json({ ...answer, defaultServed: answer.default !== null });
+  }) as unknown as typeof globalThis.fetch;
 }
 
 async function field(value: string | null): Promise<RenderHandle & { picked: (string | null)[] }> {
