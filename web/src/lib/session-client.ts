@@ -74,6 +74,18 @@ export class BffRequestError extends Error {
 const RECONNECT_BASE_MS = 300;
 const RECONNECT_MAX_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * The one command that gets a longer rope (LET-29).
+ *
+ * A cold first page of an old conversation is the slowest thing the app asks for:
+ * the app-server reads every message of a conversation that may hold tens of
+ * megabytes of stored pictures, then those bytes have to cross a tunnel. Two
+ * minutes of "still loading…" beats a reconnect for a page that would have
+ * arrived at thirty-one seconds. Everything else keeps 30 s, because for every
+ * other command a slow answer is a hung one.
+ */
+const REQUEST_TIMEOUTS: Record<string, number> = { conversation_messages_list: 120_000 };
 /**
  * How long a single connection attempt gets before it's abandoned and retried.
  *
@@ -241,7 +253,7 @@ export class SessionClient {
       const timeout = setTimeout(() => {
         this.pending.delete(requestId);
         reject(new Error(`Timed out waiting for ${type}`));
-      }, REQUEST_TIMEOUT_MS);
+      }, REQUEST_TIMEOUTS[type] ?? REQUEST_TIMEOUT_MS);
 
       this.pending.set(requestId, {
         resolve: (message) => resolve(message as T),

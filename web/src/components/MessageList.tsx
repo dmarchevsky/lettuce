@@ -13,6 +13,7 @@ import { claudeSessionInTaskText, fetchClaudeRuns } from "../lib/claude.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { codexThreadInTaskText, fetchCodexRuns } from "../lib/codex.ts";
 import { collectFileTokens } from "../lib/file-links.ts";
+import { fullSizeSources } from "../lib/generated-images.ts";
 import {
   groupTranscript,
   isNarration,
@@ -549,7 +550,14 @@ const MessageItem = memo(function MessageItem({
   // ones. Skipped while the bubble is still streaming — a half-typed name would
   // just fill the miss cache.
   const { note } = fileLinks;
-  const scan = !entry.streaming ? entry.text : "";
+  // A tool's own answer is where the filename of a picture it drew is written
+  // ("Saved to generated/x-1.png"), so the folded return is scanned too: that
+  // sentence is what `lib/generated-images.ts` reads to offer the full file.
+  const scan = entry.streaming
+    ? ""
+    : entry.kind === "tool_call"
+      ? `${entry.text}\n${retn?.text ?? ""}`
+      : entry.text;
   useEffect(() => {
     if (!scan) return;
     const tokens = collectFileTokens(scan);
@@ -709,8 +717,12 @@ const MessageItem = memo(function MessageItem({
         {pictures.length > 0 ? (
           // Always visible, above the Out rail: a drawing buried behind the
           // disclosure is a drawing nobody sees. Same treatment and the same
-          // full-screen preview a picture you attached yourself gets.
-          <ImageStrip images={pictures} />
+          // full-screen preview a picture you attached yourself gets, plus the
+          // file it was drawn from when the tool's answer names one.
+          <ImageStrip
+            images={pictures}
+            fullSize={fullSizeSources(outText, pictures.length, fileLinks.resolve)}
+          />
         ) : null}
         {open ? (
           <div className="rail">
@@ -844,8 +856,12 @@ const MessageItem = memo(function MessageItem({
         {pictures.length > 0 ? (
           // The drawing is why the tool was called, so it is never behind a
           // disclosure — same strip and full-screen preview a picture you
-          // attached yourself gets.
-          <ImageStrip images={pictures} />
+          // attached yourself gets, plus the file it was drawn from when the
+          // tool's answer names one.
+          <ImageStrip
+            images={pictures}
+            fullSize={fullSizeSources(entry.text, pictures.length, fileLinks.resolve)}
+          />
         ) : null}
         {hasResult && (promoted || open) ? (
           <div className="bubble task-result">{md(entry.text)}</div>
