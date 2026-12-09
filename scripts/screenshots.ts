@@ -1098,8 +1098,10 @@ async function recordDemo(browser: Browser): Promise<void> {
 
     const composer = page.locator("textarea").first();
     await composer.click();
-    for (const char of DEMO_PROMPT) {
-      await composer.press(char === " " ? "Space" : char);
+    // A few characters per frame: a screenshot costs ~80 ms, so one per keystroke
+    // made the typing the slowest part of the tour.
+    for (let i = 0; i < DEMO_PROMPT.length; i += 5) {
+      await page.keyboard.type(DEMO_PROMPT.slice(i, i + 5));
       await gif.snap();
     }
     await gif.hold(500);
