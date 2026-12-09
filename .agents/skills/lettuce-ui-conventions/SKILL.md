@@ -1,6 +1,6 @@
 ---
 name: lettuce-ui-conventions
-description: 'lettuce UI conventions that are ours: BFF-kept pin/archive lists and the one AgentMenu; agent faces (AvatarSheet, AgentAvatar, --agent); the desktop rail (agent rows, folding pin, panes, Settings door), the conversation drawer (pinned column or peek, hover borrow), the phone bottom bar and header face; secondary panes, .pane-close and Back; viewers that borrow a pane; the Settings pane vs the Agent tab; the band status light; chip boxes instead of native checkboxes. Read before touching NavRail, Sidebar, BottomBar, AvatarSheet, AgentAvatar, AgentToolsSection, settings-sections.ts or tabs.ts.'
+description: 'lettuce UI conventions that are ours: BFF-kept pin/archive lists and the one AgentMenu; agent faces (AvatarSheet, AgentAvatar, --agent); the desktop rail (agent rows, folding pin, panes, Settings door), the conversation drawer (pinned column or peek, hover borrow, its Rename/Archive/Delete… menu and DeleteConversationSheet), the phone bottom bar and header face; secondary panes, .pane-close and Back; viewers that borrow a pane; the Settings pane vs the Agent tab; the band status light; chip boxes instead of native checkboxes. Read before touching NavRail, Sidebar, Switcher, ConversationMenu, AvatarSheet, AgentAvatar, AgentToolsSection, settings-sections.ts or tabs.ts.'
 ---
 
 # Agent list, navigation and settings UI conventions
@@ -78,6 +78,14 @@ description: 'lettuce UI conventions that are ours: BFF-kept pin/archive lists a
 - Conversation verbs: a hover-revealed `.conversation-archive` glyph beside the ⋯ on desktop, the ⋯ alone on
   a phone; archived conversations return via the centred `.sidebar-archived` link. Counts for other agents
   come from `useAgentStats`, fetched when the switcher opens.
+- The ⋯ menu is Rename, Archive, Delete… — one `ConversationMenu` for the rail drawer and the phone
+  switcher, so the two cannot drift, and the ⋯ stays the **only** route to the verb: nothing about deleting
+  a conversation is a swipe or a long-press. `Delete…` deletes nothing itself; it closes the menu and the
+  caller opens `DeleteConversationSheet`, which echoes the title (never typed — a title is long and
+  duplicated often), says memory and the other conversations survive, and says the transcript leaves the
+  disk on the next restart. A responding conversation keeps its row enabled and gets the reason with
+  Delete disabled (`…is still answering here, and deleting cannot stop it`), because the refusal is the BFF's, not the
+  list's. Deleting what is open lands on another conversation of that agent's, as deleting an agent does.
 
 ## Phone (below 900px)
 

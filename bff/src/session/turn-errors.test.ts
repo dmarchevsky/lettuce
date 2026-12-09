@@ -56,3 +56,16 @@ describe("TurnErrorLog", () => {
     expect(log.list(scopeKeyOf("agent-1", "other-0"))).toHaveLength(1);
   });
 });
+
+describe("dropping a scope", () => {
+  test("a scope's remembered errors can be dropped", () => {
+    const log = new TurnErrorLog();
+    log.observe(finished("conv-1", "t1", "boom"));
+    log.observe(finished("conv-2", "t2", "other"));
+    expect(log.forget(key)).toBe(true);
+    expect(log.list(key)).toEqual([]);
+    // The other conversation keeps its history, and forgetting twice is not an event.
+    expect(log.list(scopeKeyOf("agent-1", "conv-2"))).toHaveLength(1);
+    expect(log.forget(key)).toBe(false);
+  });
+});

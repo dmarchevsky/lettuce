@@ -154,3 +154,19 @@ describe("FrameBuffer replay cap", () => {
     expect(result.frames).toHaveLength(MAX_REPLAY_FRAMES - 1);
   });
 });
+
+describe("dropping a scope", () => {
+  test("a scope's replay window can be dropped", () => {
+    const buffer = new FrameBuffer(100);
+    const deleted = scopeKeyOf("agent-1", "conv-1");
+    const kept = scopeKeyOf("agent-1", "conv-2");
+    buffer.append({ type: "x", n: 1 } as never, deleted);
+    buffer.append({ type: "x", n: 2 } as never, kept);
+    expect(buffer.dropScope(deleted)).toBe(1);
+    expect(buffer.replayFrom(0, new Set([deleted])).frames).toHaveLength(0);
+    // The rest of the ring is untouched, and sequences stay contiguous for everyone else.
+    expect(buffer.replayFrom(0, new Set([kept])).frames).toHaveLength(1);
+    expect(buffer.replayFrom(0).frames).toHaveLength(1);
+    expect(buffer.dropScope(deleted)).toBe(0);
+  });
+});

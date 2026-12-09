@@ -105,7 +105,7 @@ services:
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.337}
     # Tagged by release, not by pins: what is inside is what the tag's commit
     # built, and /opt/lettuce/features plus Settings → About report the CLIs.
-    image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.2-letta_0.34.93}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.3-letta_0.34.93}}
     # An init process as PID 1, so exited orphans are reaped. Without it PID 1
     # is `node … letta server`, which waits only on children it spawned: every
     # process an agent shell backgrounds (`&`, nohup, servers) and outlives is
@@ -115,6 +115,13 @@ services:
     # exited with code unknown" (the errno is logged by spawn-diagnostics.cjs).
     init: true
     command:
+      # Queued conversation deletions are removed first, before `letta server` reads its
+      # store: the local backend lists conversations from a cache filled by a one-shot scan,
+      # so a directory removed while the server runs goes unnoticed and any write puts it
+      # back. The base image's own entrypoint execs this first argument, so its legacy checks
+      # and system-cron install still happen and PID 1 stays the server process.
+      # See docker/codex/app-server-entrypoint.sh.
+      - /opt/lettuce/app-server-entrypoint.sh
       - letta
       - server
       - --listen
@@ -274,6 +281,11 @@ services:
       # process writing them. The BFF mounts the same host directory at the same
       # path and does two things in it and nothing more — see its own mount.
       - ${LETTA_STATE_DIR:-../..}/task-logs:/var/lettuce/task-logs
+      # One marker file per conversation the user asked to delete. The start-up step above
+      # removes the named transcript directory and the marker before the store ever reads
+      # them; the BFF writes the markers (it mounts the same host directory below), and no
+      # other service sees this directory at all.
+      - ${LETTA_STATE_DIR:-../..}/purge-queue:/var/lettuce/purge-queue
       # What agents install (npm -g, cargo, go, uv, downloaded binaries). The
       # image points each package manager here and appends its bin dirs to
       # PATH (docker/codex/Dockerfile), because /usr/local and /root/.local are
@@ -327,7 +339,7 @@ services:
       # and `bun run build:bff` passes it from the host checkout.
       args:
         GIT_SHA: ${GIT_SHA:-}
-    image: ${LETTA_IMAGE_NS:-}lettuce-bff:${BFF_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.2-letta_0.34.93}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-bff:${BFF_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.3-letta_0.34.93}}
     depends_on:
       app-server:
         condition: service_healthy
@@ -539,6 +551,12 @@ services:
       # then the `realpath` re-check), the only names it accepts are that
       # `letta-background-` grammar, and the newest directory is never touched.
       - ${LETTA_STATE_DIR:-../..}/task-logs:/var/lettuce/task-logs
+      # The conversation-deletion queue (`bff/src/conversations/deletions.ts`): one empty
+      # marker per delete, whose *name* is the only thing this grants — the app-server's own
+      # start-up step does the removing, in a directory the BFF may write to and nowhere else
+      # in the state tree. This mount is deliberately not read-only: writing the marker IS the
+      # verb, and a browser never names a path here, only a conversation id.
+      - ${LETTA_STATE_DIR:-../..}/purge-queue:/var/lettuce/purge-queue
       # Settings → Skills (bff/src/skills/): the global, agent and memfs skill
       # roots, read-only and at the app-server's own absolute paths so the
       # symlinks in them resolve. Not over the protocol: upstream publishes no
@@ -625,7 +643,7 @@ services:
       context: searxng
       args:
         SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.6-410179429}
-    image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.2-letta_0.34.93}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.3-letta_0.34.93}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
     restart: unless-stopped
@@ -644,7 +662,7 @@ services:
       context: ddg-mcp
       args:
         DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.7.0}
-    image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.2-letta_0.34.93}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.3-letta_0.34.93}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
       DDG_REGION: ${DDG_REGION:-us-en}
@@ -677,7 +695,7 @@ services:
       context: google-mcp
       args:
         WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.9.0}
-    image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.2-letta_0.34.93}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.57.3-letta_0.34.93}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
     volumes:

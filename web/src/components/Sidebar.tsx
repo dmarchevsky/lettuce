@@ -3,6 +3,7 @@ import { agentActivity } from "../lib/activity.ts";
 import { groupByDate, listDate, visibleConversations } from "../lib/conversation-groups.ts";
 import type { AgentsApi, ConversationSummary } from "../state/use-agents.ts";
 import { ConversationMenu } from "./ConversationMenu.tsx";
+import { DeleteConversationSheet } from "./DeleteConversationSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -70,6 +71,8 @@ export function Sidebar({
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  /** The conversation whose confirm sheet is open — a row, not an id, because the sheet quotes its title. */
+  const [deleteFor, setDeleteFor] = useState<ConversationSummary | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
   // An open ⋯ menu closes on Escape or a press anywhere outside it (its own
@@ -330,6 +333,7 @@ export function Sidebar({
                       conversation={conversation}
                       busy={busy}
                       guard={guard}
+                      onDelete={() => setDeleteFor(conversation)}
                       onClose={closeMenu}
                     />
                   ) : null}
@@ -369,6 +373,15 @@ export function Sidebar({
           </p>
         ) : null}
       </div>
+      {deleteFor ? (
+        <DeleteConversationSheet
+          agents={agents}
+          agentName={listAgentName ?? "The agent"}
+          conversation={deleteFor}
+          responding={activity.responding.has(deleteFor.id)}
+          onClose={() => setDeleteFor(null)}
+        />
+      ) : null}
     </aside>
   );
 }

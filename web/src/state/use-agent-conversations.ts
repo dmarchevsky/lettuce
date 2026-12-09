@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { withoutDeleted } from "../lib/conversation-deletions.ts";
 import type { ConversationSummary } from "./use-agents.ts";
 import { readConversations } from "./use-agents.ts";
 import type { SessionApi } from "./use-session.ts";
@@ -40,7 +41,12 @@ export function useAgentConversations(request: SessionApi["request"]): AgentConv
     (agentId: string) => {
       const known = cache.get(agentId);
       if (known && Date.now() - known.at < FRESH_MS) {
-        setState({ agentId, conversations: known.list, loading: false, failed: false });
+        setState({
+          agentId,
+          conversations: withoutDeleted(known.list),
+          loading: false,
+          failed: false,
+        });
         return;
       }
       setState((current) =>
@@ -52,7 +58,7 @@ export function useAgentConversations(request: SessionApi["request"]): AgentConv
       inFlight.current.add(agentId);
       void request("conversation_list", { query: { agent_id: agentId, limit: 100 } })
         .then((response) => {
-          const list = readConversations(response);
+          const list = withoutDeleted(readConversations(response));
           cache.set(agentId, { at: Date.now(), list });
           setState((current) =>
             current.agentId === agentId

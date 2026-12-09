@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { agentActivity } from "../lib/activity.ts";
 import { groupByDate, listDate, visibleConversations } from "../lib/conversation-groups.ts";
 import { statsOf, useAgentStats } from "../state/use-agent-stats.ts";
-import type { AgentSummary, AgentsApi } from "../state/use-agents.ts";
+import type { AgentSummary, AgentsApi, ConversationSummary } from "../state/use-agents.ts";
 import { useBackToClose } from "../state/use-back-to-close.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentMenu } from "./AgentMenu.tsx";
 import { ConversationMenu } from "./ConversationMenu.tsx";
 import { DeleteAgentSheet } from "./DeleteAgentSheet.tsx";
+import { DeleteConversationSheet } from "./DeleteConversationSheet.tsx";
 import { Icon } from "./Icon.tsx";
 
 interface Props {
@@ -34,6 +35,10 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
   /** An agent's ⋯ menu, with the button it hangs from. */
   const [agentMenu, setAgentMenu] = useState<{ id: string; anchor: DOMRect } | null>(null);
   const [deleting, setDeleting] = useState<AgentSummary | null>(null);
+  /** The conversation whose confirm sheet is open (a row, so the sheet can quote its title). */
+  const [deletingConversation, setDeletingConversation] = useState<ConversationSummary | null>(
+    null,
+  );
   /** Archived agents are hidden until asked for. */
   const [showArchivedAgents, setShowArchivedAgents] = useState(false);
   const closeAgentMenu = useCallback(() => setAgentMenu(null), []);
@@ -200,6 +205,7 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
                         conversation={conversation}
                         busy={busy}
                         guard={guard}
+                        onDelete={() => setDeletingConversation(conversation)}
                         onClose={() => setMenuFor(null)}
                       />
                     ) : null}
@@ -345,6 +351,15 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
       </div>
       {deleting ? (
         <DeleteAgentSheet agents={agents} agent={deleting} onClose={() => setDeleting(null)} />
+      ) : null}
+      {deletingConversation ? (
+        <DeleteConversationSheet
+          agents={agents}
+          agentName={current?.name ?? "The agent"}
+          conversation={deletingConversation}
+          responding={activity.responding.has(deletingConversation.id)}
+          onClose={() => setDeletingConversation(null)}
+        />
       ) : null}
     </div>
   );

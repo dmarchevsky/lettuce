@@ -776,6 +776,8 @@ $LETTA_STATE_DIR/
   letta-home/     settings, global skills, CLI logins
   letta-data/     conversations and agent memory
   workspaces/     the directories agents work in
+  purge-queue/    one empty marker per conversation you deleted, waiting for the app-server
+                  to start and remove it (see below); empty is the normal state
   task-logs/      the container's `TMPDIR`: one directory per process, each holding its
                   task logs and event logs (`TASK_LOG_RETENTION_DAYS` ages them)
   tools/          the tools agents install
@@ -785,8 +787,23 @@ The default is `../..` relative to `docker/compose.yml`, which is a trap:
 run compose from a git worktree and the stack comes up healthy against a
 *different*, usually empty, state directory. Always set it absolutely.
 
+**Deleting a conversation is a two-step thing, and `purge-queue/` is the step in
+between.** The app-server protocol has no delete verb (upstream refused one), and
+its store lists conversations from a scan it takes once at start-up, so removing
+a transcript while it runs would leave the conversation listed anyway. Instead the
+BFF records the deletion and leaves one empty marker in `purge-queue/`, and the
+app-server container removes the transcript at its **next start**, before the
+store reads the tree. An empty queue is normal — it drains on every start — and
+`docker logs` of the BFF names the queue and how many deletions wait. So:
+restoring an old state tree can revive a marker whose directory is long gone; that
+marker simply drains (the start-up step logs it and moves on), and it can never
+remove anything the queue does not name — the BFF writes only validated marker
+names there, and the step refuses a target that is not a real directory directly
+under `letta-data/local-backend/conversations`.
+
 The only named volume left is `bff-data` (web-push device endpoints, pinned
-and archived agent lists, per-agent tool access, the avatar choices, the faces
+and archived agent lists, the deleted-conversation record under
+`deleted-conversations.json`, per-agent tool access, the avatar choices, the faces
 under `avatars/` uploaded or drawn, and the update check's switch). Losing it
 means re-subscribing devices, re-pinning agents, asking anyone who chose a face to
 choose it again, and re-turning the update check if it was off; nothing else is
@@ -1051,6 +1068,14 @@ inside it, and the agent in that process can run shells.
   this adds removal, not a new tree; the route refuses anything outside the
   workspace, any symlink in the path, the workspace root and each agent's own
   directory.
+- **A deleted conversation's bytes are removed by the app-server, not by the BFF.**
+  The BFF's only write into the state tree is one empty marker per requested
+  deletion under `purge-queue/` (names it validates before writing), and the
+  app-server container's own start-up step is what deletes a transcript — refusing
+  a name it cannot parse, a symlink, or anything that is not a real directory
+  directly under `local-backend/conversations`. It never deletes memory, never
+  touches another conversation, and runs before the store's first scan, which is
+  why deleting from outside the running process is not enough.
 - **Agent-served web apps are unauthenticated** and do not survive an
   app-server restart.
 

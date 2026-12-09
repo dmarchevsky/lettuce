@@ -586,6 +586,16 @@ export class UpstreamConnection {
     return this.internalRequestIds.has(requestId);
   }
 
+  /**
+   * Stop re-subscribing one scope after a reconnect. A deleted conversation has to leave this set:
+   * `resubscribe()` owner-syncs every scope still in it with `resume_interrupted_turn: true`, so
+   * one left behind would keep a conversation the user deleted — its queue resumed, its approvals
+   * recovered — alive on the wire after every drop, including after the removal has run.
+   */
+  forgetScope(scopeKey: string): void {
+    this.knownScopes.delete(scopeKey);
+  }
+
   private rememberScope(command: Record<string, unknown>): void {
     const runtime = command.runtime;
     if (!runtime || typeof runtime !== "object") return;

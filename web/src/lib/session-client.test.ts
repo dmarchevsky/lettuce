@@ -60,6 +60,7 @@ function setup(probeResult: AuthProbe) {
     onError: noop,
     onActivity: noop,
     onPiProgress: noop,
+    onConversationDeleted: noop,
     onAuthExpired,
   } satisfies SessionClientEvents;
   const client = new SessionClient("ws://test/ws", events, probe);
@@ -181,6 +182,7 @@ describe("SessionClient request failures", () => {
       onError: (error: { message: string }) => errors.push(error),
       onActivity: noop,
       onPiProgress: noop,
+      onConversationDeleted: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -216,6 +218,7 @@ describe("SessionClient upstream-state frames", () => {
       onError: noop,
       onActivity: noop,
       onPiProgress: noop,
+      onConversationDeleted: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -242,6 +245,39 @@ describe("SessionClient upstream-state frames", () => {
       ["offline", "connecting"],
       ["live", "connected"],
     ]);
+    client.stop();
+  });
+});
+
+describe("the deletion nudge", () => {
+  test("__bff_conversation_deleted reaches the consumer with its id", async () => {
+    const deleted: string[] = [];
+    const events = {
+      onFrame: noop,
+      onStateChange: noop,
+      onResyncRequired: noop,
+      onHello: noop,
+      onAppServerInfo: noop,
+      onError: noop,
+      onActivity: noop,
+      onPiProgress: noop,
+      onConversationDeleted: (id: string) => deleted.push(id),
+      onAuthExpired: noop,
+    } satisfies SessionClientEvents;
+    const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
+    client.start();
+    const socket = FakeSocket.instances.at(-1)!;
+    socket.onopen?.();
+    // A control frame, not a sequenced one: it carries no `__seq` and must not disturb the buffer.
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "__bff_conversation_deleted", conversation_id: "local-conv-7" }),
+    });
+    await tick();
+    expect(deleted).toEqual(["local-conv-7"]);
+    socket.onmessage?.({ data: JSON.stringify({ type: "__bff_conversation_deleted" }) });
+    await tick();
+    // A frame without an id is not news about some other conversation.
+    expect(deleted).toEqual(["local-conv-7"]);
     client.stop();
   });
 });

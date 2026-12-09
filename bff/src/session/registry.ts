@@ -5,6 +5,10 @@ import type {
   GetTreeResponseMessage,
   WsProtocolMessage,
 } from "@letta-ai/letta-code/app-server-protocol";
+import {
+  type ConversationDeletions,
+  deletedConversationRefusal,
+} from "../conversations/deletions.ts";
 import { errorMessage } from "../errors.ts";
 import type { UpstreamConnection, UpstreamState } from "../upstream/connection.ts";
 import { type ActiveScope, ActivityTracker } from "./activity.ts";
@@ -13,6 +17,7 @@ import { withModifiedTimes } from "./file-stat.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
+  type BffConversationDeletedMessage,
   type BffServerMessage,
   executeCommandViolation,
   FILE_PATH_FIELDS,
@@ -35,6 +40,12 @@ export interface RegistryOptions {
   cacheRuntimeStart?: boolean;
   /** Clock for the staleness rule; a test waits out a minute without sleeping. */
   cacheNow?: () => number;
+  /**
+   * The deleted-conversation record (`bff/src/conversations/deletions.ts`). Optional so a test
+   * or a lean build can run a registry without it; with it, no command may be addressed to a
+   * deleted conversation and the frames that prove a deletion has finished retire its record.
+   */
+  deletions?: ConversationDeletions;
 }
 
 export interface SessionSocket {
@@ -179,6 +190,8 @@ export class SessionRegistry {
   private readonly inFlight = new InFlightJournal();
   /** Whether a repeat `runtime_start` may be answered here — see `RegistryOptions`. */
   private readonly cachesRuntimeStart: boolean;
+  /** The deleted-conversation record, when this registry was given one — see `RegistryOptions`. */
+  private readonly deletions?: ConversationDeletions;
   private requestCounter = 0;
 
   constructor(
@@ -194,6 +207,7 @@ export class SessionRegistry {
     this.buffer = new FrameBuffer(frameBufferSize);
     this.startCache = new RuntimeStartCache(options.cacheNow);
     this.cachesRuntimeStart = options.cacheRuntimeStart ?? true;
+    this.deletions = options.deletions;
     // Subscribed here rather than passed in from `index.ts`: a registry cannot exist without the connection
     // it is handed, so this seam cannot be quietly missed — and the one that re-sends in-flight work has to
     // wait for the re-subscribe, which is exactly what `onReconnect` means.
@@ -362,6 +376,23 @@ export class SessionRegistry {
         ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
       });
       return;
+    }
+
+    // A deleted conversation is gone, not merely hidden: a stale tab on a device that has not
+    // refreshed may still address it, and nothing it sends may reach the app-server — not a
+    // message, not a rename, not a history read. The list filter is what it looks like; this is
+    // what it is.
+    if (this.deletions) {
+      const refusal = deletedConversationRefusal(command, this.deletions);
+      if (refusal) {
+        this.sendTo(session.socket, {
+          type: "__bff_error",
+          code: "conversation_deleted",
+          message: refusal,
+          ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
+        });
+        return;
+      }
     }
 
     if (command.type === "execute_command") {
@@ -603,6 +634,13 @@ export class SessionRegistry {
   handleUpstreamFrame(frame: WsProtocolMessage): void {
     if (this.activity.observe(frame)) this.broadcastActivity();
     this.rememberAdvertisedMods(frame);
+    // Order is the point: retirement decides from what the **store** lists, so it reads the frame
+    // as it arrived; only then is the frame narrowed for the browsers, so no device ever sees a
+    // deleted conversation in a list — not even on a cold load before it has read the record.
+    if (this.deletions) {
+      this.retireDeletions(frame);
+      frame = this.deletions.filterListFrame(frame);
+    }
 
     const requestId = (frame as { request_id?: unknown }).request_id;
 
@@ -831,6 +869,86 @@ export class SessionRegistry {
       success: false,
       error: "The memory listing ended early.",
     });
+  }
+
+  /**
+   * Forget everything this registry holds about one conversation, because it has been deleted:
+   * the replay window keeps its frames, the activity set its responding flag. Anything that out
+   * lives a deleted conversation either leaks or lands on the next conversation to wear the id.
+   */
+  dropScope(agentId: string, conversationId: string): void {
+    const scopeKey = scopeKeyOf(agentId, conversationId);
+    this.buffer.dropScope(scopeKey);
+    this.activity.forget(scopeKey);
+    // A journaled command is re-sent verbatim on the next reconnect, and a cached `runtime_start`
+    // answers one without asking upstream — either would reach, or be answered about, a
+    // conversation the person deleted, and after a restart the id may belong to a new one. And the
+    // permanent connection owner-syncs every scope it still remembers, with
+    // `resume_interrupted_turn: true`, so a deleted conversation left in that set would be synced
+    // (and its interrupted turn resumed) after every reconnect.
+    this.startCache.forget(scopeKey);
+    this.upstream.forgetScope(scopeKey);
+    // Answer the tabs that asked, the way the reconnect pass does: their command will never be
+    // re-sent, and silence from the BFF reads to the browser as a timeout.
+    for (const entry of this.inFlight.dropScope(scopeKey)) {
+      const session = this.sessions.get(entry.sessionId);
+      if (!session) continue;
+      session.pendingRequests.delete(entry.requestId);
+      this.sendTo(session.socket, {
+        type: "__bff_error",
+        request_id: entry.originalId,
+        message: "That conversation was deleted, so this was not sent.",
+      });
+    }
+  }
+
+  /**
+   * Retire deleted-conversation records from what the app-server just said, and tell every browser
+   * to re-read the record for the ones that went. A tab open across an app-server restart would
+   * otherwise keep filtering with a record the BFF has dropped — and since ids are handed out
+   * again, that tab would hide a live conversation wearing the reused id.
+   */
+  private retireDeletions(frame: WsProtocolMessage): void {
+    if (!this.deletions) return;
+    const notify = (retired: string[]): void => {
+      for (const id of retired) this.broadcastConversationDeleted(id);
+    };
+    if (frame.type === "conversation_list_response") {
+      const items = (frame as { conversations?: unknown }).conversations;
+      if (!Array.isArray(items)) return;
+      const agentIds = new Set<string>();
+      const ids = new Set<string>();
+      for (const raw of items) {
+        if (!raw || typeof raw !== "object") continue;
+        const item = raw as { id?: unknown; agent_id?: unknown };
+        if (typeof item.id === "string") ids.add(item.id);
+        if (typeof item.agent_id === "string") agentIds.add(item.agent_id);
+      }
+      for (const agentId of agentIds) {
+        notify(this.deletions.retireIfGone(agentId, [...ids]));
+      }
+      return;
+    }
+    if (frame.type === "conversation_create_response") {
+      const created = (frame as { conversation?: { id?: unknown } }).conversation;
+      if (typeof created?.id === "string" && this.deletions.retireIfReused(created.id)) {
+        this.broadcastConversationDeleted(created.id);
+      }
+    }
+  }
+
+  /**
+   * Tell every browser a conversation is gone, so the other devices lose it from their open lists
+   * now rather than at their next fetch. The browser's answer is to re-read the BFF's record (this
+   * frame is a nudge, not the data), which is also what stops a retired record from hiding a
+   * conversation that has reused the id.
+   */
+  broadcastConversationDeleted(conversationId: string): void {
+    const text = JSON.stringify({
+      type: "__bff_conversation_deleted",
+      conversation_id: conversationId,
+    } satisfies BffConversationDeletedMessage);
+    for (const session of this.sessions.values()) this.sendText(session.socket, text);
   }
 
   /**

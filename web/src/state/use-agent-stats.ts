@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { withoutDeleted } from "../lib/conversation-deletions.ts";
 import type { AgentSummary, ConversationSummary } from "./use-agents.ts";
 import { readConversations } from "./use-agents.ts";
 import type { SessionApi } from "./use-session.ts";
@@ -34,7 +35,9 @@ export async function fetchAgentStats(
         const response = await request("conversation_list", {
           query: { agent_id: id, limit: 100 },
         });
-        return [id, statsOf(readConversations(response))] as const;
+        // The same filter every list uses: a deleted conversation still on the disk until the
+        // app-server restarts must not leave an agent's count one too high.
+        return [id, statsOf(withoutDeleted(readConversations(response)))] as const;
       } catch {
         return null;
       }
