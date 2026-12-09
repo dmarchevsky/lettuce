@@ -3,6 +3,7 @@ import type { AuthProbe } from "./auth-probe.ts";
 import {
   BffRequestError,
   type LinkState,
+  requestTimeoutMsFor,
   SessionClient,
   type SessionClientEvents,
 } from "./session-client.ts";
@@ -279,5 +280,19 @@ describe("the deletion nudge", () => {
     // A frame without an id is not news about some other conversation.
     expect(deleted).toEqual(["local-conv-7"]);
     client.stop();
+  });
+});
+
+/**
+ * The transcript's own clock (LET-29). A cold first page of an old conversation is
+ * the slowest reply the app asks for, and losing it at 30 s means a reconnect in
+ * front of a page that would have arrived a second later.
+ */
+describe("the request timeout", () => {
+  test("conversation_messages_list gets the history timeout and everything else keeps the default", () => {
+    expect(requestTimeoutMsFor("conversation_messages_list")).toBe(120_000);
+    for (const type of ["get_tree", "list_memory", "conversation_list", "search_files"]) {
+      expect(requestTimeoutMsFor(type)).toBe(30_000);
+    }
   });
 });

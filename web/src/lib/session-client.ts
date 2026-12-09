@@ -122,6 +122,16 @@ const PROBE_AFTER_FAILED_OPENS = 2;
  * agent keeps working on the server, and on return we replay exactly the frames
  * we missed using the sequence numbers the BFF assigns.
  */
+/**
+ * The reply timeout one command is given.
+ *
+ * Exported for its own test (LET-29): the value is a claim about a slow path, and
+ * a constant nobody can reach is a constant someone will "tidy" back to 30 s.
+ */
+export function requestTimeoutMsFor(type: string): number {
+  return REQUEST_TIMEOUTS[type] ?? REQUEST_TIMEOUT_MS;
+}
+
 export class SessionClient {
   private socket: WebSocket | null = null;
   private linkState: LinkState = "connecting";

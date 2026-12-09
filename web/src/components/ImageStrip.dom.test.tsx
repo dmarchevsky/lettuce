@@ -31,7 +31,7 @@ test("the thumbnails are the preview and the viewer is the file", async () => {
   expect(shown?.getAttribute("src")).toBe(FILE);
 });
 
-test("a file that will not load falls back to the preview it was made from", async () => {
+test("the lightbox opens the file and falls back to the preview when it fails", async () => {
   const handle = await mount(<ImageStrip images={[PREVIEW]} fullSize={[FILE]} />);
   await click(handle.find(".msg-image-thumb")!);
   expect(handle.find(".lightbox-img")?.getAttribute("src")).toBe(FILE);

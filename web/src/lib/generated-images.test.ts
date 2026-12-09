@@ -46,7 +46,7 @@ describe("pathsFromToolReturn", () => {
 describe("fullSizeSources", () => {
   const resolved = (token: string) => `/work/agent-1/${token}`;
 
-  test("one named path per picture gives one URL per picture", () => {
+  test("the paths the BFF writes are the paths the transcript extracts", () => {
     const urls = fullSizeSources(
       "Drew 2 pictures at 1024x1024. Saved to generated/a-fox-1.png, generated/a-fox-2.png.",
       2,
@@ -58,7 +58,7 @@ describe("fullSizeSources", () => {
     ]);
   });
 
-  test("anything other than one path per picture is no answer", () => {
+  test("nothing is returned when paths and pictures do not line up", () => {
     // Two pictures, one sentence about one file: guessing which is which is how a
     // viewer ends up showing the wrong picture.
     expect(fullSizeSources("Saved to generated/a-fox-1.png.", 2, resolved)).toBeUndefined();

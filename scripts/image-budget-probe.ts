@@ -1,39 +1,49 @@
 /**
  * What a conversation of drawn pictures costs a phone, measured rather than asserted.
  *
- * LET-29 is a byte story, and the numbers are the deliverable: "the first page got
- * smaller" is not reviewable, "6.5 MB in 4 frames became 380 KB in 4 frames, and the
- * browser sat silent for 2.1 s before rendering it" is. Three phases, each answering
- * one of the questions the fix turns on:
+ * LET-29 is a byte story, and the numbers are the deliverable: "the page got
+ * smaller" is not reviewable, "8 MB of stored pictures went out as 320 KB and the
+ * first transcript row painted 1.4 s after the request" is. Four ways to ask:
  *
  * ```text
  * bun scripts/image-budget-probe.ts --preview <file|dir>...
- * bun scripts/image-budget-probe.ts --history <path/to/messages.jsonl> [--page 100]
- * bun scripts/image-budget-probe.ts --browser --url http://host:8090 --agent <id> --conversation <id>
+ * bun scripts/image-budget-probe.ts --history <path/to/messages.jsonl> [--page 100] [--repeat 2] [--json-out f]
+ * bun scripts/image-budget-probe.ts --phase history --port 8091 [--json-out f]
+ * bun scripts/image-budget-probe.ts --phase history-repeat --port 8091 [--json-out f]
+ * bun scripts/image-budget-probe.ts --phase browser --port 8091 [--conversation <id>] [--json-out f]
  * ```
  *
  * `--preview` is the per-picture question: what one 1024² PNG costs to bound, and
- * what it is worth afterwards. `--history` is the per-conversation question, answered
- * offline against the real stored file — the same normalisation the BFF runs, with no
- * stack involved and nothing written. `--browser` is the only one that answers what a
- * person actually waits through: how many frames arrive, when the history reply
- * lands, and how long the browser then spends parsing it and building the `<img>`
- * sources before anything is on screen.
+ * what it is worth afterwards. `--history` is the per-conversation question
+ * answered offline against a `messages.jsonl` copy — the same normalisation the BFF
+ * runs, with no stack involved and nothing written anywhere.
  *
- * The browser phase talks to the running app over the same socket the app does
- * (a same-origin `/ws` from the page, so it is the tunnel's own path and the session
- * cookie's own auth), and asks for one page the way `lib/history.ts` does. It mutates
- * nothing: reading history is the whole request.
+ * `--phase history` is the same proof on a live stack that has no old conversations
+ * to measure yet, which is every review instance: it seeds one throwaway conversation
+ * through the browser's own commands (`conversation_create` + `input`, with two
+ * oversized inline PNGs and the sentence the image tool writes), then asks for its
+ * history over the same socket and measures what the browser was handed.
+ * `--phase history-repeat` reads that conversation again in a fresh process, so the
+ * second number is what the BFF's preview cache buys. `--phase browser` opens the
+ * seeded conversation the way a notification does and reports what the ticket's open
+ * question asks: time to the first painted row, console noise, and whether the
+ * socket is still standing at the end.
+ *
+ * The seeded conversation is left behind in the flow's own instance state and named
+ * `LET-29 probe` so a human can delete it; nothing here touches a real install.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, chromium } from "playwright";
 import { base64NeedsPreview, makePreview } from "../bff/src/images/preview.ts";
+import { noisyPngBase64 } from "../bff/src/images/sample.ts";
 import { normaliseHistoryResponse } from "../bff/src/session/history-images.ts";
 import { chromiumExecutable, requireServedBuild, signInPage } from "./harness.ts";
 
 const MB = 1024 * 1024;
+/** What the seeded conversation is called, so `history-repeat` and `browser` can find it again. */
+const SEED_SUMMARY = "LET-29 probe";
 
 function mb(bytes: number): string {
   return `${(bytes / MB).toFixed(2)} MB`;
@@ -59,8 +69,14 @@ function parseArgs(argv: string[]): Record<string, string> & { flags: Set<string
 }
 
 const args = parseArgs(process.argv.slice(2));
+const origin = args.url ?? `http://127.0.0.1:${args.port ?? "8090"}`;
 
-/** Files named on the command line, with directories expanded one level. */
+function emit(jsonOut: string | undefined, payload: Record<string, unknown>): void {
+  if (!jsonOut) return;
+  writeFileSync(jsonOut, `${JSON.stringify(payload, null, 2)}\n`);
+  console.log(`wrote ${jsonOut}`);
+}
+
 function pictureFiles(names: string[]): string[] {
   const out: string[] = [];
   for (const name of names.filter(Boolean)) {
@@ -77,6 +93,14 @@ function pictureFiles(names: string[]): string[] {
     }
   }
   return out;
+}
+
+/**
+ * A noisy PNG of the shape the ticket quotes, built where `sharp` resolves: the
+ * scripts program carries no dependencies of its own, so the generator lives in bff.
+ */
+async function bigPngBase64(width = 1024, height = 1024, seed = 0x2545f491): Promise<string> {
+  return noisyPngBase64(width, height, seed);
 }
 
 async function previewPhase(names: string[]): Promise<void> {
@@ -100,15 +124,19 @@ async function previewPhase(names: string[]): Promise<void> {
     console.log(
       `${file.split("/").pop()?.padEnd(28) ?? "?"} ${mb(bytes.length).padStart(9)} ` +
         `${(preview ? mb(preview.bytes) : "pass-through").padStart(10)} ` +
-        `${(preview ? `${(bounded / raw).toFixed(2)}` : "—").padStart(7)} ` +
-        `${`${took.toFixed(0)} ms`.padStart(8)}`,
+        `${(preview ? (bounded / raw).toFixed(2) : "—").padStart(7)} ${`${took.toFixed(0)} ms`.padStart(8)}`,
     );
   }
   console.log(
-    `\n${files.length} pictures: ${mb(raw)} became ${mb(bounded)} ` +
-      `(${(bounded / raw).toFixed(2)} of it), ${ms.toFixed(0)} ms of work, ` +
-      `${(ms / files.length).toFixed(0)} ms each.`,
+    `\n${files.length} pictures: ${mb(raw)} became ${mb(bounded)} (${(bounded / raw).toFixed(2)} of it), ` +
+      `${ms.toFixed(0)} ms of work, ${(ms / files.length).toFixed(0)} ms each.`,
   );
+  emit(args["json-out"], {
+    pictures: files.length,
+    storedBytes: raw,
+    servedBytes: bounded,
+    elapsedMs: ms,
+  });
 }
 
 /** The inline picture bytes one set of messages carries, decoded, and how much of it is oversized. */
@@ -124,11 +152,17 @@ function inlineBytes(messages: unknown[]): { pictures: number; bytes: number; ov
     if (value && typeof value === "object") {
       const record = value as Record<string, unknown>;
       const source = record.source as Record<string, unknown> | undefined;
+      const flat = typeof record.data === "string" && record.type === "image";
       if (record.type === "image" && source?.type === "base64" && typeof source.data === "string") {
         pictures += 1;
         const decoded = (source.data.length * 3) / 4;
         bytes += decoded;
         if (base64NeedsPreview(source.data)) oversized += decoded;
+      } else if (flat) {
+        pictures += 1;
+        const decoded = (((record.data as string).length as number) * 3) / 4;
+        bytes += decoded;
+        if (base64NeedsPreview(record.data as string)) oversized += decoded;
       }
       for (const entry of Object.values(record)) walk(entry);
     }
@@ -137,7 +171,7 @@ function inlineBytes(messages: unknown[]): { pictures: number; bytes: number; ov
   return { pictures, bytes, oversized };
 }
 
-async function historyPhase(file: string, pageSize: number): Promise<void> {
+async function historyPhase(file: string, pageSize: number, repeat: number): Promise<void> {
   if (!existsSync(file)) {
     console.error(`no such file: ${file}`);
     process.exit(2);
@@ -148,22 +182,24 @@ async function historyPhase(file: string, pageSize: number): Promise<void> {
     .map((line) => JSON.parse(line) as unknown);
 
   console.log(
-    `${messages.length} stored messages in ${file}, ${pageSize} to a page ` +
-      `(what the web asks for today).`,
+    `${messages.length} stored messages in ${file}, ${pageSize} to a page (what the web asks for today).`,
   );
   console.log("page      messages   pictures   oversized   bounded");
 
-  let totalBefore = 0;
-  let totalAfter = 0;
+  let stored = 0;
+  let served = 0;
   let pages = 0;
+  const first = [];
+  const started = performance.now();
   for (let start = 0; start < messages.length; start += pageSize) {
     const page = messages.slice(start, start + pageSize);
     const measured = inlineBytes(page);
     const { frame } = await normaliseHistoryResponse({ messages: page });
     const after = inlineBytes((frame as { messages: unknown[] }).messages);
-    totalBefore += measured.oversized;
-    totalAfter += after.oversized;
+    stored += measured.bytes;
+    served += after.bytes;
     pages += 1;
+    first.push({ page, measured, after });
     if (measured.pictures > 0 || pages <= 2) {
       console.log(
         `${String(start / pageSize + 1).padStart(4)}  ${String(page.length).padStart(9)} ` +
@@ -172,34 +208,44 @@ async function historyPhase(file: string, pageSize: number): Promise<void> {
       );
     }
   }
+  const elapsedMs = performance.now() - started;
   console.log(
-    `\n${pages} pages: ${mb(totalBefore)} of oversized picture bytes went out as ${mb(totalAfter)} ` +
-      `(${totalBefore > 0 ? (totalAfter / totalBefore).toFixed(2) : "1.00"} of it).`,
+    `\n${pages} pages: ${mb(stored)} of inline picture bytes went out as ${mb(served)} ` +
+      `(${stored > 0 ? (served / stored).toFixed(2) : "1.00"} of it) in ${elapsedMs.toFixed(0)} ms.`,
   );
-  console.log(
-    "`oversized` is what a preview replaced; `bounded` is the whole page's inline picture bytes after.",
-  );
+
+  if (repeat > 1) {
+    // The same normalisation again in this process: that is what a warm preview
+    // cache is, and the second number is what a reload of an old conversation pays.
+    const again = performance.now();
+    let servedAgain = 0;
+    for (const { page } of first) {
+      const { frame } = await normaliseHistoryResponse({ messages: page });
+      servedAgain += inlineBytes((frame as { messages: unknown[] }).messages).bytes;
+    }
+    const repeatMs = performance.now() - again;
+    console.log(
+      `second pass over the same pages: ${mb(servedAgain)} in ${repeatMs.toFixed(0)} ms ` +
+        `(same bytes, ${((1 - repeatMs / elapsedMs) * 100).toFixed(0)}% less work).`,
+    );
+    emit(args["json-out"], {
+      storedBytes: stored,
+      servedBytes: served,
+      elapsedMs,
+      repeatElapsedMs: repeatMs,
+      pages,
+    });
+    return;
+  }
+  emit(args["json-out"], { storedBytes: stored, servedBytes: served, elapsedMs, pages });
 }
 
-interface BrowserProbe {
-  frames: number;
-  bytes: number;
-  firstFrameMs: number;
-  replyMs: number;
-  replyBytes: number;
-  parseMs: number;
-  dataUrlMs: number;
-  images: number;
-  imageBytes: number;
-  error?: string;
-}
-
-async function browserPhase(
-  origin: string,
-  agentId: string,
-  conversationId: string,
-  limit: number,
-): Promise<void> {
+/**
+ * The in-page half of the live phases: a socket, an rpc over it, and the byte
+ * accounting of what came back. Everything below runs in the browser, over the same
+ * path a phone uses, with the page's own session cookie.
+ */
+async function withPage<T>(run: (page: import("playwright").Page) => Promise<T>): Promise<T> {
   const executable = chromiumExecutable();
   const browser: Browser = await chromium.launch({
     ...(executable ? { executablePath: executable } : {}),
@@ -207,199 +253,318 @@ async function browserPhase(
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await signInPage(page, origin);
-    const probe = (await page.evaluate(
-      async (options) => {
-        const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
-        const socket = new WebSocket(url);
-        const started = performance.now();
-        let firstFrame = 0;
-        let frames = 0;
-        let bytes = 0;
-        const reply = await new Promise<string>((resolve, reject) => {
-          socket.onmessage = (event) => {
-            const text = String(event.data);
-            frames += 1;
-            bytes += text.length;
-            if (firstFrame === 0) firstFrame = performance.now() - started;
-            if (text.includes('"probe-1"')) resolve(text);
-          };
-          socket.onerror = () => reject(new Error("websocket error"));
-          socket.onopen = () => {
-            socket.send(
-              JSON.stringify({
-                type: "conversation_messages_list",
-                request_id: "probe-1",
-                conversation_id: options.conversationId,
-                query: { limit: options.limit },
-                runtime: { agent_id: options.agentId, conversation_id: options.conversationId },
-              }),
-            );
-          };
-          setTimeout(() => reject(new Error("no reply in 180 s")), 180_000);
-        });
-        const replyMs = performance.now() - started;
-        socket.close();
-
-        const parseStart = performance.now();
-        const parsed = JSON.parse(reply) as { messages?: unknown[] };
-        const parseMs = performance.now() - parseStart;
-
-        let images = 0;
-        let imageBytes = 0;
-        const dataStart = performance.now();
-        const walk = (value: unknown): void => {
-          if (Array.isArray(value)) {
-            for (const item of value) walk(item);
-            return;
-          }
-          if (value && typeof value === "object") {
-            const record = value as Record<string, unknown>;
-            const source = record.source as Record<string, unknown> | undefined;
-            if (
-              record.type === "image" &&
-              source?.type === "base64" &&
-              typeof source.data === "string"
-            ) {
-              images += 1;
-              imageBytes += source.data.length;
-              // What the transcript does with every one of them (`lib/messages.ts`).
-              const dataUrl = `data:${String(source.media_type ?? "image/png")};base64,${source.data}`;
-              if (!dataUrl.startsWith("data:")) throw new Error("impossible");
-            }
-            for (const entry of Object.values(record)) walk(entry);
-          }
-        };
-        walk(parsed.messages ?? []);
-        const dataUrlMs = performance.now() - dataStart;
-
-        return {
-          frames,
-          bytes,
-          firstFrameMs: firstFrame,
-          replyMs,
-          replyBytes: reply.length,
-          parseMs,
-          dataUrlMs,
-          images,
-          imageBytes,
-        };
-      },
-      { agentId, conversationId, limit },
-    )) as BrowserProbe;
-
-    if (probe.error) {
-      console.log(`the probe failed: ${probe.error}`);
-      return;
-    }
-    console.log(`history of ${conversationId} over ${origin} (phone viewport, real tunnel path)`);
-    console.log(`  frames before the reply   ${probe.frames} totalling ${mb(probe.bytes)}`);
-    console.log(`  first frame               ${probe.firstFrameMs.toFixed(0)} ms`);
-    console.log(
-      `  reply arrived             ${probe.replyMs.toFixed(0)} ms, ${mb(probe.replyBytes)}`,
-    );
-    console.log(`  JSON.parse                ${probe.parseMs.toFixed(0)} ms`);
-    console.log(
-      `  building ${String(probe.images).padStart(3)} data URL(s)  ${probe.dataUrlMs.toFixed(0)} ms ` +
-        `(${mb(probe.imageBytes * 0.75)} of pictures)`,
-    );
-    console.log(
-      `  total before the first paint    ${(probe.replyMs + probe.parseMs + probe.dataUrlMs).toFixed(0)} ms`,
-    );
+    return await run(page);
   } finally {
     await browser.close();
   }
 }
 
-interface UiProbe {
-  rows: number;
-  pictures: number;
-  linkPill: string;
+/** Shared by the two live history phases; `seed` decides whether to write a conversation first. */
+async function liveHistoryPhase(seed: boolean): Promise<void> {
+  const big = await bigPngBase64();
+  const result = await withPage((page) =>
+    page.evaluate(
+      async (options) => {
+        const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+        const socket = new WebSocket(url);
+        const wait = new Promise<void>((resolve, reject) => {
+          socket.onopen = () => resolve();
+          socket.onerror = () => reject(new Error("websocket error"));
+          setTimeout(() => reject(new Error("socket never opened")), 30_000);
+        });
+        await wait;
+
+        let frames = 0;
+        let bytes = 0;
+        let counter: ((n: number) => void) | null = null;
+        const pending = new Map<string, (frame: Record<string, unknown>) => void>();
+        let seq = 0;
+        socket.onmessage = (event) => {
+          const text = String(event.data);
+          frames += 1;
+          bytes += text.length;
+          counter?.(text.length);
+          let frame: Record<string, unknown>;
+          try {
+            frame = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+          const id = frame.request_id;
+          const done = typeof id === "string" ? pending.get(id) : undefined;
+          if (done) {
+            pending.delete(id as string);
+            done(frame);
+          }
+        };
+        const rpc = (type: string, body?: Record<string, unknown>) =>
+          new Promise<Record<string, unknown>>((resolve, reject) => {
+            seq += 1;
+            const id = `probe-${seq}`;
+            pending.set(id, resolve);
+            counter = null;
+            socket.send(JSON.stringify({ type, request_id: id, ...(body ?? {}) }));
+            setTimeout(() => {
+              if (pending.delete(id)) reject(new Error(`${type} never answered`));
+            }, 180_000);
+          });
+        const firstArray = (frame: Record<string, unknown>, key: string) =>
+          (Array.isArray(frame[key]) ? frame[key] : (frame.data ?? [])) as Record<
+            string,
+            unknown
+          >[];
+
+        let conversationId = options.conversationId ?? "";
+        let agentId = options.agentId ?? "";
+        if (!agentId) {
+          const agents = firstArray(await rpc("agent_list", {}), "agents");
+          agentId = String(agents[0]?.id ?? "");
+        }
+        if (!conversationId && options.seed) {
+          const created = await rpc("conversation_create", { body: { agent_id: agentId } });
+          conversationId = String((created.conversation as { id?: string } | undefined)?.id ?? "");
+          if (!conversationId) throw new Error("conversation_create gave no id");
+          const sentence = `Drew 2 pictures at 1024x1024. Saved to generated/let29-probe-1.png, generated/let29-probe-2.png.`;
+          await rpc("input", {
+            runtime: { agent_id: agentId, conversation_id: conversationId },
+            payload: {
+              kind: "create_message",
+              messages: [
+                {
+                  role: "user",
+                  client_message_id: "probe-seed",
+                  content: [
+                    { type: "text", text: sentence },
+                    {
+                      type: "image",
+                      source: { type: "base64", media_type: "image/png", data: options.big },
+                    },
+                    {
+                      type: "image",
+                      source: { type: "base64", media_type: "image/png", data: options.big },
+                    },
+                  ],
+                },
+              ],
+            },
+          });
+          await rpc("conversation_update", {
+            conversation_id: conversationId,
+            body: { summary: options.summary },
+          });
+        }
+        if (!conversationId) {
+          const listed = firstArray(await rpc("conversation_list", {}), "conversations");
+          const found = listed.find((c) => String(c.summary ?? "").startsWith(options.summary));
+          conversationId = String(found?.id ?? "");
+          agentId = String(found?.agent_id ?? agentId);
+        }
+        if (!conversationId) throw new Error(`no seeded conversation named ${options.summary}`);
+
+        // The seed goes in with a turn running; wait for the pictures to be stored
+        // rather than assuming, because the whole measurement is about the stored copy.
+        let replyBytes = 0;
+        let messages: Record<string, unknown>[] = [];
+        const counted = (n: number) => {
+          replyBytes = n;
+        };
+        let elapsedMs = 0;
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          const before = bytes;
+          const started = performance.now();
+          counter = counted;
+          const frame = await rpc("conversation_messages_list", {
+            conversation_id: conversationId,
+            query: { limit: 100 },
+          });
+          elapsedMs = performance.now() - started;
+          replyBytes = bytes - before;
+          messages = firstArray(frame, "messages");
+          const text = JSON.stringify(messages);
+          if (text.includes('"image"')) break;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        const pictures = JSON.stringify(messages).split('"image"').length - 1;
+        socket.close();
+        return {
+          conversationId,
+          agentId,
+          frames,
+          bytes,
+          replyBytes,
+          elapsedMs,
+          messages: messages.length,
+          pictures,
+        };
+      },
+      {
+        seed,
+        summary: SEED_SUMMARY,
+        big,
+        conversationId: args.conversation,
+        agentId: args.agent,
+      },
+    ),
+  );
+
+  const storedBytes = seed ? 2 * ((big.length * 3) / 4) : 0;
+  console.log(
+    `${seed ? "seeded" : "re-read"} conversation ${result.conversationId} (agent ${result.agentId})`,
+  );
+  console.log(`  ${result.messages} messages, ${result.pictures} inline picture part(s) stored`);
+  console.log(
+    `  the history reply was ${mb(result.replyBytes)} of frames in ${result.elapsedMs.toFixed(0)} ms ` +
+      `(${result.frames} frames, ${mb(result.bytes)} since the socket opened)`,
+  );
+  if (seed) {
+    console.log(
+      `  it carries ${mb(storedBytes)} of pictures the browser already had twice over; a copy is left ` +
+        `behind named "${SEED_SUMMARY}" for a human to delete.`,
+    );
+  }
+  emit(args["json-out"], {
+    storedBytes: seed ? Math.round(storedBytes) : undefined,
+    servedBytes: result.replyBytes,
+    elapsedMs: Math.round(result.elapsedMs),
+    conversationId: result.conversationId,
+    frames: result.frames,
+    messages: result.messages,
+    pictures: result.pictures,
+  });
 }
 
-/**
- * The same history the person sees, opened the way a notification opens it, and
- * timed in the browser rather than on the wire.
- *
- * The wire probe above answers how many bytes arrive; this answers what the ticket
- * actually asks — how long a phone sits before anything is on screen, and whether
- * the socket is still standing at the end. Both are measured on the deep link
- * (`?agent=&conversation=`, the same URL a push notification uses), so the app does
- * its own loading: no injected script, no mocked socket.
- */
-async function uiPhase(
-  origin: string,
-  agentId: string,
-  conversationId: string,
-  waitMs: number,
-): Promise<void> {
-  const executable = chromiumExecutable();
-  const browser: Browser = await chromium.launch({
-    ...(executable ? { executablePath: executable } : {}),
-  });
-  try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    const noise: string[] = [];
+async function browserPhase(): Promise<void> {
+  const noise: string[] = [];
+  const result = await withPage(async (page) => {
     page.on("console", (message) => {
       if (message.type() === "error" || message.type() === "warning") {
         noise.push(`${message.type()}: ${message.text()}`);
       }
     });
     page.on("pageerror", (error) => noise.push(`pageerror: ${error.message}`));
-    await signInPage(page, origin);
 
-    const url = `${origin}/?agent=${encodeURIComponent(agentId)}&conversation=${encodeURIComponent(conversationId)}`;
+    let agentId = args.agent ?? "";
+    let conversationId = args.conversation ?? "";
+    if (!conversationId) {
+      // The seeded conversation, found the way the sidebar finds it.
+      const found = await page.evaluate(async (summary) => {
+        const socket = new WebSocket(
+          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
+        );
+        await new Promise<void>((resolve, reject) => {
+          socket.onopen = () => resolve();
+          socket.onerror = () => reject(new Error("websocket error"));
+        });
+        const pending = new Map<string, (f: Record<string, unknown>) => void>();
+        let seq = 0;
+        socket.onmessage = (event) => {
+          let frame: Record<string, unknown>;
+          try {
+            frame = JSON.parse(String(event.data)) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+          const id = frame.request_id;
+          const done = typeof id === "string" ? pending.get(id) : undefined;
+          if (done) {
+            pending.delete(id as string);
+            done(frame);
+          }
+        };
+        const rpc = (type: string, body?: Record<string, unknown>) =>
+          new Promise<Record<string, unknown>>((resolve) => {
+            seq += 1;
+            const id = `probe-${seq}`;
+            pending.set(id, resolve);
+            socket.send(JSON.stringify({ type, request_id: id, ...(body ?? {}) }));
+          });
+        const listed = ((await rpc("conversation_list", {})).conversations ?? []) as Record<
+          string,
+          unknown
+        >[];
+        const hit = listed.find((c) => String(c.summary ?? "").startsWith(summary));
+        socket.close();
+        return { id: String(hit?.id ?? ""), agentId: String(hit?.agent_id ?? "") };
+      }, SEED_SUMMARY);
+      conversationId = found.id;
+      agentId = found.agentId || agentId;
+    }
+    if (!conversationId)
+      throw new Error("nothing to open: no conversation, and none seeded to find");
+
     const started = performance.now();
-    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.goto(
+      `${origin}/?agent=${encodeURIComponent(agentId)}&conversation=${encodeURIComponent(conversationId)}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
     let firstRowMs = -1;
     try {
-      await page.waitForSelector(".messages .entry", { timeout: waitMs });
+      await page.waitForSelector(".messages .entry", { timeout: Number(args.wait ?? 120_000) });
       firstRowMs = performance.now() - started;
     } catch {
-      // No rows in the window is the finding, not a crash here: it is the failure
-      // the ticket describes, and the report says so.
+      // No rows in the window is the finding, not a crash: it is the failure the
+      // ticket describes, and the report says so rather than averaging it away.
     }
-    // Give the app its settle the way a person does: a transcript that paints its
-    // first row and then replaces the page is still loading pictures.
     await page.waitForTimeout(2_000);
-    const probe = (await page.evaluate(() => ({
+    const seen = await page.evaluate(() => ({
       rows: document.querySelectorAll(".messages .entry").length,
       pictures: document.querySelectorAll(".msg-image-thumb").length,
       linkPill: document.querySelector(".pill")?.textContent?.trim() ?? "(no status)",
-      loading: document.body.textContent?.includes("still loading") ?? false,
-    }))) as UiProbe & { loading: boolean };
+    }));
+    // The app's own socket is not visible from outside it; a second socket on the
+    // same path says whether the path itself is still standing.
+    const socketOpen = await page.evaluate(async () => {
+      const socket = new WebSocket(
+        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
+      );
+      const open = await new Promise<boolean>((resolve) => {
+        socket.onopen = () => resolve(true);
+        socket.onerror = () => resolve(false);
+        setTimeout(() => resolve(false), 15_000);
+      });
+      socket.close();
+      return open;
+    });
+    return { conversationId, firstRowMs, ...seen, socketOpen };
+  });
 
-    console.log(`opened ${conversationId} through its deep link, phone viewport`);
-    console.log(
-      `  first transcript row    ${firstRowMs < 0 ? "never arrived" : `${firstRowMs.toFixed(0)} ms`}`,
-    );
-    console.log(`  rows / pictures painted ${probe.rows} / ${probe.pictures}`);
-    console.log(
-      `  connection at the end   ${probe.linkPill}${probe.loading ? " (still loading)" : ""}`,
-    );
-    console.log(`  console noise           ${noise.length} line(s)`);
-    for (const line of noise.slice(0, 10)) console.log(`    ${line}`);
-  } finally {
-    await browser.close();
-  }
+  console.log(`opened ${result.conversationId} through its deep link, phone viewport`);
+  console.log(
+    `  first transcript row    ${result.firstRowMs < 0 ? "never arrived" : `${result.firstRowMs.toFixed(0)} ms`}`,
+  );
+  console.log(`  rows / pictures painted ${result.rows} / ${result.pictures}`);
+  console.log(`  connection at the end   ${result.linkPill}`);
+  console.log(`  socket still open       ${result.socketOpen}`);
+  console.log(`  console noise           ${noise.length} line(s)`);
+  for (const line of noise.slice(0, 10)) console.log(`    ${line}`);
+  emit(args["json-out"], {
+    firstRowMs: Math.round(result.firstRowMs),
+    rows: result.rows,
+    pictures: result.pictures,
+    socketOpen: result.socketOpen,
+    linkPill: result.linkPill,
+    console: noise,
+  });
 }
 
-const origin = args.url ?? "http://127.0.0.1:8090";
 if (args.preview !== undefined || args.flags.has("preview")) {
   await previewPhase((args.preview ?? "").split(",").filter(Boolean));
 } else if (args.history) {
-  await historyPhase(args.history, Number(args.page ?? 100));
-} else if (args.flags.has("browser")) {
-  if (!args.agent || !args.conversation) {
-    console.error("--browser wants --agent <id> and --conversation <id>");
-    process.exit(2);
-  }
+  await historyPhase(args.history, Number(args.page ?? 100), Number(args.repeat ?? 1));
+} else if (args.phase === "history") {
   await requireServedBuild(origin);
-  await browserPhase(origin, args.agent, args.conversation, Number(args.limit ?? 100));
-  console.log();
-  await uiPhase(origin, args.agent, args.conversation, Number(args.wait ?? 180_000));
+  await liveHistoryPhase(true);
+} else if (args.phase === "history-repeat") {
+  await requireServedBuild(origin);
+  await liveHistoryPhase(false);
+} else if (args.phase === "browser") {
+  await requireServedBuild(origin);
+  await browserPhase();
 } else {
   console.log(
-    "usage: bun scripts/image-budget-probe.ts --preview <files> | --history <messages.jsonl> | --browser --url <origin> --agent <id> --conversation <id>",
+    "usage: --preview <files> | --history <messages.jsonl> | --phase history|history-repeat|browser --port <n> [--json-out <file>]",
   );
   process.exit(2);
 }

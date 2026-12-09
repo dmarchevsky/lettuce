@@ -1014,7 +1014,7 @@ describe("generate_image's handler", () => {
     expect(slugifyPrompt("!!!")).toBe("image");
   });
 
-  test("a big picture comes back as the file's bytes plus a preview small enough to store", async () => {
+  test("generate_image hands back the full bytes to save and a bounded preview to keep", async () => {
     const big = await bigPngBase64();
     expect(big.length).toBeGreaterThan(1_000_000);
     const answer = await generateImageTool(
@@ -1051,7 +1051,7 @@ describe("generate_image's handler", () => {
     expect(contribution).toBeLessThan(big.length);
   });
 
-  test("a picture already small enough to travel gets no preview", async () => {
+  test("a picture already under the pass-through bound travels unchanged", async () => {
     const answer = await generateImageTool(
       { prompt: "a fox" },
       deps(SETTINGS, () => b64Reply()),
@@ -1061,7 +1061,7 @@ describe("generate_image's handler", () => {
     expect(answer.text).not.toContain("No preview");
   });
 
-  test("a picture that cannot be previewed is said in words and kept whole", async () => {
+  test("a preview that cannot be built says so and keeps the picture", async () => {
     // Valid base64 of nothing drawable: big enough to ask for a preview, and one
     // no decoder can give. The answer must not silently grow back to full size.
     const junk = Buffer.alloc(200_000, 7).toString("base64");
@@ -1075,7 +1075,7 @@ describe("generate_image's handler", () => {
     expect(answer.text).toContain("No preview could be made for generated/a-fox-1.png");
   });
 
-  test("the Saved-to sentence keeps the grammar the web transcript parses", async () => {
+  test("the answer text names each saved path in picture order", async () => {
     // `web/src/lib/generated-images.ts` reads the full-size paths out of this
     // sentence; if this shape moves, that file's extractor moves with it.
     const answer = await generateImageTool(
@@ -1308,8 +1308,13 @@ describe("the rendered mod", () => {
     expect(sd[1]?.approval).toBe("auto");
     expect(renderImagesMod({ enabled: true, port: 8080, api: "sd-cpp" })).toContain("image_models");
     expect(renderImagesMod({ enabled: true, port: 8080 })).not.toContain("image_models");
-    // v3 is what makes every connect rewrite the installed mod.
+  });
+
+  test("the images mod renders at the version that returns previews", () => {
+    // v3 is what makes every connect rewrite the installed mod: the answer's
+    // shape changed, so an already-installed mod has to be replaced.
     expect(IMAGES_MOD_VERSION).toBe(3);
+    expect(renderImagesMod({ enabled: true, port: 8080 })).toContain("preview_b64");
   });
 
   const dir = mkdtempSync(join(tmpdir(), "images-mod-"));
