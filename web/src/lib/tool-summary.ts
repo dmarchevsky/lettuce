@@ -71,18 +71,19 @@ function plural(n: number, word: string): string {
  * body with a `//` comment wrote the sentence this row wants; anything else gets the first real
  * line, and the caller clips it.
  */
-function scriptHeadline(code: string): string {
+function scriptHeadline(code: string): ToolSummary | null {
   for (const raw of code.split("\n")) {
     const line = raw.trim();
     if (!line) continue;
     const comment = /^\/\/\s*(.*)$/.exec(line);
     if (comment) {
-      if (comment[1]) return comment[1].trim();
-      continue; // a bare `//` divider says nothing; keep looking
+      // A bare `//` divider says nothing, so keep looking for a line that does.
+      if (comment[1]) return { headline: comment[1].trim() };
+      continue;
     }
-    return line;
+    return { headline: line, mono: true };
   }
-  return "";
+  return null;
 }
 
 /**
@@ -215,8 +216,7 @@ export function summarizeToolCall(
     // `CodeMode` runs a script the model wrote; `CodeModeWait` (letta-code 0.34.98) waits on one
     // that yielded its result to the background. Both would otherwise print their argument JSON.
     case "CodeMode": {
-      const headline = scriptHeadline(str(args, "code"));
-      return headline ? { headline } : null;
+      return scriptHeadline(str(args, "code"));
     }
 
     case "CodeModeWait": {

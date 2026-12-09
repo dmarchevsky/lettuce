@@ -57,8 +57,11 @@ function DiffView({ diffs }: { diffs: unknown[] }) {
   );
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
+/** What the queue line says: one more, or several, without reading like a machine. */
+function waitingLine(waiting: number): string {
+  return waiting === 1
+    ? "1 more approval is waiting after this one."
+    : `${waiting} more approvals are waiting after this one.`;
 }
 
 /**
@@ -87,17 +90,18 @@ export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
           <h2>Approve {approval.toolName}?</h2>
         </header>
         <div className="sheet-body">
-          {approval.fromScript ? (
+          {approval.fromScript || waiting > 0 ? (
             <p className="approval-origin">
-              <span className="tag">Code Mode script</span>
-              <span>
-                asked for while a script is running — it is not a step of its own in the transcript.
-              </span>
-              {waiting > 0 ? (
-                <span className="waiting">
-                  {`${plural(waiting, "more approval")} waiting after this one.`}
-                </span>
+              {approval.fromScript ? (
+                <>
+                  <span className="tag">Code Mode script</span>
+                  <span>
+                    asked for while a script is running — it is not a step of its own in the
+                    transcript.
+                  </span>
+                </>
               ) : null}
+              {waiting > 0 ? <span className="waiting">{waitingLine(waiting)}</span> : null}
             </p>
           ) : null}
 

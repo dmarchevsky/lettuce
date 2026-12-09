@@ -3,6 +3,7 @@ import {
   prepareAskUserQuestionNotif,
 } from "@letta-ai/letta-code/ask-user-question";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isScriptApprovalRequest } from "../lib/approval-origin.ts";
 import { buildMessageContent, type PreparedImage } from "../lib/attachments.ts";
 import { historyShowsLoadingRow, openConversation } from "../lib/conversation-open.ts";
 import { clearDelivery, deliveryCode, deliveryForCode, markDelivery } from "../lib/delivery.ts";
@@ -421,7 +422,7 @@ function readApproval(raw: unknown): PendingApproval | null {
         ? (request.input as Record<string, unknown>)
         : {},
     toolCallId,
-    fromScript: toolCallId.startsWith("script-"),
+    fromScript: isScriptApprovalRequest(toolCallId),
     blockedPath: typeof request.blocked_path === "string" ? request.blocked_path : null,
     suggestions: Array.isArray(request.permission_suggestions)
       ? request.permission_suggestions.flatMap((s) => {

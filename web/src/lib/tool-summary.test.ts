@@ -191,12 +191,14 @@ describe("CodeMode", () => {
     );
     expect(summary).toEqual({
       headline: 'const threads = await tools.mcp_search({ query: "invoice" });',
+      mono: true,
     });
   });
 
   test("skips a blank line and a bare // divider to find something to say", () => {
     expect(summarize("CodeMode", '{"code":"\\n// \\nconst a = 1;"}')).toEqual({
       headline: "const a = 1;",
+      mono: true,
     });
   });
 

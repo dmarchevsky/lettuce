@@ -35,7 +35,7 @@ test("a request a script asked for says so and counts what waits", async () => {
   expect(handle.find(".approval-origin")).not.toBeNull();
   expect(handle.text(".approval-origin")).toContain("Code Mode script");
   expect(handle.text(".approval-origin")).toContain("not a step of its own");
-  expect(handle.text(".approval-origin")).toContain("2 more approvals waiting after this one.");
+  expect(handle.text(".approval-origin")).toContain("2 more approvals are waiting after this one.");
   // The card still shows what is being approved — the note is added to it, not traded for it.
   expect(handle.text(".tool-args")).toContain("post_payment");
   expect(handle.button("Approve")).not.toBeNull();
@@ -44,7 +44,7 @@ test("a request a script asked for says so and counts what waits", async () => {
 
 test("one waiting approval is not pluralised into a list", async () => {
   const handle = await sheet(approval({ toolCallId: "script-9c0c", fromScript: true }), 1);
-  expect(handle.text(".approval-origin")).toContain("1 more approval waiting after this one.");
+  expect(handle.text(".approval-origin")).toContain("1 more approval is waiting after this one.");
   handle.unmount();
 });
 
@@ -60,5 +60,13 @@ test("a direct request claims nothing about a script", async () => {
   // Absent, not empty: an unrecognised origin must read exactly as the card did before.
   expect(handle.find(".approval-origin")).toBeNull();
   expect(handle.text(".sheet-head")).toContain("Approve mcp_call_write?");
+  handle.unmount();
+});
+
+test("a queue the agent raised itself still says how long it is", async () => {
+  const handle = await sheet(approval(), 2);
+  // The count is not a script-only claim: six prompts are a queue whoever raised them.
+  expect(handle.text(".approval-origin")).toContain("2 more approvals are waiting");
+  expect(handle.text(".approval-origin")).not.toContain("Code Mode script");
   handle.unmount();
 });
