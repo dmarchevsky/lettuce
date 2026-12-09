@@ -4870,9 +4870,18 @@ try {
         openTitle !== "Lettuce",
       { openTitle },
     );
-    // The reload is the point: a list filtered only in the tab that pressed the button
-    // would show it again.
-    await page.reload({ waitUntil: "domcontentloaded" });
+    // The fresh load is the point: a list filtered only in the tab that pressed the button would
+    // show the conversation again. `reload` came back `net::ERR_ABORTED` here — the app's own work
+    // after a delete can supersede the navigation — so this navigates to the address and retries
+    // once, which is the same claim without the race.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await page.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+        break;
+      } catch (error) {
+        if (attempt > 0) throw error;
+      }
+    }
     await page.locator(".topbar").waitFor({ timeout: 15_000 });
     await openList();
     // The frame the reload's own list arrives on is already narrowed by the BFF, so this should be
