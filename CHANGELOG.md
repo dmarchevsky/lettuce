@@ -5,6 +5,16 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.57.3-letta_0.34.93] - 2026-12-09
+
+### Added
+- **Conversations can be deleted.** ⋯ on a conversation — in the desktop drawer or the phone list — now offers
+  **Delete…**: it names the conversation, says its transcript and every tool run in it go and that the agent's
+  memory and its other conversations stay, and it takes a deliberate press rather than a swipe. The
+  app-server has no delete verb and upstream refused one, so the deletion is recorded and the transcript
+  leaves the disk when the app-server next starts; from the press on the conversation is out of every
+  device's lists and nothing can be sent to it. A conversation being answered right now is left alone.
+
 ## [v0.57.2-letta_0.34.93] - 2026-12-08
 
 ### Fixed
