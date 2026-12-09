@@ -4771,9 +4771,7 @@ try {
       timeout: 15_000,
     });
     await openList();
-    // Back to it: the drawer closed when the conversation was made, and the new one is
-    // the open one, so it is the card marked selected.
-    await openList();
+    // The new conversation is the open one, so it is the card marked selected.
     const mine = page.locator(".switcher-card.conversation.selected").first();
     check("the new conversation is the one marked open", (await mine.count()) === 1);
     // Prove it is the fresh row before anything is renamed on it: every other conversation on the
@@ -4882,6 +4880,7 @@ try {
     const backAgain = await page
       .waitForFunction(
         (needle) =>
+          document.querySelectorAll(".switcher-card").length > 0 &&
           ![...document.querySelectorAll(".switcher-card-title")].some((el) =>
             (el.textContent ?? "").includes(needle),
           ),
