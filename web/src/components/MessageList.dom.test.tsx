@@ -120,6 +120,8 @@ test("a CodeMode step shows its own line, not the raw script arguments", async (
   // The row reads as a line about the script; its JSON shows only inside the disclosure.
   expect(handle.text(".tool-head code")).toBe("CodeMode");
   expect(handle.text(".summary")).toBe("draft replies for today's inbox");
+  // Prose, not code: a row that prints the sentence in mono is the mockup's other row.
+  expect(handle.find(".summary")?.classList.contains("mono")).toBe(false);
   expect(handle.find(".tool-head")?.textContent ?? "").not.toContain('"code"');
   handle.unmount();
 });

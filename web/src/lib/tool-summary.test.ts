@@ -181,7 +181,7 @@ describe("CodeMode", () => {
   test("uses the script's purpose comment as the line", () => {
     expect(
       summarize("CodeMode", '{"code":"// draft replies for today\'s inbox\\nconst x = 1;"}'),
-    ).toEqual({ headline: "draft replies for today's inbox" });
+    ).toEqual({ headline: "draft replies for today's inbox", mono: false });
   });
 
   test("falls back to the script's first line when it has no comment", () => {

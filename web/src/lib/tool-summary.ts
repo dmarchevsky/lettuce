@@ -78,7 +78,7 @@ function scriptHeadline(code: string): ToolSummary | null {
     const comment = /^\/\/\s*(.*)$/.exec(line);
     if (comment) {
       // A bare `//` divider says nothing, so keep looking for a line that does.
-      if (comment[1]) return { headline: comment[1].trim() };
+      if (comment[1]) return { headline: comment[1].trim(), mono: false };
       continue;
     }
     return { headline: line, mono: true };
