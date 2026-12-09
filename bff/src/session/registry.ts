@@ -134,6 +134,9 @@ const RATE_LIMIT_MAX_COMMANDS = 120;
  */
 const LARGE_FRAME_LOG_BYTES = 1_000_000;
 
+/** A history reply carrying more picture bytes than this says how big it was, whether or not anything changed. */
+const HISTORY_LOG_BYTES = 4_000_000;
+
 /**
  * Ceiling on the requests one browser session may have in flight.
  *
@@ -706,7 +709,12 @@ export class SessionRegistry {
           // forwards the page as it came rather than losing it.
           void normaliseHistoryResponse(frame as unknown as Record<string, unknown>)
             .then(({ frame: bounded, report }) => {
-              if (report.replaced > 0 || report.dropped > 0) {
+              // Two reasons to say something: the page went through a change on
+              // the way out, or it is big enough that a browser may not get it at
+              // all — the size is the only clue to the second one, and the ticket
+              // this change exists for is a page that failed with nothing logged.
+              const decodedImages = (report.imagesIn * 3) / 4;
+              if (report.replaced > 0 || report.dropped > 0 || decodedImages > HISTORY_LOG_BYTES) {
                 this.log(`History reply for one conversation: ${describeNormalisation(report)}.`);
               }
               reply(bounded as WsProtocolMessage);

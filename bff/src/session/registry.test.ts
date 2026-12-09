@@ -881,6 +881,14 @@ describe("history replies and oversized sends", () => {
     return { registry, sessionId, upstreamSends, logs, toBrowser };
   }
 
+  /** The sentence that marks a row as one the image tool wrote (see `session/history-images.ts`). */
+  function savedTo(count: number): { type: "text"; text: string } {
+    const names = Array.from({ length: count }, (_, i) => `generated/a-fox-${i + 1}.png`).join(
+      ", ",
+    );
+    return { type: "text", text: `Drew ${count} pictures at 1024x1024. Saved to ${names}.` };
+  }
+
   async function replyFrames(have: string[]): Promise<Record<string, unknown>[]> {
     for (let i = 0; i < 200 && have.length < 2; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -911,14 +919,11 @@ describe("history replies and oversized sends", () => {
           id: "m1",
           role: "user",
           content: [
-            { type: "text", text: "Drew 1 picture." },
+            savedTo(1),
             {
               type: "image",
-              source: {
-                type: "base64",
-                media_type: "image/png",
-                data: Buffer.alloc(200_000, 9).toString("base64"),
-              },
+              mimeType: "image/png",
+              data: Buffer.alloc(200_000, 9).toString("base64"),
             },
           ],
         },
@@ -927,7 +932,7 @@ describe("history replies and oversized sends", () => {
 
     const [reply] = await replyFrames(toBrowser);
     expect(reply?.request_id).toBe("web-9");
-    const messages = reply?.messages as { content: { type: string }[] }[];
+    const messages = (reply?.messages ?? []) as { content: { type: string }[] }[];
     expect(messages[0]?.content.map((part) => part.type)).toEqual(["text"]);
     expect(logs.some((line) => line.includes("undecodable dropped"))).toBe(true);
   });
@@ -951,6 +956,42 @@ describe("history replies and oversized sends", () => {
     const messages = (reply?.messages ?? []) as { content: unknown[] }[];
     expect(messages[0]?.content).toEqual([{ type: "text", text: "just text" }]);
     expect(logs.filter((line) => line.includes("History reply"))).toEqual([]);
+  });
+
+  test("a history reply over four megabytes of pictures says how big it was", async () => {
+    // Nothing is previewed here — an attachment has no file behind it — so this is
+    // the case where the only thing the log can offer is the size, which is
+    // exactly what the ticket's silent failure was missing.
+    const { registry, sessionId, upstreamSends, logs, toBrowser } = wired();
+    registry.handleSessionMessage(
+      sessionId,
+      JSON.stringify({ type: "conversation_messages_list", request_id: "web-11" }),
+    );
+    const forwarded = upstreamSends[0] as { request_id: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [
+        {
+          id: "m1",
+          content: [
+            { type: "text", text: "a photo, whole" },
+            {
+              type: "image",
+              mimeType: "image/png",
+              data: Buffer.alloc(6_000_000, 7).toString("base64"),
+            },
+          ],
+        },
+      ],
+    } as never);
+
+    const [reply] = await replyFrames(toBrowser);
+    // Forwarded whole: an attachment is not ours to shrink.
+    const messages = (reply?.messages ?? []) as { content: { data?: string }[] }[];
+    expect(messages[0]?.content).toHaveLength(2);
+    expect(logs.some((line) => line.includes("5.7 MiB of inline images became"))).toBe(true);
   });
 
   test("an oversized frame whose send was not accepted is logged with its size", () => {

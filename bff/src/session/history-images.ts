@@ -6,18 +6,21 @@
  * megabytes arriving in one WebSocket frame — through a tunnel, to a phone,
  * inside a 30 s timeout. New conversations are bounded at the source (see
  * `images/preview.ts`), but the stored ones are what they are, and rewriting
- * someone's only record of a conversation to fix a display problem is not a
- * trade worth making.
+ * someone's only record of a conversation to fix a display problem is not a trade
+ * worth making.
  *
  * So the bound is applied on the way out instead: this module takes a
  * `conversation_messages_list_response` and returns the same messages with any
- * oversized inline picture replaced by a preview of itself. Nothing here
- * writes to disk, nothing here changes what the model is given, and a page with
- * nothing oversized in it comes back as the very object it arrived as.
+ * oversized inline picture replaced by a preview of itself. Nothing here writes to
+ * disk, nothing here changes what the model is given, and a page with nothing
+ * oversized in it comes back as the very object it arrived as.
  *
- * The second consequence is the reason this is worth doing per response at all:
- * a frame that arrives is a frame that has to fit. A browser that is sent 55 MB
- * has nowhere good to put it; a browser that is sent 2 MB shows the transcript.
+ * Which pictures qualify is the delicate half, and the answer is the tool's own
+ * words: a row whose text names the file a picture was saved to (`generated/x-1.png`)
+ * is a row the image tool wrote, so its inline picture is a duplicate of a file
+ * that is still on disk and is safe to shrink for the browser. A picture in any
+ * other row is a photograph someone attached — already sized down by the client,
+ * with no file behind it to fall back to — and is left exactly as it is.
  */
 
 import { createHash } from "node:crypto";
@@ -28,6 +31,15 @@ export const PREVIEW_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 
 /** A response we were asked to normalise is an object; a malformed one is forwarded as it came. */
 const MAX_DEPTH = 8;
+
+/**
+ * One of the `Saved to generated/x-1.png` paths the image tool names, on its own
+ * so a row can be recognised by what it says. Same grammar as
+ * `web/src/lib/generated-images.ts` — the two copies are the contract named in
+ * that file's comment, and `images.test.ts` pins the sentence that produces it.
+ */
+const GENERATED_PATH =
+  /(?:^|[^\w./-])(?:[\w.-]+\/)*generated\/[A-Za-z0-9][A-Za-z0-9._-]*-\d+\.(?:png|jpe?g|webp|gif)(?![\w-])/;
 
 interface CacheEntry {
   /** The preview's base64, or null when the picture is known to be undecodable. */
@@ -100,6 +112,8 @@ export interface HistoryNormalisation {
   replaced: number;
   /** Oversized pictures that could not be decoded and were left out. */
   dropped: number;
+  /** Oversized pictures left whole because their row names no file — an attachment. */
+  untouched: number;
   /** Base64 characters of inline picture data as they arrived, and as they go out. */
   imagesIn: number;
   imagesOut: number;
@@ -108,6 +122,7 @@ export interface HistoryNormalisation {
 const NOTHING: HistoryNormalisation = {
   replaced: 0,
   dropped: 0,
+  untouched: 0,
   imagesIn: 0,
   imagesOut: 0,
 };
@@ -115,21 +130,52 @@ const NOTHING: HistoryNormalisation = {
 /** The shared cache. A second one would be a second set of work nobody asked for. */
 export const historyPreviews = new HistoryPreviewCache();
 
-interface Base64ImagePart {
-  type: "image";
-  source: { type: "base64"; media_type?: unknown; data: string };
+interface Picture {
+  part: Record<string, unknown>;
+  data: string;
+  /** Where the base64 sat, so the preview goes back into the same field it came from. */
+  shape: "source" | "flat";
 }
 
-/** The one image shape the transcript can render: `{type:"image",source:{type:"base64",data}}`. */
-function imagePartOf(value: unknown): Base64ImagePart | null {
+/**
+ * A picture the transcript can render, in either shape a conversation stores one in.
+ *
+ * `{type:"image",source:{type:"base64",media_type,data}}` is what a content part
+ * looks like from the tool side; `{type:"image",mimeType,data}` is what the stored
+ * messages of a real conversation carry, which is what a history response returns.
+ * Missing the second one is missing the entire bug.
+ */
+function pictureOf(value: unknown): Picture | null {
   if (!value || typeof value !== "object") return null;
   const part = value as Record<string, unknown>;
   if (part.type !== "image") return null;
   const source = part.source;
-  if (!source || typeof source !== "object") return null;
-  const record = source as Record<string, unknown>;
-  if (record.type !== "base64" || typeof record.data !== "string") return null;
-  return part as unknown as Base64ImagePart;
+  if (source && typeof source === "object") {
+    const record = source as Record<string, unknown>;
+    if (record.type === "base64" && typeof record.data === "string") {
+      return { part, data: record.data, shape: "source" };
+    }
+    return null;
+  }
+  return typeof part.data === "string" ? { part, data: part.data, shape: "flat" } : null;
+}
+
+/** A preview in the shape it replaces, so the transcript's reader still recognises it. */
+function asPreview(picture: Picture, preview: string): Record<string, unknown> {
+  if (picture.shape === "source") {
+    const source = picture.part.source as Record<string, unknown>;
+    return { ...picture.part, source: { ...source, media_type: "image/jpeg", data: preview } };
+  }
+  return { ...picture.part, mimeType: "image/jpeg", data: preview };
+}
+
+/** Does this row say which file its pictures were saved to? Then the images tool wrote it. */
+function rowNamesItsFiles(value: unknown, depth = 0): boolean {
+  if (depth > 3 || value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => rowNamesItsFiles(item, depth + 1));
+  const record = value as Record<string, unknown>;
+  if (typeof record.text === "string" && GENERATED_PATH.test(record.text)) return true;
+  return Object.values(record).some((entry) => rowNamesItsFiles(entry, depth + 1));
 }
 
 interface Walk {
@@ -137,41 +183,40 @@ interface Walk {
   report: HistoryNormalisation;
 }
 
-/** A preview part in the shape it replaces, so the transcript's reader still recognises it. */
-function asPreviewPart(part: Base64ImagePart, preview: string): Record<string, unknown> {
-  const source = part.source;
-  return {
-    ...(part as unknown as Record<string, unknown>),
-    source: { ...source, media_type: "image/jpeg", data: preview },
-  };
-}
-
 /**
  * Copy-on-write walk: arrays and objects come back as themselves unless something
  * inside them changed, so an ordinary page costs one pass and no allocation.
  *
  * Dropping a part is only ever done to an array element — a picture that cannot
- * be previewed is removed from the content array it came in, which is exactly
- * how the transcript already treats a part shape it does not recognise.
+ * be previewed is removed from the content array it came in, which is exactly how
+ * the transcript already treats a part shape it does not recognise.
  */
 async function walk(value: unknown, depth: number, state: Walk): Promise<unknown> {
   if (depth > MAX_DEPTH) return value;
 
   if (Array.isArray(value)) {
+    // Decided once per row, because it is a statement about the row: the image
+    // tool says which files it wrote, and that sentence is the only thing that
+    // tells its pictures from a photograph the person attached.
+    const drawnHere = rowNamesItsFiles(value);
     let changed = false;
     const out: unknown[] = [];
     for (const item of value) {
-      const part = imagePartOf(item);
-      if (part) {
-        const data = part.source.data;
-        if (!base64NeedsPreview(data)) {
-          state.report.imagesIn += data.length;
-          state.report.imagesOut += data.length;
+      const picture = pictureOf(item);
+      if (picture) {
+        state.report.imagesIn += picture.data.length;
+        if (!base64NeedsPreview(picture.data)) {
+          state.report.imagesOut += picture.data.length;
           out.push(item);
           continue;
         }
-        state.report.imagesIn += data.length;
-        const preview = await state.cache.previewFor(data);
+        if (!drawnHere) {
+          state.report.untouched += 1;
+          state.report.imagesOut += picture.data.length;
+          out.push(item);
+          continue;
+        }
+        const preview = await state.cache.previewFor(picture.data);
         if (preview === null) {
           changed = true;
           state.report.dropped += 1;
@@ -180,7 +225,7 @@ async function walk(value: unknown, depth: number, state: Walk): Promise<unknown
         changed = true;
         state.report.replaced += 1;
         state.report.imagesOut += preview.length;
-        out.push(asPreviewPart(part, preview));
+        out.push(asPreview(picture, preview));
         continue;
       }
       const walked = await walk(item, depth + 1, state);
@@ -208,8 +253,8 @@ async function walk(value: unknown, depth: number, state: Walk): Promise<unknown
 /**
  * Bound what one history response hands to a browser.
  *
- * Returns the frame itself when nothing in it was oversized — the common case,
- * and the proof that an ordinary conversation pays nothing here.
+ * Returns the frame itself when nothing in it was oversized — the common case, and
+ * the proof that an ordinary conversation pays nothing here.
  */
 export async function normaliseHistoryResponse<T extends Record<string, unknown>>(
   frame: T,
@@ -218,7 +263,7 @@ export async function normaliseHistoryResponse<T extends Record<string, unknown>
   if (!Array.isArray(frame.messages)) return { frame, report: NOTHING };
   const state: Walk = {
     cache,
-    report: { replaced: 0, dropped: 0, imagesIn: 0, imagesOut: 0 },
+    report: { replaced: 0, dropped: 0, untouched: 0, imagesIn: 0, imagesOut: 0 },
   };
   const messages = await walk(frame.messages, 0, state);
   // Unchanged is reported as unchanged, and still measured: a log line that says
@@ -233,6 +278,7 @@ export function describeNormalisation(report: HistoryNormalisation): string {
   return (
     `${report.replaced} oversized inline picture(s) previewed` +
     (report.dropped ? `, ${report.dropped} undecodable dropped` : "") +
+    (report.untouched ? `, ${report.untouched} attachment(s) left as they are` : "") +
     ` — ${mebibytes(report.imagesIn)} of inline images became ${mebibytes(report.imagesOut)}`
   );
 }

@@ -24,38 +24,47 @@ async function bigPngBase64(width = 1024, height = 1024): Promise<string> {
   return png.toString("base64");
 }
 
+/** The sentence the image tool says, which is what marks a row as one it wrote. */
+function savedTo(names: string[]): { type: "text"; text: string } {
+  return {
+    type: "text",
+    text: `Drew ${names.length} pictures at 1024x1024. Saved to ${names
+      .map((name) => `generated/${name}`)
+      .join(", ")}.`,
+  };
+}
+
 function historyWith(content: unknown[]): Record<string, unknown> {
   return {
     success: true,
     request_id: "web-1",
-    messages: [
-      { id: "m1", message_type: "message", role: "user", content },
-      { id: "m2", message_type: "message", role: "assistant", content: "a fox, then" },
-    ],
+    messages: [{ type: "message", id: "m1", message: { role: "user", content } }],
     has_more: false,
     next_before: null,
   };
 }
 
-function imagePart(data: string, mediaType = "image/png"): unknown {
-  return { type: "image", source: { type: "base64", media_type: mediaType, data } };
+function imagePart(data: string): unknown {
+  return { type: "image", source: { type: "base64", media_type: "image/png", data } };
 }
 
-function partsOf(response: Record<string, unknown>): unknown[] {
-  const messages = response.messages as { content: unknown[] }[];
-  return messages[0]!.content;
+/** How a stored conversation carries an inline picture — flat, not under `source`. */
+function storedImagePart(data: string): unknown {
+  return { type: "image", mimeType: "image/png", data };
+}
+
+function contentOf(response: Record<string, unknown>): unknown[] {
+  const messages = response.messages as { message: { content: unknown[] } }[];
+  return messages[0]!.message.content;
 }
 
 describe("normaliseHistoryResponse", () => {
   test("an oversized base64 part is replaced by a preview and the response is otherwise untouched", async () => {
     const big = await bigPngBase64();
     const frame = historyWith([
-      {
-        type: "text",
-        text: "<external-tool-result>Drew 1 picture. Saved to generated/a-fox-1.png.",
-      },
+      savedTo(["a-red-fox-in-snow-1.png"]),
       imagePart(big),
-      { type: "text", text: "</external-tool-result>" },
+      { type: "text", text: "What do you think?" },
     ]);
 
     const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
@@ -65,11 +74,11 @@ describe("normaliseHistoryResponse", () => {
     expect(report.imagesIn).toBe(big.length);
     expect(report.imagesOut).toBeLessThan(report.imagesIn / 10);
 
-    const parts = partsOf(out);
+    const parts = contentOf(out);
     expect(parts).toHaveLength(3);
     // Text and order are exactly as they arrived; only the picture changed.
-    expect(parts[0]).toEqual(partsOf(frame)[0]);
-    expect(parts[2]).toEqual(partsOf(frame)[2]);
+    expect(parts[0]).toEqual(contentOf(frame)[0]);
+    expect(parts[2]).toEqual(contentOf(frame)[2]);
     const part = parts[1] as {
       type: string;
       source: { type: string; media_type: string; data: string };
@@ -85,9 +94,43 @@ describe("normaliseHistoryResponse", () => {
     expect(out.success).toBe(true);
     expect(out.request_id).toBe("web-1");
     expect(out.has_more).toBe(false);
-    expect((out.messages as { id: string }[]).map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect((out.messages as { id: string }[]).map((m) => m.id)).toEqual(["m1"]);
     // The frame that came in was not edited: the model's copy is not this one's to change.
-    expect(partsOf(frame)[1]).toEqual(imagePart(big));
+    expect(contentOf(frame)[1]).toEqual(imagePart(big));
+  });
+
+  test("a stored picture in a message's own flat shape is bounded the same way", async () => {
+    // Real shape of a conversation that had drawn pictures: a user message whose
+    // text is the tool's promoted result, carrying `{type:"image",mimeType,data}`.
+    const big = await bigPngBase64(1000, 1000);
+    const frame = historyWith([
+      { type: "text", text: "<task-notification>\n<status>completed</status>" },
+      savedTo(["a-red-fox-in-snow-1.png"]),
+      storedImagePart(big),
+    ]);
+
+    const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
+    expect(report.replaced).toBe(1);
+    const part = contentOf(out)[2] as { type: string; mimeType: string; data: string };
+    expect(part.type).toBe("image");
+    expect(part.mimeType).toBe("image/jpeg");
+    expect(part.data).not.toBe(big);
+    expect(part.data.length).toBeLessThanOrEqual(base64Length(48 * 1024));
+    expect(contentOf(out)).toHaveLength(3);
+  });
+
+  test("a photograph someone attached is left exactly as it arrived", async () => {
+    // No `Saved to generated/...` sentence, so nothing says this picture is a
+    // duplicate of a file on disk — and the client already sized it down.
+    const photo = await bigPngBase64(1000, 1000);
+    const frame = historyWith([{ type: "text", text: "look at this" }, storedImagePart(photo)]);
+
+    const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
+    expect(out).toBe(frame);
+    expect(report.untouched).toBe(1);
+    expect(report.replaced).toBe(0);
+    expect(report.imagesIn).toBe(photo.length);
+    expect(report.imagesOut).toBe(photo.length);
   });
 
   test("a page with nothing oversized comes back as the same object", async () => {
@@ -97,7 +140,7 @@ describe("normaliseHistoryResponse", () => {
         .toBuffer()
     ).toString("base64");
     const frame = historyWith([
-      { type: "text", text: "hello" },
+      savedTo(["a-cat-1.png"]),
       imagePart(small),
       { tool_call_id: "t1", tool_return: [{ type: "text", text: "ok" }], status: "success" },
     ]);
@@ -105,35 +148,42 @@ describe("normaliseHistoryResponse", () => {
     const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
     expect(out).toBe(frame);
     expect(report.replaced).toBe(0);
-    expect(report.dropped).toBe(0);
+    expect(report.untouched).toBe(0);
     expect(report.imagesIn).toBe(small.length);
   });
 
   test("a response with no messages list is forwarded as it arrived", async () => {
     const frame = { success: false, error: "no such conversation" };
-    expect(await normaliseHistoryResponse(frame, new HistoryPreviewCache())).toEqual({
-      frame,
-      report: { replaced: 0, dropped: 0, imagesIn: 0, imagesOut: 0 },
+    const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
+    expect(out).toBe(frame);
+    expect(report).toEqual({
+      replaced: 0,
+      dropped: 0,
+      untouched: 0,
+      imagesIn: 0,
+      imagesOut: 0,
     });
   });
 
   test("a second read of the same picture takes the cache", async () => {
     const big = await bigPngBase64(900, 900);
     const cache = new HistoryPreviewCache();
-    const frame = historyWith([imagePart(big)]);
+    const frame = historyWith([savedTo(["a-fox-1.png"]), imagePart(big)]);
 
     const first = await normaliseHistoryResponse(frame, cache);
     expect(cache.size).toBe(1);
     const second = await normaliseHistoryResponse(frame, cache);
     expect(cache.size).toBe(1);
     expect(second.report).toEqual(first.report);
-    const data = (partsOf(second.frame)[0] as { source: { data: string } }).source.data;
-    expect(data).toBe((partsOf(first.frame)[0] as { source: { data: string } }).source.data);
+    const dataOf = (response: Record<string, unknown>): string =>
+      (contentOf(response)[1] as { source: { data: string } }).source.data;
+    expect(dataOf(second.frame)).toBe(dataOf(first.frame));
   });
 
   test("a part that cannot be decoded is dropped rather than forwarded whole", async () => {
     const junk = Buffer.alloc(200_000, 11).toString("base64");
     const frame = historyWith([
+      savedTo(["a-fox-1.png"]),
       { type: "text", text: "before" },
       imagePart(junk),
       { type: "text", text: "after" },
@@ -142,24 +192,23 @@ describe("normaliseHistoryResponse", () => {
     const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
     expect(report.dropped).toBe(1);
     expect(report.replaced).toBe(0);
-    const parts = partsOf(out);
-    expect(parts).toHaveLength(2);
-    expect(parts).toEqual([
+    expect(contentOf(out)).toEqual([
+      contentOf(frame)[0],
       { type: "text", text: "before" },
       { type: "text", text: "after" },
     ]);
     expect(describeNormalisation(report)).toContain("1 undecodable dropped");
   });
 
-  test("a picture inside a tool return is reached the same way", async () => {
+  test("a picture in a tool return row is reached the same way", async () => {
     const big = await bigPngBase64(800, 800);
     const frame = {
       success: true,
       messages: [
         {
+          type: "tool_return_message",
           id: "t1",
-          message_type: "tool_return",
-          tool_return: [{ type: "text", text: "Drew 1 picture." }, imagePart(big)],
+          tool_return: [savedTo(["a-fox-1.png"]), storedImagePart(big)],
         },
       ],
     };
@@ -168,11 +217,14 @@ describe("normaliseHistoryResponse", () => {
     expect(report.replaced).toBe(1);
     const parts = (out.messages as { tool_return: unknown[] }[])[0]!.tool_return;
     expect(parts).toHaveLength(2);
-    expect((parts[1] as { source: { media_type: string } }).source.media_type).toBe("image/jpeg");
+    expect((parts[1] as { mimeType: string }).mimeType).toBe("image/jpeg");
   });
 
   test("a url-sourced picture is nobody's business", async () => {
-    const frame = historyWith([{ type: "image", source: { type: "url", url: "https://x/y.png" } }]);
+    const frame = historyWith([
+      savedTo(["a-fox-1.png"]),
+      { type: "image", source: { type: "url", url: "https://x/y.png" } },
+    ]);
     const { frame: out, report } = await normaliseHistoryResponse(frame, new HistoryPreviewCache());
     expect(out).toBe(frame);
     expect(report.replaced).toBe(0);
