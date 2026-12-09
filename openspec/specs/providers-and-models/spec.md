@@ -316,3 +316,22 @@ default entry and the sheet names what was applied.
 - **WHEN** the operator switches to a model that does not advertise the level in force
 - **THEN** the switch still succeeds, and the Thinking header shows the level actually applied rather than
   the one that was lost
+
+### Requirement: The toolsets offered are the ones the app-server marks featured
+
+The conversation's runtime sheet SHALL offer as toolset choices only what the running app-server reports
+as featured, plus whichever one is already in force, and SHALL take their labels and descriptions from that
+frame rather than from a list held in this app. A toolset upstream ships unfeatured — today its experimental
+code-mode-only set — SHALL NOT appear until someone chooses to advertise it, because picking it would strip
+the mod tools every agent here depends on.
+
+#### Scenario: A new unfeatured upstream toolset stays out of the sheet
+
+- **WHEN** the app-server's status frame lists a toolset whose `is_featured` is not true
+- **THEN** the sheet's Toolset section does not list it, and the section still lists every featured
+  toolset it listed before
+
+#### Scenario: The choice in force is always reachable
+
+- **WHEN** a conversation's toolset preference names a toolset that is not featured
+- **THEN** that one is listed, so the user can see and change what is actually in force
