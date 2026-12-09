@@ -58,7 +58,8 @@ operator's test:
 1. Capture every changed surface at both widths: `bun run ui-check` (`.ui-check/`), or Playwright on the
    live stack when the state needs real data (drive a real turn; a ~250 ms DOM-text sampler catches
    transient states). One section: `bun scripts/ui-check.ts --list` / `--section <name>`; one README image:
-   `bun scripts/screenshots.ts --shot <name>`.
+   `bun scripts/screenshots.ts --shot <name>` (the hero GIF is `--shot demo`; a UI change that shows in
+   it gets it re-recorded).
 2. Review holistically:
    - the task is doable from what is on screen, no hidden affordances;
    - it reads like its neighbours — type scale, spacing rhythm, icon language, `--control-h`, square theme;

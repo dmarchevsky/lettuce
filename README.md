@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="#features">Features</a> ·
+  <a href="#lettuce-vs-alternatives">vs. alternatives</a> ·
   <a href="#quickstart"><b>Quickstart</b></a> ·
   <a href="#access-and-sign-in">Access</a> ·
   <a href="#where-your-data-lives">Data</a> ·
@@ -24,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/desktop-chat.png" width="900" alt="A conversation on desktop">
+  <img src="docs/images/demo.gif" width="900" alt="A short tour: a message is sent, the agent searches the web and schedules a reminder while its answer streams in, then the agent's memory, the Tasks list with the new reminder, and Settings">
 </p>
 
 <table>
@@ -146,6 +147,33 @@ the other load-bearing invariants.
 - **Moving fast.** Releases are frequent; one that recreates the app-server (and
   so drops a turn in flight) says so in [`CHANGELOG.md`](CHANGELOG.md).
 
+## Lettuce vs. alternatives
+
+Lettuce is a self-hosted web app and backend for Letta Code's agent runtime.
+The runtime supplies the memory, crons and skills. Lettuce adds a phone-first
+UI where turns survive a closed tab. The full matrix covers OpenClaw, Hermes
+Agent, Open WebUI, LibreChat, AnythingLLM and Letta's own clients, with
+criteria, sources and the date each project was checked:
+**[`docs/COMPARISON.md`](docs/COMPARISON.md)**.
+
+| | Lettuce | OpenClaw | Hermes Agent | Open WebUI | LibreChat | AnythingLLM |
+|---|---|---|---|---|---|---|
+| Where agent shells run | container, state dir only | host (sandbox opt-in) | local, Docker, SSH, … | sandboxed terminal | code sandbox | granted folders |
+| Memory with readable history | ✅ git | ◐ files | ◐ files | ◐ list | ◐ list | ◐ list |
+| Scheduled tasks | ✅ | ✅ | ✅ | ✅ | ◐ beta | ◐ single-user |
+| Phone | PWA + push | native apps | chat apps | web | web | Android app |
+| Messaging channels | Telegram | many | many | ? | ? | Telegram |
+| Multi-user | ✗ | ✗ | ◐ | ✅ | ✅ | ✅ |
+| Document RAG | ✗ | ? | ✗ | ✅ | ✅ | ✅ |
+
+**Pick something else** if you want the assistant inside WhatsApp, Slack or
+iMessage (OpenClaw, Hermes Agent), if several people will share it (Open WebUI,
+LibreChat), if you mainly want to chat with a document library (AnythingLLM),
+or if a Letta Cloud account is fine (chat.letta.com). **Pick Lettuce** if you
+want one owner's assistant on your own hardware: memory you can browse and
+diff, turns and approvals that follow you to your phone, agents kept away from
+your host and your secrets, and state in one directory.
+
 ## Requirements
 
 A host with **`git`** and **`docker`**. That is the whole list — no Node, no
@@ -253,6 +281,8 @@ Back that one directory up and you have everything.
 - [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) — every environment
   variable, the Compose profiles, deployment walkthroughs (local, Cloudflare
   Tunnel, production), integrations, upgrades, and the security model.
+- [`docs/COMPARISON.md`](docs/COMPARISON.md) — Lettuce next to OpenClaw, Hermes
+  Agent, Open WebUI, LibreChat, AnythingLLM and Letta's own clients, with sources.
 - [`docs/upstream-notes.md`](docs/upstream-notes.md) — the incident stories
   behind the rules in the engineering guide.
 - [`AGENTS.md`](AGENTS.md) — the internal engineering guide. `CLAUDE.md` is a
@@ -275,7 +305,8 @@ Back that one directory up and you have everything.
 
 These are generated, not photographs: `bun run screenshots` drives the real UI
 against a synthetic upstream, so no one's agents, conversations or address can
-ride along in a published image.
+ride along in a published image. The animated tour at the top comes from the same
+mock, with a scripted turn: `bun run screenshots --shot demo`.
 
 ## Development
 

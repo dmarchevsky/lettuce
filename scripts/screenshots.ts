@@ -60,13 +60,23 @@
  * live stack — so a generated PNG is still public-safe by construction.
  *
  * The shots marked *(opt-in)* render only when named with `--shot`, so a plain
- * `bun run screenshots` still writes exactly the README's images.
+ * `bun run screenshots` still writes exactly the README's PNGs.
+ *
+ * ## The demo GIF (--shot demo)
+ *
+ * `docs/images/demo.gif`, the README's hero, is the same mock with one addition:
+ * while it records, a sent message is answered with a scripted turn
+ * (`demoTurn`: a web search, a `cron_create`, a streamed answer), and the Tasks
+ * and Memory panes list what that turn made. Frames are screenshots, encoded
+ * in pure JS by `scripts/lib/gif.ts`, so no ffmpeg is needed. It takes about a
+ * minute; `DEMO_FRAMES=<dir>` also writes every frame as a PNG for review.
  */
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
 import { openPane, parseArgs } from "./harness.ts";
+import { GifRecorder } from "./lib/gif.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const WEB_DIST = join(ROOT, "web", "dist");
@@ -85,6 +95,11 @@ const SHOTS = [
   {
     name: "agent-memory",
     label: "the Memory pane over whatever --fixture injected (opt-in: not a README image)",
+    optIn: true,
+  },
+  {
+    name: "demo",
+    label: "the README's animated tour, docs/images/demo.gif (opt-in: slow, about a minute)",
     optIn: true,
   },
 ];
@@ -422,6 +437,159 @@ const PROVIDERS = [
   },
 ];
 
+// ── Demo turn (the `demo` GIF only) ────────────────────────────────────────
+
+/**
+ * Set while the `demo` shot runs, and only then: what turns the mock from a
+ * snapshot into a live session, so every PNG shot still renders exactly what it
+ * always did.
+ */
+let demoActive = false;
+
+/** What the demo types into the composer. */
+const DEMO_PROMPT = "Add a food market to each day, and remind me to book Sintra on Friday.";
+
+/** The memory the demo's Agent → Memory stop shows. */
+const DEMO_MEMORY = (
+  [
+    ["system/persona.md", true, "Who I am and how I work", 900],
+    ["system/human.md", true, "What I know about you", 1400],
+    ["projects/lisbon-trip.md", false, "Dates, budget and bookings for October", 2100],
+    ["projects/reading-list.md", false, "Books queued and finished", 800],
+    ["preferences/food.md", false, "Likes markets and seafood; no early dinners", 600],
+  ] as const
+).map(([relative_path, is_system, description, size]) => ({
+  relative_path,
+  is_system,
+  description,
+  size,
+  content: `# ${relative_path}\n\n${description}.\n`,
+}));
+
+/** The streamed answer, split the way a model streams it: a few words at a time. */
+const DEMO_ANSWER =
+  "Done — I added a market stop to each day:\n\n" +
+  "- **Day 1** — Mercado de Campo de Ourique for lunch, a short walk from Estrela\n" +
+  "- **Day 2** — Time Out Market by Cais do Sodré, on the way back from Belém\n" +
+  "- **Day 3** — Mercado do Livramento in Setúbal if you skip Sintra; otherwise the Sintra Saturday market\n\n" +
+  "I updated `lisbon-itinerary.md`, and set a reminder for **Friday at 09:00** to book the Sintra palace tickets.";
+
+/** One upstream frame of the demo turn, and how long after the previous one it lands. */
+type DemoStep = [delayMs: number, frame: Record<string, unknown>];
+
+function demoTurn(): DemoStep[] {
+  const otid = "demo-assistant";
+  const message = (fields: Record<string, unknown>) =>
+    ({
+      type: "stream_delta",
+      delta: { type: "message", date: new Date().toISOString(), ...fields },
+    }) as Record<string, unknown>;
+  const loop = (status: string) => ({ type: "update_loop_status", loop_status: { status } });
+  const steps: DemoStep[] = [
+    [150, loop("WAITING_FOR_API_RESPONSE")],
+    [
+      1400,
+      message({
+        id: "demo-call-1",
+        message_type: "tool_call_message",
+        otid: "demo-tool-1",
+        tool_call: {
+          name: "web_search",
+          tool_call_id: "demo-call-1",
+          arguments: '{"query":"Lisbon food markets open October"}',
+        },
+      }),
+    ],
+    [
+      1600,
+      message({
+        id: "demo-return-1",
+        message_type: "tool_return_message",
+        tool_call_id: "demo-call-1",
+        status: "success",
+        tool_return:
+          "8 results: Campo de Ourique, Time Out Market, Livramento (Setúbal), Sintra Saturday market…",
+      }),
+    ],
+    [
+      400,
+      message({
+        id: "demo-call-2",
+        message_type: "tool_call_message",
+        otid: "demo-tool-2",
+        tool_call: {
+          name: "cron_create",
+          tool_call_id: "demo-call-2",
+          arguments: '{"name":"Book Sintra tickets","cron":"0 9 * * 5","recurring":false}',
+        },
+      }),
+    ],
+    [
+      900,
+      message({
+        id: "demo-return-2",
+        message_type: "tool_return_message",
+        tool_call_id: "demo-call-2",
+        status: "success",
+        tool_return: "Scheduled “Book Sintra tickets” for Friday 09:00.",
+      }),
+    ],
+    [700, loop("PROCESSING_API_RESPONSE")],
+  ];
+  // A few words per delta, at a pace a reader can follow in the GIF.
+  const words = DEMO_ANSWER.match(/\S+\s*/g) ?? [];
+  for (let i = 0; i < words.length; i += 3) {
+    steps.push([
+      110,
+      message({
+        id: `demo-text-${i}`,
+        message_type: "assistant_message",
+        otid,
+        content: [{ type: "text", text: words.slice(i, i + 3).join("") }],
+      }),
+    ]);
+  }
+  steps.push([300, loop("WAITING_ON_INPUT")], [0, { type: "turn_finished" }]);
+  return steps;
+}
+
+/** The task the demo turn's `cron_create` made, listed first once the turn has run. */
+const DEMO_TASK = {
+  id: "cron-demo",
+  conversation_id: CONVERSATION_TRIP,
+  name: "Book Sintra tickets",
+  description: "Friday 09:00, once",
+  cron: "0 9 * * 5",
+  timezone: "UTC",
+  recurring: false,
+  prompt: "Remind me to book the Sintra palace tickets.",
+  status: "active",
+  last_fired_at: null,
+  fire_count: 0,
+  scheduled_for: "2026-10-02T09:00:00Z",
+  last_run_outcome: null,
+  last_run_error: null,
+};
+let demoTaskCreated = false;
+
+/** Resolves when the demo turn has sent its last frame. */
+let demoTurnDone: Promise<void> = Promise.resolve();
+
+/** Play the demo turn onto `ws`, stamped with the sender's scope and a rising sequence. */
+function playDemoTurn(ws: { send(data: string): unknown }, runtime: unknown): void {
+  let seq = 100;
+  demoTurnDone = (async () => {
+    for (const [delay, frame] of demoTurn()) {
+      await Bun.sleep(delay);
+      seq += 1;
+      ws.send(JSON.stringify({ ...frame, runtime, __seq: seq }));
+      if ((frame.delta as { tool_call_id?: unknown } | undefined)?.tool_call_id === "demo-call-2") {
+        demoTaskCreated = true;
+      }
+    }
+  })();
+}
+
 // ── Protocol mock ──────────────────────────────────────────────────────────
 
 /** The reply for one inbound app-server command, keyed by its request id. */
@@ -472,7 +640,17 @@ function builtinResponseTo(command: Record<string, unknown>): Record<string, unk
         available_handles: MODELS.map((model) => model.handle),
       };
     case "cron_list":
-      return { ...base, type: "cron_list_response", tasks: CRON_TASKS };
+      return {
+        ...base,
+        type: "cron_list_response",
+        tasks: demoActive && demoTaskCreated ? [DEMO_TASK, ...CRON_TASKS] : CRON_TASKS,
+      };
+    case "list_memory":
+      // Only the demo models memory; every other shot keeps its old empty answer,
+      // which is what `--fixture` merges onto for the agent-memory shot.
+      return demoActive
+        ? { ...base, type: "list_memory_response", memfs_enabled: true, entries: DEMO_MEMORY }
+        : { ...base, type: "list_memory_response" };
     case "app_server_info":
       return { ...base, type: "app_server_info_response", ...APP_SERVER_INFO };
     default:
@@ -665,6 +843,10 @@ async function builtinHttp(request: Request): Promise<Response> {
     // of runs on agents other than the open one.
     return json({ runs: [], other: 0 });
   }
+  // Asked at boot (`refreshDeletedConversations`): nothing has been deleted here.
+  if (pathname === "/api/conversations/deleted") return json({ ids: [] });
+  // The Tasks pane's host-level jobs (`fetchSystemCron`); the fixture has none.
+  if (pathname === "/api/system-cron") return json({ jobs: [] });
   if (pathname === "/api/web-tools/settings") return json({ settings: { enabled: false } });
   if (pathname === "/api/web-tools/status") {
     return json({ searxng: "unreachable", ddg: "unreachable", enabled: false });
@@ -789,6 +971,18 @@ const makeServer = (port: number) =>
           return;
         }
         if (command.type === "__bff_watching") return;
+        const payload = command.payload as { kind?: unknown } | undefined;
+        if (demoActive && command.type === "input" && payload?.kind === "create_message") {
+          ws.send(
+            JSON.stringify({
+              request_id: command.request_id,
+              type: "input_accepted",
+              accepted: true,
+            }),
+          );
+          playDemoTurn(ws, command.runtime);
+          return;
+        }
 
         ws.send(JSON.stringify(respondTo(command)));
       },
@@ -888,6 +1082,77 @@ async function shot(page: Page, name: string, contentSelector: string): Promise<
   console.log(`  wrote ${path}`);
 }
 
+/**
+ * The README's animated tour: a turn streamed into the trip conversation (a web
+ * search, a scheduled reminder, the answer), then the Agent's memory, the Tasks
+ * list and Settings, back to the chat. Same mock as the PNGs, so it is as
+ * public-safe as they are; the only difference is `demoActive`, which lets the
+ * mock answer a sent message with a scripted turn.
+ */
+async function recordDemo(browser: Browser): Promise<void> {
+  demoActive = true;
+  try {
+    const page = await open(browser, DESKTOP);
+    const gif = new GifRecorder(page);
+    await gif.hold(1800);
+
+    const composer = page.locator("textarea").first();
+    await composer.click();
+    // A few characters per frame: a screenshot costs ~80 ms, so one per keystroke
+    // made the typing the slowest part of the tour.
+    for (let i = 0; i < DEMO_PROMPT.length; i += 5) {
+      await page.keyboard.type(DEMO_PROMPT.slice(i, i + 5));
+      await gif.snap();
+    }
+    await gif.hold(500);
+    await composer.press("Enter");
+    // The turn starts on the send; record until its last frame, then let it settle.
+    await page.waitForTimeout(50);
+    await gif.recordWhile(demoTurnDone, 30_000, 600);
+    await gif.hold(2500);
+
+    await openPane(page, "Agent");
+    await page.locator('.section-tabs button:text-is("Memory")').click();
+    await page.waitForSelector("ul.memory-tree li", { timeout: 15_000 });
+    const expand = page.locator('button.link:text-is("Expand all")');
+    if ((await expand.count()) > 0) await expand.first().click();
+    await gif.record(400);
+    await gif.hold(2500);
+
+    await openPane(page, "Tasks");
+    await gif.record(400);
+    await gif.hold(2500);
+
+    // Settings' door is the rail's foot cell (see openSettings in ui-check.ts).
+    await page.locator("nav.rail .rail-settings-cell").click();
+    await page.waitForSelector(".settings-pane", { timeout: 15_000 });
+    await gif.record(400);
+    await gif.hold(2500);
+
+    await page.keyboard.press("Escape");
+    await openPane(page, "Chat");
+    await page.waitForSelector(".messages .entry", { timeout: 15_000 });
+    await gif.record(400);
+
+    // Same refusal as the PNGs: the last frame must be the transcript, error-free.
+    const pageErrors = pageErrorsByPage.get(page) ?? [];
+    if (pageErrors.length > 0)
+      throw new Error(`Page errors during the demo: ${pageErrors.join(" | ")}`);
+    if (!(await page.locator(".messages .entry").first().isVisible())) {
+      throw new Error(`The demo did not end on the transcript.\n${pageDiagnosis(page)}`);
+    }
+    const path = join(OUT_DIR, "demo.gif");
+    const bytes = gif.write(path);
+    // DEMO_FRAMES=<dir> also writes each frame as a PNG, to review the tour still by still.
+    if (process.env.DEMO_FRAMES) gif.dumpFrames(process.env.DEMO_FRAMES);
+    console.log(`  wrote ${path} (${gif.frameCount} frames, ${(bytes / 1e6).toFixed(1)} MB)`);
+    await page.close();
+  } finally {
+    demoActive = false;
+    demoTaskCreated = false;
+  }
+}
+
 if (LIST) {
   for (const shot of SHOTS) console.log(`${shot.name}\t${shot.label}`);
   process.exit(0);
@@ -951,6 +1216,7 @@ try {
     await shot(page, "agent-memory", "ul.memory-tree");
     await page.close();
   }
+  if (render.has("demo")) await recordDemo(browser);
 } finally {
   await browser.close();
   server.stop();
