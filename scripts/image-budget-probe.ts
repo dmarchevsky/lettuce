@@ -184,6 +184,13 @@ async function historyPhase(file: string, pageSize: number, repeat: number): Pro
   console.log(
     `${messages.length} stored messages in ${file}, ${pageSize} to a page (what the web asks for today).`,
   );
+  console.log(
+    "Store-side measurement: this is a conversation's `messages.jsonl`. Upstream projects",
+  );
+  console.log(
+    'those flat picture parts into `source:{type:"base64"}` on the way out, and the BFF bounds',
+  );
+  console.log("what the browser is handed — `--phase history` is the live half of that claim.");
   console.log("page      messages   pictures   oversized   bounded");
 
   let stored = 0;
@@ -276,14 +283,18 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
 
         let frames = 0;
         let bytes = 0;
-        let counter: ((n: number) => void) | null = null;
-        const pending = new Map<string, (frame: Record<string, unknown>) => void>();
+        // A reply's size is the size of the frame that answers its own request id,
+        // never a window of time: a turn in flight streams deltas into the same
+        // second and a window would charge them to the history reply.
+        const pending = new Map<
+          string,
+          (frame: Record<string, unknown>, replyBytes: number) => void
+        >();
         let seq = 0;
         socket.onmessage = (event) => {
           const text = String(event.data);
           frames += 1;
           bytes += text.length;
-          counter?.(text.length);
           let frame: Record<string, unknown>;
           try {
             frame = JSON.parse(text) as Record<string, unknown>;
@@ -294,20 +305,59 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
           const done = typeof id === "string" ? pending.get(id) : undefined;
           if (done) {
             pending.delete(id as string);
-            done(frame);
+            done(frame, text.length);
           }
         };
         const rpc = (type: string, body?: Record<string, unknown>) =>
-          new Promise<Record<string, unknown>>((resolve, reject) => {
+          new Promise<{ frame: Record<string, unknown>; replyBytes: number }>((resolve, reject) => {
             seq += 1;
             const id = `probe-${seq}`;
-            pending.set(id, resolve);
-            counter = null;
+            pending.set(id, (frame, replyBytes) => resolve({ frame, replyBytes }));
             socket.send(JSON.stringify({ type, request_id: id, ...(body ?? {}) }));
             setTimeout(() => {
               if (pending.delete(id)) reject(new Error(`${type} never answered`));
             }, 180_000);
           });
+        /** Inline pictures in a page of messages: how many, how big, in which shape. */
+        const pictureStats = (messages: unknown[]) => {
+          let pictures = 0;
+          let bytes = 0;
+          let maxBytes = 0;
+          const shapes: Record<string, number> = {};
+          const walk = (value: unknown): void => {
+            if (Array.isArray(value)) {
+              for (const item of value) walk(item);
+              return;
+            }
+            if (value && typeof value === "object") {
+              const record = value as Record<string, unknown>;
+              const source = record.source as Record<string, unknown> | undefined;
+              let data = "";
+              let shape = "";
+              if (
+                record.type === "image" &&
+                source?.type === "base64" &&
+                typeof source.data === "string"
+              ) {
+                data = source.data;
+                shape = "source";
+              } else if (record.type === "image" && typeof record.data === "string") {
+                data = record.data;
+                shape = "flat";
+              }
+              if (data) {
+                pictures += 1;
+                const decoded = (data.length * 3) / 4;
+                bytes += decoded;
+                maxBytes = Math.max(maxBytes, decoded);
+                shapes[shape] = (shapes[shape] ?? 0) + 1;
+              }
+              for (const entry of Object.values(record)) walk(entry);
+            }
+          };
+          walk(messages);
+          return { pictures, bytes, maxBytes, shapes };
+        };
         const firstArray = (frame: Record<string, unknown>, key: string) =>
           (Array.isArray(frame[key]) ? frame[key] : (frame.data ?? [])) as Record<
             string,
@@ -317,11 +367,11 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
         let conversationId = options.conversationId ?? "";
         let agentId = options.agentId ?? "";
         if (!agentId) {
-          const agents = firstArray(await rpc("agent_list", {}), "agents");
+          const agents = firstArray((await rpc("agent_list", {})).frame, "agents");
           agentId = String(agents[0]?.id ?? "");
         }
         if (!conversationId && options.seed) {
-          const created = await rpc("conversation_create", { body: { agent_id: agentId } });
+          const created = (await rpc("conversation_create", { body: { agent_id: agentId } })).frame;
           conversationId = String((created.conversation as { id?: string } | undefined)?.id ?? "");
           if (!conversationId) throw new Error("conversation_create gave no id");
           const sentence = `Drew 2 pictures at 1024x1024. Saved to generated/let29-probe-1.png, generated/let29-probe-2.png.`;
@@ -354,7 +404,7 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
           });
         }
         if (!conversationId) {
-          const listed = firstArray(await rpc("conversation_list", {}), "conversations");
+          const listed = firstArray((await rpc("conversation_list", {})).frame, "conversations");
           const found = listed.find((c) => String(c.summary ?? "").startsWith(options.summary));
           conversationId = String(found?.id ?? "");
           agentId = String(found?.agent_id ?? agentId);
@@ -365,26 +415,24 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
         // rather than assuming, because the whole measurement is about the stored copy.
         let replyBytes = 0;
         let messages: Record<string, unknown>[] = [];
-        const counted = (n: number) => {
-          replyBytes = n;
-        };
         let elapsedMs = 0;
         for (let attempt = 0; attempt < 60; attempt += 1) {
-          const before = bytes;
           const started = performance.now();
-          counter = counted;
-          const frame = await rpc("conversation_messages_list", {
+          const reply = await rpc("conversation_messages_list", {
             conversation_id: conversationId,
             query: { limit: 100 },
           });
           elapsedMs = performance.now() - started;
-          replyBytes = bytes - before;
-          messages = firstArray(frame, "messages");
-          const text = JSON.stringify(messages);
-          if (text.includes('"image"')) break;
+          replyBytes = reply.replyBytes;
+          messages = firstArray(reply.frame, "messages");
+          if (pictureStats(messages).pictures > 0) break;
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
-        const pictures = JSON.stringify(messages).split('"image"').length - 1;
+        // What the browser was actually handed: how many pictures, how big the
+        // biggest one is, and which shape they arrived in. `storedBytes` is what
+        // was written in, so `maxPictureBytes` is the claim that the reply is a
+        // preview and not the picture.
+        const stats = pictureStats(messages);
         socket.close();
         return {
           conversationId,
@@ -394,7 +442,10 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
           replyBytes,
           elapsedMs,
           messages: messages.length,
-          pictures,
+          pictures: stats.pictures,
+          maxPictureBytes: stats.maxBytes,
+          pictureBytesServed: stats.bytes,
+          shapes: stats.shapes,
         };
       },
       {
@@ -407,29 +458,37 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
     ),
   );
 
-  const storedBytes = seed ? 2 * ((big.length * 3) / 4) : 0;
+  // What went in, by construction: the seed wrote exactly these bytes into the
+  // conversation, so the comparison the gate makes is stored versus served and
+  // `maxPictureBytes` is the proof the served ones are previews.
+  const storedBytes = seed ? Math.round((big.length * 3) / 4) * 2 : 0;
   console.log(
     `${seed ? "seeded" : "re-read"} conversation ${result.conversationId} (agent ${result.agentId})`,
   );
-  console.log(`  ${result.messages} messages, ${result.pictures} inline picture part(s) stored`);
   console.log(
-    `  the history reply was ${mb(result.replyBytes)} of frames in ${result.elapsedMs.toFixed(0)} ms ` +
-      `(${result.frames} frames, ${mb(result.bytes)} since the socket opened)`,
+    `  ${result.messages} messages, ${result.pictures} inline picture part(s) ` +
+      `(shapes ${JSON.stringify(result.shapes)}), biggest ${mb(result.maxPictureBytes)}`,
   );
-  if (seed) {
-    console.log(
-      `  it carries ${mb(storedBytes)} of pictures the browser already had twice over; a copy is left ` +
-        `behind named "${SEED_SUMMARY}" for a human to delete.`,
-    );
-  }
+  console.log(
+    `  the reply frame was ${mb(result.replyBytes)} in ${result.elapsedMs.toFixed(0)} ms, carrying ` +
+      `${mb(result.pictureBytesServed)} of pictures` +
+      (seed ? ` of the ${mb(storedBytes)} that were written in` : ""),
+  );
+  console.log(
+    `  (${result.frames} frames, ${mb(result.bytes)} since the socket opened; a copy named ` +
+      `"${SEED_SUMMARY}" is left in this instance for a human to delete)`,
+  );
   emit(args["json-out"], {
-    storedBytes: seed ? Math.round(storedBytes) : undefined,
+    storedBytes,
     servedBytes: result.replyBytes,
+    pictureBytesServed: result.pictureBytesServed,
+    maxPictureBytes: result.maxPictureBytes,
     elapsedMs: Math.round(result.elapsedMs),
     conversationId: result.conversationId,
     frames: result.frames,
     messages: result.messages,
     pictures: result.pictures,
+    shapes: result.shapes,
   });
 }
 
@@ -540,7 +599,11 @@ async function browserPhase(): Promise<void> {
   console.log(`  console noise           ${noise.length} line(s)`);
   for (const line of noise.slice(0, 10)) console.log(`    ${line}`);
   emit(args["json-out"], {
-    firstRowMs: Math.round(result.firstRowMs),
+    // `null`, never a sentinel: a step that asserts a bound on the time must fail
+    // when the row never painted, and -1 would satisfy `< 8000` while meaning the
+    // opposite of a fast load.
+    firstRowMs: result.firstRowMs < 0 ? null : Math.round(result.firstRowMs),
+    painted: result.firstRowMs >= 0,
     rows: result.rows,
     pictures: result.pictures,
     socketOpen: result.socketOpen,

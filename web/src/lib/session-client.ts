@@ -263,7 +263,7 @@ export class SessionClient {
       const timeout = setTimeout(() => {
         this.pending.delete(requestId);
         reject(new Error(`Timed out waiting for ${type}`));
-      }, REQUEST_TIMEOUTS[type] ?? REQUEST_TIMEOUT_MS);
+      }, requestTimeoutMsFor(type));
 
       this.pending.set(requestId, {
         resolve: (message) => resolve(message as T),

@@ -100,8 +100,9 @@ describe("normaliseHistoryResponse", () => {
   });
 
   test("a stored picture in a message's own flat shape is bounded the same way", async () => {
-    // Real shape of a conversation that had drawn pictures: a user message whose
-    // text is the tool's promoted result, carrying `{type:"image",mimeType,data}`.
+    // The shape a conversation's `messages.jsonl` holds (upstream projects it into
+    // the `source` shape on the way out). Handled so that measuring the file and
+    // bounding the reply cannot disagree about what a picture looks like.
     const big = await bigPngBase64(1000, 1000);
     const frame = historyWith([
       { type: "text", text: "<task-notification>\n<status>completed</status>" },

@@ -138,12 +138,15 @@ interface Picture {
 }
 
 /**
- * A picture the transcript can render, in either shape a conversation stores one in.
+ * A picture the transcript can render, in either shape one turns up in.
  *
- * `{type:"image",source:{type:"base64",media_type,data}}` is what a content part
- * looks like from the tool side; `{type:"image",mimeType,data}` is what the stored
- * messages of a real conversation carry, which is what a history response returns.
- * Missing the second one is missing the entire bug.
+ * `{type:"image",source:{type:"base64",media_type,data}}` is what a history
+ * response carries: upstream keeps pictures flat in its store and projects them
+ * into this shape on the way out (`local-message-projection.ts`,
+ * `userContentToStoredContent`). `{type:"image",mimeType,data}` is that store
+ * shape — the bytes in a conversation's `messages.jsonl`, which is what the
+ * offline phase of `scripts/image-budget-probe.ts` reads — and it is handled so a
+ * measurement of the file and a reply over the socket cannot disagree.
  */
 function pictureOf(value: unknown): Picture | null {
   if (!value || typeof value !== "object") return null;
