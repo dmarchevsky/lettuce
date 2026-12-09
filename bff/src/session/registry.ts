@@ -13,6 +13,7 @@ import { errorMessage } from "../errors.ts";
 import type { UpstreamConnection, UpstreamState } from "../upstream/connection.ts";
 import { type ActiveScope, ActivityTracker } from "./activity.ts";
 import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
+import { oversizedInlinePictures } from "./attachment-budget.ts";
 import { withModifiedTimes } from "./file-stat.ts";
 import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
@@ -387,6 +388,24 @@ export class SessionRegistry {
         ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
       });
       return;
+    }
+
+    // A message carrying more inline pictures than a history reply can hold is refused here rather
+    // than written: past that size the app-server never answers that conversation's history again,
+    // so forwarding it would take the conversation away from the user for good. The web composer
+    // encodes far under this; this guard is the boundary for every client that comes through here.
+    if (command.type === "input") {
+      const tooBig = oversizedInlinePictures(command);
+      if (tooBig) {
+        console.warn(`[bff] refused an input with oversized inline pictures: ${tooBig}`);
+        this.sendTo(session.socket, {
+          type: "__bff_error",
+          message: tooBig,
+          code: "attachment_too_large",
+          ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
+        });
+        return;
+      }
     }
 
     if (!ALLOWED_SESSION_COMMANDS.has(command.type)) {

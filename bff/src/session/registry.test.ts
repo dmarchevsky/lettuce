@@ -1027,3 +1027,66 @@ describe("history replies and oversized sends", () => {
     expect(lines[1]).toContain("backpressure");
   });
 });
+
+describe("a message too big for a history reply to carry", () => {
+  function wire() {
+    const toBrowser: string[] = [];
+    const toUpstream: string[] = [];
+    const socket: SessionSocket = { send: (raw: string) => toBrowser.push(raw), close: () => {} };
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: { type: string }) => toUpstream.push(JSON.stringify(frame)),
+      isInternalRequest: () => false,
+      getGeneration: () => 1,
+      onReconnect: () => {},
+    } as unknown as UpstreamConnection;
+    const registry = new SessionRegistry(upstream, 100, () => {});
+    const id = registry.add(socket, { email: "someone@example.com" });
+    return { registry, id, toBrowser, toUpstream };
+  }
+
+  const inputWith = (chars: number) => ({
+    type: "input",
+    request_id: "req-1",
+    runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+    payload: {
+      kind: "create_message",
+      messages: [
+        {
+          role: "user",
+          client_message_id: "c1",
+          content: [
+            { type: "text", text: "four photos" },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(chars) } },
+          ],
+        },
+      ],
+    },
+  });
+
+  /** Everything the BFF told the browser that was not the hello it sends on open. */
+  const answers = (toBrowser: string[]) =>
+    toBrowser
+      .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+      .filter((frame) => frame.type !== "__bff_hello");
+
+  test("it is answered where it came from and never written", () => {
+    const { registry, id, toBrowser, toUpstream } = wire();
+    registry.handleSessionMessage(id, JSON.stringify(inputWith(3_000_000)));
+    expect(toUpstream).toEqual([]);
+    const [reply] = answers(toBrowser);
+    expect(reply?.type).toBe("__bff_error");
+    expect(reply?.request_id).toBe("req-1");
+    expect(reply?.code).toBe("attachment_too_large");
+    expect(String(reply?.message)).toContain("stops opening");
+  });
+
+  test("an ordinary message is forwarded as it always was", () => {
+    const { registry, id, toBrowser, toUpstream } = wire();
+    registry.handleSessionMessage(id, JSON.stringify(inputWith(50_000)));
+    expect(toUpstream.length).toBe(1);
+    expect(answers(toBrowser)).toEqual([]);
+  });
+});

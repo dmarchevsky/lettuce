@@ -26,8 +26,15 @@ const MAX_RAW_BYTES = 8 * 1024 * 1024;
 const MAX_PIXELS = 25_000_000;
 /** Longest output edge. Upstream caps at 2000; we leave room for model cost. */
 const MAX_EDGE = 1600;
-/** Encode target. 4 images ≈ 6.4 MB of base64 — well inside every bound above. */
-const TARGET_BYTES = 1.2 * 1024 * 1024;
+/** Smallest edge the size ladder may shrink to before giving up on the target. */
+const MIN_EDGE = 640;
+/**
+ * Encode target, per image. Four images is the most a message takes, and this keeps the whole
+ * message well inside the bound the BFF refuses past (`MAX_INLINE_PICTURE_BASE64` there): past it,
+ * a conversation's history stops loading *forever*, so this is not a bandwidth preference — see
+ * docs/upstream-notes.md#inline-picture-read-hang.
+ */
+const TARGET_BYTES = 350 * 1024;
 /** Upstream's own per-part bound; anything past this never reaches the model. */
 const HARD_MAX_BYTES = 5 * 1024 * 1024;
 /** Quality ladder walked until the encode fits TARGET_BYTES. */
@@ -238,6 +245,18 @@ export async function prepareImage(
     for (const quality of QUALITY_STEPS) {
       blob = await codec.encode(bitmap, width, height, outType, quality);
       if (blob.size <= TARGET_BYTES) break;
+    }
+    // Quality alone did not reach the target, so detail is what is costing it: keep halving the
+    // edge until it does. A phone photo of fine text stays readable at 640 px, and a message
+    // that went over the bound would cost the conversation its whole history.
+    let edge = Math.max(width, height);
+    while (blob && blob.size > TARGET_BYTES && edge > MIN_EDGE) {
+      edge = Math.max(MIN_EDGE, Math.floor(edge / 2));
+      const next = edge >= width ? { width: edge, height: Math.round((edge * height) / width) } : { width: Math.round((edge * width) / height), height: edge };
+      for (const quality of QUALITY_STEPS) {
+        blob = await codec.encode(bitmap, next.width, next.height, outType, quality);
+        if (blob.size <= TARGET_BYTES) break;
+      }
     }
     if (!blob) throw new AttachmentError(`Could not encode "${file.name}".`);
     // The ladder bottomed out above target but upstream can still take it.

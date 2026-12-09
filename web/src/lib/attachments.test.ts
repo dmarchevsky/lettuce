@@ -5,6 +5,7 @@ import {
   type ImageCodec,
   imageContentPart,
   isAcceptedImageType,
+  MAX_IMAGES_PER_MESSAGE,
   outputTypeFor,
   type PreparedImage,
   prepareImage,
@@ -244,5 +245,44 @@ describe("content parts", () => {
     ]);
     expect(buildMessageContent("   ", [image])).toEqual([imageContentPart(image)]);
     expect(buildMessageContent("hi", [])).toEqual([textContentPart("hi")]);
+  });
+});
+
+/**
+ * The write-side bound of LET-29: what one message may carry as pictures is what a history reply
+ * can hold, because past the app-server's cliff (~3.2 MB) the conversation never opens again.
+ * `MAX_INLINE_PICTURE_BASE64` in `bff/src/session/attachment-budget.ts` is the number the BFF
+ * refuses past; this is the client staying well inside it.
+ */
+describe("the message budget", () => {
+  /** An encode that only fits once the edge comes down — detail, not quality, is what costs it. */
+  test("an image that fits only when smaller gets shrunk, not sent big", async () => {
+    const widths: number[] = [];
+    const codec: ImageCodec = {
+      decode: async () => bitmapOf(1600, 1600),
+      encode: async (_b, width) => {
+        widths.push(width);
+        return new Blob([new Uint8Array(width >= 1600 ? 900_000 : 120_000)]);
+      },
+    };
+    const image = await prepareImage(fileOfSize("scan.jpg", "image/jpeg", 4_000_000), codec);
+    // It tried full detail first, then paid in detail rather than in bytes.
+    expect(widths[0]).toBe(1600);
+    expect(widths.at(-1)!).toBeLessThan(1600);
+    expect(image.base64.length).toBeLessThan(200_000);
+  });
+
+  test("four at the client's own ceiling stay under the bound the BFF refuses past", async () => {
+    const codec: ImageCodec = {
+      decode: async () => bitmapOf(1600, 1200),
+      // The worst honest case: every encode comes back just under the per-image target.
+      encode: async () => new Blob([new Uint8Array(350 * 1024)]),
+    };
+    const files = [1, 2, 3, 4].map((n) => fileOfSize(`photo-${n}.jpg`, "image/jpeg", 5_000_000));
+    const prepared = await Promise.all(files.map((f) => prepareImage(f, codec)));
+    const base64Total = prepared.reduce((n, p) => n + p.base64.length, 0);
+    expect(prepared.length).toBe(MAX_IMAGES_PER_MESSAGE);
+    // The BFF's hard bound, repeated here on purpose: if one side moves, this test says so.
+    expect(base64Total).toBeLessThan(2_500_000);
   });
 });
