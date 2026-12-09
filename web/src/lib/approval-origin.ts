@@ -12,3 +12,13 @@
 export function isScriptApprovalRequest(toolCallId: string): boolean {
   return toolCallId.startsWith("script-");
 }
+
+/**
+ * The same question asked of the wire's `request` object, split out so the frame shape is testable at a
+ * pin that can never produce one: at letta-code 0.34.93 a script cannot raise an approval, so nothing
+ * else in the suite would notice if the field were read under the wrong name.
+ */
+export function approvalRequestFromScript(request: unknown): boolean {
+  const toolCallId = (request as { tool_call_id?: unknown } | null | undefined)?.tool_call_id;
+  return typeof toolCallId === "string" && isScriptApprovalRequest(toolCallId);
+}
