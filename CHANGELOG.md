@@ -5,6 +5,17 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.0-letta_0.34.98] - 2026-12-09
+
+### Changed
+- **letta-code 0.34.93 → 0.34.98.** A CodeMode script that reaches a tool needing approval no longer just refuses:
+  the conversation gets the usual approval card and the script waits on the answer — Allow runs the tool and the
+  script continues, Deny hands the script the reason instead of a dead end. Workflow and Monitor scripts still
+  refuse quietly; only CodeMode can ask.
+- A turn handed to Codex or Claude Code keeps reporting while its worker waits on background work instead of going
+  silent until it comes back, and a background task that exits or crashes now says why.
+- Stopping a subagent no longer leaves a step in the transcript that reads like a failed tool call.
+
 ## [v0.57.4-letta_0.34.93] - 2026-12-09
 
 ### Added
