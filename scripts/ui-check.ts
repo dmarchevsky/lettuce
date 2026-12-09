@@ -1731,22 +1731,50 @@ try {
     // rows, and a pick that does not close the sheet.
     await avatarSheetChecks(page, "phone");
 
-    // Skills on a phone: long names, badges and paths must wrap, not push the
-    // pane sideways — measured on the pane for the same reason as above.
+    // Skills on a phone: long names and badges must wrap, not push the pane
+    // sideways, and the reader a row opens must fit the screen, scroll in one
+    // place, and close back to the list it came from.
     const skillsOpen = await openSkillsSection(page);
     if (skillsOpen) {
       await page.locator('.skill-group-head:has-text("Bundled")').click();
-      await page.locator('.skill-main[aria-expanded="false"]').first().click();
-      const skillsWidth = await page.evaluate(() => {
+      const listWidth = await page.evaluate(() => {
         const pane = document.querySelector(".skill-list")?.closest(".pane") as HTMLElement;
         return { scroll: pane.scrollWidth, client: pane.clientWidth };
       });
       check(
         "skills list fits the phone width (no sideways scroll)",
-        skillsWidth.scroll <= skillsWidth.client,
-        skillsWidth,
+        listWidth.scroll <= listWidth.client,
+        listWidth,
       );
       await shot(page, "phone-skills");
+
+      await page.locator(".skill-main").first().click();
+      await page.locator(".sheet .sheet-panel").waitFor();
+      const sheetWidth = await page.evaluate(() => {
+        const panel = document.querySelector(".sheet-panel") as HTMLElement;
+        return { scroll: panel.scrollWidth, client: panel.clientWidth };
+      });
+      check(
+        "the skill reader fits the phone width (nothing sideways)",
+        sheetWidth.scroll <= sheetWidth.client,
+        sheetWidth,
+      );
+      check(
+        "the skill reader names the file it read",
+        ((await page.locator(".skill-doc-meta").innerText()) ?? "").includes("/"),
+      );
+      check(
+        "the skill reader scrolls its document in one place",
+        (await page.locator(".sheet-panel.fill .md-document").count()) === 1,
+      );
+      await shot(page, "phone-skill-reader");
+      await page.locator(".sheet .sheet-close").click();
+      await page.waitForTimeout(400);
+      check(
+        "closing the reader leaves the skills list where it was",
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 0,
+      );
     }
 
     // The way out every secondary pane carries, at phone width: the same corner glyph
@@ -3042,7 +3070,7 @@ try {
 
     // Agent → Skills: the list comes from the BFF's own discovery, so it is
     // populated with no turn running (bundled skills alone are ~20). Bundled
-    // starts collapsed; descriptions are one line until a row is tapped.
+    // starts collapsed; a row opens that skill's own SKILL.md.
     const skillsOpen = await openSkillsSection(page);
     if (skillsOpen) {
       const bundledHead = page.locator('.skill-group-head:has-text("Bundled")');
@@ -3054,26 +3082,40 @@ try {
       await bundledHead.click();
       const rows = page.locator(".skill-item");
       check("expanding bundled lists its skills", (await rows.count()) > 5, await rows.count());
-      // Pin the row by index: a locator on aria-expanded="false" would move to
-      // the next collapsed row the moment this one expands.
-      const clampedIndex = await page
-        .locator(".skill-main")
-        .evaluateAll((els) => els.findIndex((el) => el.getAttribute("aria-expanded") === "false"));
-      const expandable = page.locator(".skill-main").nth(clampedIndex);
-      if (clampedIndex >= 0) {
-        const desc = expandable.locator(".skill-desc");
-        const before = (await desc.boundingBox())?.height ?? 0;
-        await expandable.click();
-        const after = (await desc.boundingBox())?.height ?? 0;
-        check("tapping a clamped description expands it", after > before, { before, after });
-        check(
-          "an expanded row shows its path",
-          (await expandable.locator(".skill-path").count()) === 1,
-        );
-        await expandable.click();
-      } else {
-        check("some description is long enough to clamp", false);
-      }
+
+      // The row is the way into the file, and the file is the thing the ticket asked
+      // to see: a bundled body has to cross the upstream connection to get here.
+      const firstRow = page.locator(".skill-main").first();
+      const rowName = (await firstRow.locator(".skill-title").innerText()).trim();
+      await firstRow.click();
+      await page.locator(".sheet .sheet-panel").waitFor();
+      check(
+        "tapping a row reads its SKILL.md",
+        (await page.locator(".sheet .md-document").count()) === 1,
+      );
+      check(
+        "the reader titles itself with the skill it opened",
+        ((await page.locator(".sheet-head").innerText()) ?? "").includes(
+          rowName.split("\n")[0] ?? rowName,
+        ),
+        rowName,
+      );
+      check(
+        "the reader says which scope and directory it read",
+        ((await page.locator(".skill-doc-meta").innerText()) ?? "").includes("/"),
+      );
+      check(
+        "a bundled body renders as markdown, not as raw text",
+        (await page.locator(".sheet .md-document h1, .sheet .md-document h2").count()) > 0,
+      );
+      await shot(page, "desktop-skill-reader");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+      check(
+        "escape closes the reader and leaves the skills list",
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 5,
+      );
     }
     check(
       "enabling a skill for every agent is not in the agent's tab",
