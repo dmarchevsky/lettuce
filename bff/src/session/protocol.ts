@@ -99,7 +99,7 @@ export interface BffErrorMessage {
    * anything answered, so it may have been applied — the UI says so rather than reporting a clean failure.
    * Absent means an ordinary refusal (a rate limit, a bad path), where neither claim is being made.
    */
-  code?: "not_sent" | "delivery_uncertain";
+  code?: "not_sent" | "delivery_uncertain" | "attachment_too_large";
 }
 
 /**

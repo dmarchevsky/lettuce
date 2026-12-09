@@ -1107,14 +1107,21 @@ describe("a history page that never comes", () => {
       close: () => {},
     };
     let internal = 0;
+    let onReconnectFn: (() => void) | null = null;
+    const markedInternal: string[] = [];
     const upstream = {
       getState: () => "connected",
       getInfo: () => null,
       isReady: () => true,
       send: (frame: { type: string }) => toUpstream.push(JSON.stringify(frame)),
-      isInternalRequest: () => true,
+      isInternalRequest: (id: string) => markedInternal.includes(id),
+      markInternal: (id: string) => markedInternal.push(id),
       getGeneration: () => 1,
-      onReconnect: () => {},
+      onReconnect: (fn: () => void) => {
+        onReconnectFn = fn;
+      },
+      reconnect: () => onReconnectFn?.(),
+      markedInternal,
       request: async (command: { request_id: string }) => {
         internal += 1;
         const page = pages.shift() ?? { messages: [], has_more: false, next_before: null };
@@ -1134,7 +1141,15 @@ describe("a history page that never comes", () => {
       toBrowser
         .map((raw) => JSON.parse(raw) as Record<string, unknown>)
         .filter((f) => f.type !== "__bff_hello");
-    return { registry, id, toUpstream, answers, internals: () => internal };
+    return {
+      registry,
+      id,
+      toUpstream,
+      answers,
+      internals: () => internal,
+      markedInternal,
+      reconnect: () => onReconnectFn?.(),
+    };
   }
 
   const listCommand = {
@@ -1182,6 +1197,23 @@ describe("a history page that never comes", () => {
       messages: [{ id: "late" }],
     } as never);
     expect(answers()).toHaveLength(1);
+  });
+
+  test("a rescued request is finished, so a reconnect does not re-read the doomed page", async () => {
+    const pages = [{ messages: [{ id: "m1" }], has_more: false, next_before: null }];
+    const harness = wired(pages);
+    const { registry, id, toUpstream, answers } = harness;
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    const forwarded = JSON.parse(toUpstream[0] ?? "{}") as { request_id?: string };
+    const before = toUpstream.length;
+    // The fake kept the reconnect callback the registry subscribed with; fire it now.
+    (harness as unknown as { reconnect: () => void }).reconnect();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toUpstream).toHaveLength(before);
+    // And the id it can no longer answer for is claimed internal, so its late response goes nowhere.
+    expect(String(forwarded.request_id)).toMatch(/^bff-/);
+    expect(harness.markedInternal).toContain(String(forwarded.request_id));
   });
 
   test("a healthy conversation is left alone: the answer that comes is the answer", async () => {

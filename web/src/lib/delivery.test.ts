@@ -69,3 +69,10 @@ describe("delivery state on the transcript entry", () => {
     expect(clearDelivery(transcript, id)).toBe(false);
   });
 });
+
+test("a refusal is a verdict: the message is unsent, not unresolved", () => {
+  expect(deliveryCode({ code: "attachment_too_large" })).toBe("not_sent");
+  expect(deliveryForCode("not_sent")).toBe("unsent");
+  // Something unrecognised still means "no verdict", not a free resend.
+  expect(deliveryCode({ code: "weird" })).toBeNull();
+});

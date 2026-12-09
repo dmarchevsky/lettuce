@@ -30,10 +30,17 @@ import type { Transcript, TranscriptEntry } from "./messages.ts";
 /** What the BFF said about a request's delivery, as `BffRequestError` carries it. */
 export type DeliveryCode = "not_sent" | "delivery_uncertain";
 
-/** Read a thrown value's delivery verdict, if it carries one. */
+/**
+ * Read a thrown value's delivery verdict, if it carries one.
+ *
+ * A refusal (`attachment_too_large`) counts as `not_sent` because that is exactly what it is: the
+ * BFF refused before anything was written, so no turn ran, there is nothing to cancel, and sending
+ * again is free. Treating it as "no verdict" instead left the composer claiming work was underway.
+ */
 export function deliveryCode(error: unknown): DeliveryCode | null {
   const code = (error as { code?: unknown } | null)?.code;
-  return code === "not_sent" || code === "delivery_uncertain" ? code : null;
+  if (code === "not_sent" || code === "delivery_uncertain") return code;
+  return code === "attachment_too_large" ? "not_sent" : null;
 }
 
 /** The entry state a verdict maps to — the two names differ because the UI's wording is plainer. */

@@ -16,7 +16,7 @@ import { oversizedInlinePictures } from "./attachment-budget.ts";
 import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { withModifiedTimes } from "./file-stat.ts";
 import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
-import { type HistoryPageWire, stitchHistoryPages } from "./history-pages.ts";
+import { HistoryAbortedError, type HistoryPageWire, stitchHistoryPages } from "./history-pages.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
@@ -877,6 +877,11 @@ export class SessionRegistry {
       const stitched = await stitchHistoryPages(
         conversationId,
         async (pageQuery) => {
+          // The browser may have gone away, or upstream answered the original while pages were
+          // coming. Either way stop reading: every page of a heavy conversation is a real store read.
+          if (session.pendingRequests.get(requestId) !== pending) {
+            throw new HistoryAbortedError("no longer waiting for this history");
+          }
           this.requestCounter += 1;
           return (await this.upstream.request<WsProtocolMessage>(
             {
@@ -893,10 +898,18 @@ export class SessionRegistry {
       );
       // Upstream may have answered the original in the meantime; then it owns the answer.
       if (session.pendingRequests.get(requestId) !== pending) return;
+      // The request is finished as far as this process is concerned. Settling the journal is what
+      // stops a reconnect from re-sending the read that is known not to answer, and from calling a
+      // conversation that is already on screen delivery-uncertain; marking the id internal is what
+      // makes the doomed original — if it ever arrives — drop here instead of reaching every session.
       pending.rescued = true;
+      session.pendingRequests.delete(requestId);
+      this.inFlight.settle(requestId);
+      this.upstream.markInternal(requestId);
       this.log(
-        `History for one conversation never came as one page; ${stitched.messages.length} message(s) ` +
-          `arrived in ${stitched.pages} page(s) of at most ${stitched.finalLimit}.`,
+        `History for one conversation never came as one page: ${stitched.messages.length} message(s) ` +
+          `of ${(stitched.bytes / 1_000_000).toFixed(1)} MB arrived in ${stitched.pages} page(s) of at ` +
+          `most ${stitched.finalLimit}${stitched.capped ? ", cut at the reply bound" : ""}.`,
       );
       const composed = {
         type: "conversation_messages_list_response",

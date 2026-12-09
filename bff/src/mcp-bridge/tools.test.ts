@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+// A picture big enough that the conversation gets a preview of it rather than the whole thing.
+import { noisyPngBase64 } from "../images/sample.ts";
 import type { McpServer } from "../mcp/settings.ts";
 import { McpCatalog } from "./catalog.ts";
 import type { CallOptions, CallResult, ListedTool, McpClientPort } from "./client.ts";
 import { BRIDGE_TOOL_SPECS, bridgeHandlers, picturePath } from "./tools.ts";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUg==";
+const BIG_PNG = await noisyPngBase64(600, 600, 7);
 const SERVER: McpServer = {
   name: "shots",
   transport: "http",
@@ -53,6 +56,20 @@ describe("mcp_call with a picture", () => {
     const bridge = harness(picture());
     await bridge.call("screenshot");
     expect(bridge.asked[0]).toEqual({ signal: undefined, images: true });
+  });
+
+  test("a big picture goes to the conversation as a preview, whole bytes to the file", async () => {
+    const bridge = harness({
+      text: "the page",
+      isError: false,
+      images: [{ base64: BIG_PNG, mimeType: "image/png" }],
+    });
+    const answer = await bridge.call("screenshot");
+    const [picture] = answer.images ?? [];
+    expect(picture?.b64).toBe(BIG_PNG);
+    expect((picture?.preview_b64 ?? "").length).toBeGreaterThan(0);
+    expect((picture?.preview_b64 ?? "").length).toBeLessThan(BIG_PNG.length / 2);
+    expect(picture?.preview_media_type).toBe("image/jpeg");
   });
 
   test("hands the bytes over as a workspace file and names it in the text", async () => {

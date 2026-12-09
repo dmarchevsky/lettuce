@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { GoogleAccess } from "../agents/tool-access.ts";
 import { googleErrorAnswer, type LostAccessPort } from "../google/lost-access.ts";
+import { makePreview, previewIsNeeded } from "../images/preview.ts";
 import { MODS_DIR } from "../internal-tools/mod.ts";
 import {
   capText,
@@ -230,10 +231,26 @@ export function bridgeHandlers(
       // not deliver.
       const pictures = result.isError
         ? []
-        : (result.images ?? []).map((image, index) => ({
-            b64: image.base64,
-            path: picturePath(found.server.name, found.tool, image.mimeType, index),
-          }));
+        : await Promise.all(
+            (result.images ?? []).map(async (image, index) => {
+              // The rule `generate_image` follows, applied here too (LET-29): the file the agent
+              // keeps is the full picture, and the conversation carries a preview of it. A tool
+              // screenshot left at full size is a megabytes-per-call weight on the conversation's
+              // history, and past a few megabytes the app-server stops answering that history at
+              // all — the picture is what costs the conversation.
+              const raw = Buffer.from(image.base64, "base64");
+              const preview = previewIsNeeded(raw.length)
+                ? await makePreview(raw).catch(() => null)
+                : null;
+              return {
+                b64: image.base64,
+                path: picturePath(found.server.name, found.tool, image.mimeType, index),
+                ...(preview
+                  ? { preview_b64: preview.b64, preview_media_type: preview.mediaType }
+                  : {}),
+              };
+            }),
+          );
       const body =
         result.text ||
         (result.isError

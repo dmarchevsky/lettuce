@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { HistoryUnreadableError, RESCUE_PAGE_LIMIT, stitchHistoryPages } from "./history-pages.ts";
+import {
+  HistoryAbortedError,
+  HistoryUnreadableError,
+  RESCUE_PAGE_LIMIT,
+  stitchHistoryPages,
+} from "./history-pages.ts";
 
 /**
  * A scripted upstream: `pages` are handed out in order, and a `null` entry stands for the page that
@@ -103,4 +108,52 @@ test("more to come with no cursor is upstream done, not a loop waiting to happen
   const out = await stitchHistoryPages("conv-1", fetch, 50);
   expect(asked).toHaveLength(1);
   expect(out.has_more).toBe(false);
+});
+
+test("a stitched answer stops at the reply bound and hands the cursor back", async () => {
+  const big = "x".repeat(1_000_000);
+  const { fetch, asked } = scripted([
+    {
+      messages: [
+        { id: "m5", data: big },
+        { id: "m4", data: big },
+      ],
+      has_more: true,
+      next_before: "m4",
+    },
+    {
+      messages: [
+        { id: "m3", data: big },
+        { id: "m2", data: big },
+      ],
+      has_more: true,
+      next_before: "m2",
+    },
+    { messages: [{ id: "m1", data: big }], has_more: true, next_before: "m1" },
+  ]);
+  const out = await stitchHistoryPages("conv-1", fetch, 100);
+  // Two pages of ~2 MB is already more than one reply should be; the third is not read.
+  expect(asked).toHaveLength(2);
+  expect(out.capped).toBe(true);
+  expect(out.has_more).toBe(true);
+  expect(out.next_before).toBe("m2");
+  expect(out.bytes).toBeGreaterThanOrEqual(4_000_000 - 2_000_000);
+});
+
+test("a cancelled rescue stops at once instead of halving and trying again", async () => {
+  const { fetch, asked } = scripted([null, null, null]);
+  let cancelled = false;
+  await expect(
+    stitchHistoryPages(
+      "conv-1",
+      async (query) => {
+        if (cancelled) throw new HistoryAbortedError("the browser went away");
+        cancelled = true;
+        return fetch(query);
+      },
+      20,
+    ),
+  ).rejects.toBeInstanceOf(HistoryAbortedError);
+  // The abort is not a page being too big, so nothing was retried at half the size.
+  expect(asked).toHaveLength(1);
 });

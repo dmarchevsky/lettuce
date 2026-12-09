@@ -246,16 +246,18 @@ export async function prepareImage(
       blob = await codec.encode(bitmap, width, height, outType, quality);
       if (blob.size <= TARGET_BYTES) break;
     }
-    // Quality alone did not reach the target, so detail is what is costing it: keep halving the
-    // edge until it does. A phone photo of fine text stays readable at 640 px, and a message
-    // that went over the bound would cost the conversation its whole history.
-    let edge = Math.max(width, height);
-    while (blob && blob.size > TARGET_BYTES && edge > MIN_EDGE) {
-      edge = Math.max(MIN_EDGE, Math.floor(edge / 2));
-      const next =
-        edge >= width
-          ? { width: edge, height: Math.round((edge * height) / width) }
-          : { width: Math.round((edge * width) / height), height: edge };
+    // Quality alone did not reach the target, so detail is what is costing it: keep shrinking the
+    // whole image, proportionally, until it fits. Shrinking the long edge alone is the trap — for a
+    // panorama it moves the short edge *out*, so the "smaller" attempt comes back bigger.
+    const sourceLong = Math.max(width, height);
+    let longEdge = sourceLong;
+    while (blob && blob.size > TARGET_BYTES && longEdge > MIN_EDGE) {
+      longEdge = Math.max(MIN_EDGE, Math.floor(longEdge / 2));
+      const factor = Math.min(1, longEdge / sourceLong);
+      const next = {
+        width: Math.max(1, Math.round(width * factor)),
+        height: Math.max(1, Math.round(height * factor)),
+      };
       for (const quality of QUALITY_STEPS) {
         blob = await codec.encode(bitmap, next.width, next.height, outType, quality);
         if (blob.size <= TARGET_BYTES) break;

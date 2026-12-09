@@ -286,3 +286,26 @@ describe("the message budget", () => {
     expect(base64Total).toBeLessThan(2_500_000);
   });
 });
+
+describe("shrinking for size", () => {
+  test("a panorama is scaled down, never sideways up", async () => {
+    const sizes: [number, number][] = [];
+    // Encode cost follows pixels, so only a real proportional shrink can reach the target.
+    const codec: ImageCodec = {
+      decode: async () => bitmapOf(1600, 600),
+      encode: async (_b, width, height) => {
+        sizes.push([width, height]);
+        return new Blob([new Uint8Array(width * height > 400_000 ? 900_000 : 100_000)]);
+      },
+    };
+    const image = await prepareImage(fileOfSize("pano.jpg", "image/jpeg", 6_000_000), codec);
+    expect(image.base64.length).toBeLessThan(200_000);
+    // Never enlarged, and the aspect ratio survived the ladder.
+    for (const [w, h] of sizes) {
+      expect(w).toBeLessThanOrEqual(1600);
+      expect(h).toBeLessThanOrEqual(600);
+      expect(Math.abs(w / h - 1600 / 600)).toBeLessThan(0.02);
+    }
+    expect(sizes.length).toBeGreaterThan(1);
+  });
+});
