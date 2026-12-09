@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import type { AppServerInfoResponseMessage } from "@letta-ai/letta-code/app-server-client";
+import { AppServerRequestTimeoutError } from "@letta-ai/letta-code/app-server-client";
 import type {
   GetTreeResponseMessage,
   WsProtocolMessage,
@@ -900,9 +901,9 @@ export class SessionRegistry {
             // Only the rescue's own clock running out is evidence about size. A socket that is down
             // says something about the app-server, and a conversation must never be told its history
             // is unreadable because the connection blinked. The name is upstream's own
-            // (`AppServerRequestTimeoutError`, set on the instance by the app-server client).
-            const name = (pageError as { name?: unknown } | undefined)?.name;
-            if (name === "AppServerRequestTimeoutError") {
+            // (`AppServerRequestTimeoutError`, exported by the app-server client this BFF already
+            // imports elsewhere).
+            if (pageError instanceof AppServerRequestTimeoutError) {
               throw new HistoryPageTimeoutError(
                 `a page asking for ${JSON.stringify(pageQuery)} ran out its ${HISTORY_RESCUE_PAGE_MS} ms`,
               );

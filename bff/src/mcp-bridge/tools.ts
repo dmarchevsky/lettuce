@@ -229,6 +229,8 @@ export function bridgeHandlers(
       // A tool that reported failure gets its words, not its picture: a failed
       // screenshot is noise, and an answer must not claim a picture the tool did
       // not deliver.
+      /** Pictures the answer carries whole because no preview could be built for them. */
+      const unpreviewed: string[] = [];
       const pictures = result.isError
         ? []
         : await Promise.all(
@@ -239,9 +241,10 @@ export function bridgeHandlers(
               // history, and past a few megabytes the app-server stops answering that history at
               // all — the picture is what costs the conversation.
               const raw = Buffer.from(image.base64, "base64");
-              const preview = previewIsNeeded(raw.length)
-                ? await makePreview(raw).catch(() => null)
-                : null;
+              const needed = previewIsNeeded(raw.length);
+              const preview = needed ? await makePreview(raw).catch(() => null) : null;
+              if (needed && preview === null)
+                unpreviewed.push(picturePath(found.server.name, found.tool, image.mimeType, index));
               return {
                 b64: image.base64,
                 path: picturePath(found.server.name, found.tool, image.mimeType, index),
@@ -254,16 +257,7 @@ export function bridgeHandlers(
       // The same rule as `generate_image`: a picture travelling whole is the one answer that has to
       // explain itself, because it costs the next reload and nobody can guess why from looking. A
       // picture over the bound that came back without a preview is exactly that case.
-      const unpreviewed = (result.images ?? [])
-        .map((image, index) =>
-          // Base64 grows four characters for every three bytes, which is close enough to ask the
-          // same question the fetcher asked without decoding every picture a second time.
-          previewIsNeeded(Math.floor((image.base64.length * 3) / 4)) &&
-          pictures[index]?.preview_b64 === undefined
-            ? pictures[index]?.path
-            : null,
-        )
-        .filter((path): path is string => typeof path === "string");
+      // Filled inside the map above, where the size that matters is already decoded.
       const body =
         result.text ||
         (result.isError

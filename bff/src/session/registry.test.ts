@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AppServerRequestTimeoutError } from "@letta-ai/letta-code/app-server-client";
 import type { UpstreamConnection } from "../upstream/connection.ts";
 import { type RegistryOptions, SessionRegistry, type SessionSocket } from "./registry.ts";
 
@@ -1230,11 +1231,7 @@ describe("a history page that never comes", () => {
   test("a page that runs out its own clock ends the wait with the reason, not a silent timeout", async () => {
     // The size cliff's signature: the rescue's own clock expires, one message at a time. The request
     // must be closed (journal settled, id internal) and the browser told what it cannot get.
-    const harness = wired([], () =>
-      Object.assign(new Error("Timed out waiting for bff-rescue-1"), {
-        name: "AppServerRequestTimeoutError",
-      }),
-    );
+    const harness = wired([], () => new AppServerRequestTimeoutError("bff-rescue-1"));
     const { registry, id, toUpstream, answers, markedInternal } = harness;
     registry.handleSessionMessage(id, JSON.stringify(listCommand));
     expect(await wait(() => answers().some((f) => f.type === "__bff_error"))).toBe(true);
