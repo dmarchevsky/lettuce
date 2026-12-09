@@ -86,181 +86,41 @@ before exposing anything.
 ## Features
 
 ### Memory and agents
-
-Every agent keeps a versioned memory you can read, plus its own persona, model, tools and secrets.
-
-<details><summary>Show all 8</summary>
-
-- **Versioned memory store** per agent, browsable in the Memory tab as a folder
-  tree with a filter over it, or as a graph of the `[[links]]` between those files,
-  with the history of what changed.
-- **Automatic reflection.** Periodically the agent reviews recent conversation
-  and folds what matters into memory. Trigger it by step count or on context
-  compaction, or turn it off; merging is automatic or instruction-driven.
-- **Multiple agents**, each with its own persona, model, tools, secrets and
-  workspace. Pin, archive, rename and delete from the agent's face — right-click on
-  desktop, the switcher on a phone. Give one a face of its own too: any emoji (or a
-  letter) on any of sixteen colours, in Agent → General.
-- **Per-agent secrets** — key/value pairs the agent can use without them
-  appearing in its instructions.
-- **Per-agent model call limit.** Cap how many model calls one turn may make, in
-  Agent → General, so a looping agent stops instead of running all night. It
-  holds for chats, crons and Telegram alike.
-- **Per-agent compaction.** Choose what happens when an agent fills its context — drop the
-  oldest turns, or summarize them, in a separate request or inside the agent's own request
-  (no extra summariser model needed) — in Agent → General.
-- **Thinking level per conversation.** The model sheet lists the thinking levels a model offers,
-  shows the one it runs at, and keeps it across a model switch that offers it.
-- **Delete a conversation.** ⋯ on a conversation → **Delete…** removes its transcript and tool
-  runs; the agent's memory and its other conversations stay. It leaves every device's lists at
-  once, and its bytes leave the disk when the app-server next starts.
-
-</details>
+- **Versioned memory** per agent: browse it as a folder tree or a graph of `[[links]]`, with full history.
+- **Automatic reflection** folds what matters from recent chats into memory (by step count, on compaction, or off).
+- **Many agents**, each with its own persona, model, tools, secrets, workspace and avatar.
+- **Per-agent guardrails**: cap model calls per turn, and choose how a full context is compacted.
+- **Per conversation**: pick the thinking level; rename, archive or delete.
 
 ### Working from your phone
-
-An installable app where turns outlive the tab, push tells you what happened, and nothing is lost silently.
-
-<details><summary>Show all 9</summary>
-
-- **Installable PWA.** Add it to the home screen; it looks and behaves like a
-  native app.
-- **Turns outlive the tab.** Closing the browser does not stop a running turn.
-  The backend owns the agent connection, so switching apps never aborts work.
-- **Push notifications** for three events — a turn completed, a turn failed, a
-  tool needs approval — with per-device preferences and a test button.
-- **Reconnects and replays.** Come back after an hour away and the transcript
-  is intact, including failures that would otherwise have been lost.
-- **A message that never arrived says so.** If the link dropped before the
-  app-server confirmed it, the message reads **Not sent** or **Delivery
-  unconfirmed** under itself, with **Send again** — a resend is safe because the
-  app-server recognises the same message and ignores a repeat.
-- **Long conversations load the whole way through.** Opening one reads back to
-  its first message, and past a thousand it offers **Load older messages**
-  where the rest would otherwise have been silently missing.
-- **Filter what the transcript shows.** The composer's funnel hides a whole kind
-  of message — you, the agent, tools, tasks, system — and behind **Details** the
-  narrower cuts: thinking, the steps folded inside a run, and what the agent
-  posted to a channel. The choice is remembered on the device.
-- **Image attachments.** Attach from the camera roll, paste a screenshot or
-  drag files onto the composer; a vision-capable model actually sees them.
-- **Context gauge** showing how full the window is, including what the prompt
-  cache absorbed.
-
-</details>
+- **Installable PWA** with push for done, failed and needs-approval.
+- **Turns outlive the tab.** The backend owns the agent connection. Come back and the transcript replays, however long it is.
+- **Honest delivery**: an unconfirmed message says so and offers a safe **Send again**.
+- **Images in** from the camera roll, paste or drag; vision models see them.
+- **Transcript filters** and a **context gauge** that counts the prompt cache.
 
 ### Tools
-
-Web search, image generation, Google Workspace and any MCP server, with approvals and questions that reach any device.
-
-<details><summary>Show all 7</summary>
-
-- **Web search and page reading** as native tools, backed by a self-hosted
-  SearXNG with a DuckDuckGo fallback. No API key, no per-search cost.
-- **Image generation** as a native tool too: point Settings at an OpenAI-compatible
-  image endpoint or a stable-diffusion.cpp server — the pane reads the host's
-  models, samplers and defaults — and every agent can draw, look at its drawings,
-  and keep them in its workspace. The same
-  endpoint draws agent avatars from a description (Agent → Avatar → Draw).
-- **Gmail, Calendar, Tasks and Contacts** through your own Google OAuth grant, with a
-  permission level per service (e.g. mail read-only, calendar read-write). Agents can
-  reply all and forward, answer invitations, set an Out of Office window and manage task lists.
-  Turning a level down revokes the token, and an allowed-recipients list limits whom agents
-  can email or invite.
-- **GitHub pull-request watching** through the GitHub CLI.
-- **Any MCP server** you add, in one list shared by every agent. A bearer token or API-key header
-  (Home Assistant, for one) stays on the server and is never shown to an agent, and a picture a tool
-  returns — a browser's screenshot, a chart — arrives as a picture, not as a sentence saying one was
-  left out.
-- **Tool approvals.** A tool call that needs permission surfaces as a sheet you
-  can allow or deny, from any device — and sends a push if nobody is watching.
-- **Structured questions.** An agent can ask a multiple-choice question that
-  appears as a card you answer or skip; the agent keeps working meanwhile, and
-  the answer can come from any device.
-
-</details>
+- **Web search and page reading** through self-hosted SearXNG with a DuckDuckGo fallback; no API key.
+- **Image generation** on any OpenAI-compatible or stable-diffusion.cpp endpoint; it draws agent avatars too.
+- **Google Workspace** (Gmail, Calendar, Tasks, Contacts) on your own OAuth grant, with per-service levels and a recipient allowlist.
+- **Any MCP server**, shared by every agent; its tokens stay on the server.
+- **Approvals and questions** appear as cards on any device, with a push if nobody is watching.
 
 ### Files and workspaces
-
-Each agent works in a real directory you can browse, upload to and trash from, with git built in.
-
-<details><summary>Show all 7</summary>
-
-- Every agent works in a **real directory** on the host, visible in a file
-  browser with inline previews for images, PDFs and text.
-- **Upload puts a file in.** A photo or PDF from a phone lands in the folder
-  you are looking at (up to 25 MB), so the agent can read what you just
-  photographed. A name that exists there is refused until you type another.
-- **Trash takes one out.** Every file and folder in the browser carries a
-  delete and one confirm that prints the full path; it is a removal, not an
-  archive, and an agent's own directory is never offered — delete its contents
-  instead.
-- **Git branch switcher** for the workspace, including checking out remote
-  branches.
-- **Git history** in the Files tab: the commit log of the open folder and a
-  per-commit view of its changed files with +/− stats.
-- Both controls appear only in a folder that is inside a git repository, so a
-  plain workspace shows no dead buttons.
-- Agents can **serve small web apps** and hand you a link — opt-in: set
-  `AGENT_APPS_PUBLISHED=on` and pick the range with `AGENT_APP_PORTS`
-  ([details](docs/CONFIGURATION.md)).
-
-</details>
+- **A real directory per agent**: browse with previews, upload from your phone (up to 25 MB), trash what you don't need.
+- **Git built in**: branch switcher and commit history with per-file stats.
+- **Agent web apps** served on your network, opt-in with `AGENT_APPS_PUBLISHED=on` ([details](docs/CONFIGURATION.md)).
 
 ### Automation and delegation
+- **Scheduled tasks**: cron-style jobs that fire into a conversation ("brief me every morning at 7").
+- **Subagents** with a live transcript you can follow and stop; their runs survive restarts.
+- **Monitors**, including **WatchPR** for GitHub pull requests and Actions runs ([setup](docs/CONFIGURATION.md#github-watchpr)).
+- **Coding workers**: Codex, Claude Code, or [`pi`](https://github.com/earendil-works/pi) on another host over SSH, each run listed in the Runs tab.
+- **Skills** at global, agent and project scope; tap one to read the `SKILL.md` the agent loads.
 
-Cron tasks, subagents, monitors and coding workers (Codex, Claude Code, remote pi) that keep going while you're away.
-
-<details><summary>Show all 10</summary>
-
-- **Scheduled tasks.** Cron-style jobs that fire into a conversation — "brief
-  me every morning at 7" — whether or not anything is open.
-- **Cron jobs, in view.** Plain commands an agent scheduled with cron show in Tasks
-  under that agent, read-only; ask the agent in chat to change or remove one.
-- **Subagents.** Fan work out to a parallel agent and open its live event log —
-  from the Tasks row or the **live transcript** link on the Task line in chat —
-  reading its tool calls as they happen, and stop one from there if it goes the
-  wrong way.
-- **Monitors.** A watch wakes the agent as events arrive; when it arms a backup wake,
-  Tasks shows when a silent watch brings the agent back to check the real state.
-  A GitHub pull-request or Actions-run watch names itself **WatchPR** in Tasks, shows what it
-  watches and links out to it; its changes arrive in the conversation as notices.
-  A GitHub watch needs a one-time GitHub login inside the container
-  (`docker compose -f docker/compose.yml exec app-server gh auth login`); without it no
-  WatchPR watch can arm, and the Tasks list simply never grows the row.
-- **Codex workers.** Hand a coding job to a Codex CLI worker and follow its
-  run from the transcript.
-- **Claude Code workers.** The same for Claude Code, signed in with your Claude
-  subscription or pointed at any Anthropic-compatible endpoint.
-- **Remote Pi.** Dispatch a coding task to a [`pi`](https://github.com/earendil-works/pi)
-  agent on another host over SSH — or to whatever that host calls the program, since the
-  command is configurable (`pi-bolt`, an absolute path, plus fixed flags) — iterate on the same
-  session, open any run and read the whole session right in the pane, and give each agent
-  its own working folder, command or host for it under Tools. Every run answers for
-  itself in the conversation that asked for it, so the agent never has to poll it.
-- **Worker runs, per agent.** The Runs tab lists the Codex, Claude and remote-pi runs
-  that ran in the open agent's workspace; **show all** widens it to every agent on the
-  machine.
-- **Subagent runs that outlive the run.** The same tab lists background subagents — what
-  each one did, tool call by tool call, and whether it finished, failed, or stopped — from
-  files on disk, so the transcript is still there after the app-server has restarted.
-- **Skills.** Reusable instructions at global, agent and project scope, with
-  the ones the stack needs shipped in the image. Tap one in Settings → Global
-  skills or Agent → Skills to read the `SKILL.md` the agent actually loads.
-
-</details>
-
-### Channels
-
-- **Telegram.** Connect a bot in Settings and talk to your agents from a
-  chat app; pair a chat to a specific agent and conversation. The paired agent
-  can hand a job to the agent that owns it and post its answer back
-  ([docs → Telegram](docs/CONFIGURATION.md#telegram)).
-
-### Staying current
-
-- **Update check.** Settings → About says when a newer release exists — one
-  look at this repo's releases, at most every six hours, and it can be switched off.
+### Channels and updates
+- **Telegram**: pair a chat with an agent, which can hand jobs to other agents ([docs](docs/CONFIGURATION.md#telegram)).
+- **Update check** in Settings → About: one look at this repo's releases, at most every six hours; it can be switched off.
 
 ## How it fits together
 
@@ -299,26 +159,27 @@ from the container. The app does not ship a model.
 ## Quickstart
 
 ```bash
-git clone https://github.com/dmarchevsky/lettuce.git
-cd lettuce
-
-scripts/setup.sh
-# A short wizard: where you will open the app, where your data lives, who has
-# to sign in, what it should be able to do. It generates the session secret,
-# writes docker/.env (gitignored, 0600) and validates it with compose.
-# Prefer to edit by hand? `cp docker/.env.example docker/.env` and set at minimum:
-#   SESSION_SECRET   -> openssl rand -hex 32
-#   LETTA_STATE_DIR  -> an absolute path, e.g. /srv/letta
-#   PUBLIC_ORIGIN    -> the URL you will actually open
-#   LETTA_IMAGE_NS   -> ghcr.io/dmarchevsky/  (pull the published images; omit
-#                        it to build from this checkout, and add --build below)
-
-docker compose -f docker/compose.yml up -d
+git clone https://github.com/dmarchevsky/lettuce.git && cd lettuce
+scripts/setup.sh                              # wizard: writes docker/.env
+docker compose -f docker/compose.yml up -d    # start the stack
 ```
 
-Open `http://localhost:8090`.
+`scripts/setup.sh` asks where you will open the app, where your data lives, who
+has to sign in, which features to turn on, your timezone, and a few optional
+extras. It generates the session secret, refuses combinations the app would
+refuse at boot, checks the result with `docker compose config`, and prints the
+URL to open (`http://localhost:8090` by default).
 
-By default, the stack runs in **local mode**, which has no authentication — read the next section before putting it anywhere other than your own machine.
+- **Run it again** to change an answer; it edits your existing `docker/.env`.
+- **`scripts/setup.sh --check`** reviews the file and changes nothing.
+- **Unattended**: `--non-interactive` takes the defaults, and `SETUP_*` variables
+  answer specific questions (see the script's `--help`).
+- **By hand**: `cp docker/.env.example docker/.env`, then follow
+  [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md#required).
+
+The wizard's default is **this machine only**, behind a password you choose on
+your first visit. Read [Access and sign-in](#access-and-sign-in) before opening it
+to a network.
 
 Then connect a model in Settings → Providers & models → **Add provider**:
 
@@ -333,8 +194,6 @@ Aggregators that name models `vendor/model` (OpenRouter, Together AI, Fireworks,
 Hugging Face, NVIDIA NIM, Vercel AI Gateway, Baseten, Groq) are connected by the
 app-server itself, once per host under the host's own prefix
 (`openrouter/<vendor>/<model>`), and you pick which of their models to show.
-
-For details on configuration, see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ### Upgrading
 
