@@ -27,6 +27,19 @@
   <img src="docs/images/desktop-chat.png" width="900" alt="A conversation on desktop">
 </p>
 
+<table>
+  <tr>
+    <td width="33%"><b>🧠 Real memory</b><br>A versioned store per agent that you can read, browse and diff.</td>
+    <td width="33%"><b>⏰ Works while you're away</b><br>Cron tasks fire on schedule; turns outlive a closed tab.</td>
+    <td width="33%"><b>🛠️ Real tools</b><br>Shell, files, web search, Gmail and Calendar, any MCP server.</td>
+  </tr>
+  <tr>
+    <td><b>📱 Phone-first</b><br>An installable PWA with push for done, failed and needs-approval.</td>
+    <td><b>🖥️ Your model</b><br>llama.cpp, Ollama or any OpenAI-compatible endpoint, on your machine.</td>
+    <td><b>💾 One directory</b><br>Everything durable lives in one folder: copy it and you've backed up.</td>
+  </tr>
+</table>
+
 ## What this is
 
 Agents keep real memory, run scheduled tasks, use your tools, and work from
@@ -74,6 +87,10 @@ before exposing anything.
 
 ### Memory and agents
 
+Every agent keeps a versioned memory you can read, plus its own persona, model, tools and secrets.
+
+<details><summary>Show all 8</summary>
+
 - **Versioned memory store** per agent, browsable in the Memory tab as a folder
   tree with a filter over it, or as a graph of the `[[links]]` between those files,
   with the history of what changed.
@@ -98,7 +115,13 @@ before exposing anything.
   runs; the agent's memory and its other conversations stay. It leaves every device's lists at
   once, and its bytes leave the disk when the app-server next starts.
 
+</details>
+
 ### Working from your phone
+
+An installable app where turns outlive the tab, push tells you what happened, and nothing is lost silently.
+
+<details><summary>Show all 9</summary>
 
 - **Installable PWA.** Add it to the home screen; it looks and behaves like a
   native app.
@@ -124,7 +147,13 @@ before exposing anything.
 - **Context gauge** showing how full the window is, including what the prompt
   cache absorbed.
 
+</details>
+
 ### Tools
+
+Web search, image generation, Google Workspace and any MCP server, with approvals and questions that reach any device.
+
+<details><summary>Show all 7</summary>
 
 - **Web search and page reading** as native tools, backed by a self-hosted
   SearXNG with a DuckDuckGo fallback. No API key, no per-search cost.
@@ -149,7 +178,13 @@ before exposing anything.
   appears as a card you answer or skip; the agent keeps working meanwhile, and
   the answer can come from any device.
 
+</details>
+
 ### Files and workspaces
+
+Each agent works in a real directory you can browse, upload to and trash from, with git built in.
+
+<details><summary>Show all 7</summary>
 
 - Every agent works in a **real directory** on the host, visible in a file
   browser with inline previews for images, PDFs and text.
@@ -170,7 +205,13 @@ before exposing anything.
   `AGENT_APPS_PUBLISHED=on` and pick the range with `AGENT_APP_PORTS`
   ([details](docs/CONFIGURATION.md)).
 
+</details>
+
 ### Automation and delegation
+
+Cron tasks, subagents, monitors and coding workers (Codex, Claude Code, remote pi) that keep going while you're away.
+
+<details><summary>Show all 10</summary>
 
 - **Scheduled tasks.** Cron-style jobs that fire into a conversation — "brief
   me every morning at 7" — whether or not anything is open.
@@ -207,6 +248,8 @@ before exposing anything.
   the ones the stack needs shipped in the image. Tap one in Settings → Global
   skills or Agent → Skills to read the `SKILL.md` the agent actually loads.
 
+</details>
+
 ### Channels
 
 - **Telegram.** Connect a bot in Settings and talk to your agents from a
@@ -233,6 +276,15 @@ to the app-server is owned by the backend, and browser sessions multiplex over
 it. That is what lets a phone background its tab without killing the turn.
 [`AGENTS.md`](AGENTS.md) is the internal engineering guide and explains this and
 the other load-bearing invariants.
+
+## Status and scope
+
+- **Single-user by design (v1).** One owner per install; there is no per-user
+  isolation, and agents are not walled off from each other.
+- **Local first.** No Letta Cloud account, and no cloud LLM required — cloud
+  providers are an option, not a dependency.
+- **Moving fast.** Releases are frequent; one that recreates the app-server (and
+  so drops a turn in flight) says so in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Requirements
 
@@ -283,6 +335,18 @@ app-server itself, once per host under the host's own prefix
 (`openrouter/<vendor>/<model>`), and you pick which of their models to show.
 
 For details on configuration, see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+
+### Upgrading
+
+```bash
+scripts/update.sh            # fetch tags, show what changed, ask, pull, restart
+scripts/update.sh --dry-run  # just show the newest release and what it brings
+scripts/update.sh <old-tag>  # roll back; the previous images are kept locally
+```
+
+It refuses a dirty checkout or a tag that is not on `origin/main`. A deploy
+manager that clones the stack itself does the same steps on its own — see
+[Production](docs/CONFIGURATION.md#production-any-compose-deploy-manager).
 
 ## Access and sign-in
 
