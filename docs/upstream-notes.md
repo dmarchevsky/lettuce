@@ -426,4 +426,10 @@ one. It is also why `scripts/image-budget-probe.ts` seeds six 300 KB pictures an
 live gate steps prove the bound at the largest payload this app-server will serve a conversation
 from, and the multi-megabyte case the ticket is about is proven offline against a real transcript
 (`--history <file>`). Re-measure the boundary before relying on it; it is a measured cliff, not a
-documented limit, and it may be about a single message's payload rather than a conversation's total.
+documented limit, and **it is not plain size**: a real conversation drawn by the images mod, 7.32 MB
+over 44 messages, answered its history read in 2.7 s on the operator's machine, while 3.15 MB of
+pictures injected as user `image` parts never answered here. So the cliff is probably about *how the
+picture arrived* — a user message's `source: base64` part (what a client attachment is) versus what
+`savePictures`/`external-tool-result` stores — and that is the thing to pin down before anyone
+concludes their drawn pictures cannot load. If they can be hung this way, a client attachment of a
+few megabytes is a way to make a conversation unreadable, which is a worse report than slow loading.
