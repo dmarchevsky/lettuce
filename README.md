@@ -1,18 +1,37 @@
 <p align="center">
-  <img src="lettuce.png" width="150" alt="Lettuce, a pixel-art lettuce in a red cape">
+  <img src="lettuce.png" width="160" alt="Lettuce, a pixel-art lettuce in a red cape">
 </p>
 
-# Lettuce
+<h1 align="center">Lettuce</h1>
+<h3 align="center">A self-hosted personal AI assistant you can actually live in.</h3>
+<p align="center">Real memory, scheduled tasks, real tools, from your phone. Your model, your machine, your data.</p>
 
-A self-hosted personal AI assistant you can actually live in. Agents keep real
-memory, run scheduled tasks, use your tools, and work from your phone — with
-your model running on your own machine and your data never leaving it.
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#quickstart"><b>Quickstart</b></a> ·
+  <a href="#access-and-sign-in">Access</a> ·
+  <a href="#where-your-data-lives">Data</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#development">Development</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/dmarchevsky/lettuce/releases/latest"><img src="https://img.shields.io/github/v/release/dmarchevsky/lettuce?label=release&color=4c9a2a" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dmarchevsky/lettuce" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/self--hosted-docker%20compose-2496ED?logo=docker&logoColor=white" alt="Self-hosted with Docker Compose">
+  <a href="https://buymeacoffee.com/dmarchevsky"><img src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+</p>
 
 <p align="center">
   <img src="docs/images/desktop-chat.png" width="900" alt="A conversation on desktop">
 </p>
 
 ## What this is
+
+Agents keep real memory, run scheduled tasks, use your tools, and work from
+your phone — with your model running on your own machine and your data never
+leaving it.
 
 This repo is the web app: a mobile-first progressive web app plus the backend
 that drives a [Letta](https://www.letta.com/) agent server. It is self-hosted
@@ -73,6 +92,11 @@ before exposing anything.
 - **Per-agent compaction.** Choose what happens when an agent fills its context — drop the
   oldest turns, or summarize them, in a separate request or inside the agent's own request
   (no extra summariser model needed) — in Agent → General.
+- **Thinking level per conversation.** The model sheet lists the thinking levels a model offers,
+  shows the one it runs at, and keeps it across a model switch that offers it.
+- **Delete a conversation.** ⋯ on a conversation → **Delete…** removes its transcript and tool
+  runs; the agent's memory and its other conversations stay. It leaves every device's lists at
+  once, and its bytes leave the disk when the app-server next starts.
 
 ### Working from your phone
 
@@ -110,7 +134,8 @@ before exposing anything.
   and keep them in its workspace. The same
   endpoint draws agent avatars from a description (Agent → Avatar → Draw).
 - **Gmail, Calendar, Tasks and Contacts** through your own Google OAuth grant, with a
-  permission level per service (e.g. mail read-only, calendar read-write).
+  permission level per service (e.g. mail read-only, calendar read-write). Agents can
+  reply all and forward, answer invitations, set an Out of Office window and manage task lists.
   Turning a level down revokes the token, and an allowed-recipients list limits whom agents
   can email or invite.
 - **GitHub pull-request watching** through the GitHub CLI.
@@ -141,8 +166,9 @@ before exposing anything.
   per-commit view of its changed files with +/− stats.
 - Both controls appear only in a folder that is inside a git repository, so a
   plain workspace shows no dead buttons.
-- Agents can **serve small web apps** on a published port range and hand you a
-  link.
+- Agents can **serve small web apps** and hand you a link — opt-in: set
+  `AGENT_APPS_PUBLISHED=on` and pick the range with `AGENT_APP_PORTS`
+  ([details](docs/CONFIGURATION.md)).
 
 ### Automation and delegation
 
@@ -178,12 +204,20 @@ before exposing anything.
   each one did, tool call by tool call, and whether it finished, failed, or stopped — from
   files on disk, so the transcript is still there after the app-server has restarted.
 - **Skills.** Reusable instructions at global, agent and project scope, with
-  the ones the stack needs shipped in the image.
+  the ones the stack needs shipped in the image. Tap one in Settings → Global
+  skills or Agent → Skills to read the `SKILL.md` the agent actually loads.
 
 ### Channels
 
 - **Telegram.** Connect a bot in Settings and talk to your agents from a
-  chat app; pair a chat to a specific agent and conversation.
+  chat app; pair a chat to a specific agent and conversation. The paired agent
+  can hand a job to the agent that owns it and post its answer back
+  ([docs → Telegram](docs/CONFIGURATION.md#telegram)).
+
+### Staying current
+
+- **Update check.** Settings → About says when a newer release exists — one
+  look at this repo's releases, at most every six hours, and it can be switched off.
 
 ## How it fits together
 
@@ -191,14 +225,14 @@ before exposing anything.
 browser ──WSS+cookie──> bff (Bun/Hono) ──one ws──> letta app-server
                               │                        ├── your model server (/v1)
                               │                        └── mods (native tools)
-                              └── sidecars: searxng, ddg-mcp, google-mcp, cloudflared
+                              └── sidecars: searxng, ddg-mcp, google-mcp, channel-gateway, cloudflared
 ```
 
 The BFF is a session multiplexer, not a proxy: exactly one upstream connection
 to the app-server is owned by the backend, and browser sessions multiplex over
 it. That is what lets a phone background its tab without killing the turn.
-`CLAUDE.md` is the internal engineering guide and explains this and the other
-load-bearing invariants.
+[`AGENTS.md`](AGENTS.md) is the internal engineering guide and explains this and
+the other load-bearing invariants.
 
 ## Requirements
 
@@ -234,7 +268,19 @@ Open `http://localhost:8090`.
 
 By default, the stack runs in **local mode**, which has no authentication — read the next section before putting it anywhere other than your own machine.
 
-To configure the model endpoint, go to Settings → Providers & models and **Add provider**: pick a type (llama.cpp, Ollama, LM Studio, an OpenAI-compatible endpoint, Anthropic, OpenAI, …), name it, and point it at the endpoint, and **Test** it before saving. The name becomes the model handle prefix (`llama 3b` → `llama-3b/<model>`), so you can add as many endpoints of one type as you have. An endpoint that needs more than a key — a Cloudflare Access service token, a proxy header — takes those extra request headers under **Custom headers** in the same form. OpenRouter, Together AI, Fireworks, Hugging Face, NVIDIA NIM, Vercel AI Gateway, Baseten and Groq are the exception: they name their models `vendor/model`, so the app-server connects them itself, once per host and under the host's own prefix (`openrouter/<vendor>/<model>`), and you pick which of their models to show.
+Then connect a model in Settings → Providers & models → **Add provider**:
+
+- **Pick a type** — llama.cpp, Ollama, LM Studio, any OpenAI-compatible endpoint,
+  Anthropic, OpenAI, … — point it at the endpoint and **Test** before saving.
+- **The name is the handle prefix** (`llama 3b` → `llama-3b/<model>`), so add as
+  many endpoints of one type as you have.
+- **Custom headers** carry what an endpoint needs beyond a key: a Cloudflare
+  Access service token, a proxy header.
+
+Aggregators that name models `vendor/model` (OpenRouter, Together AI, Fireworks,
+Hugging Face, NVIDIA NIM, Vercel AI Gateway, Baseten, Groq) are connected by the
+app-server itself, once per host under the host's own prefix
+(`openrouter/<vendor>/<model>`), and you pick which of their models to show.
 
 For details on configuration, see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
@@ -273,6 +319,7 @@ $LETTA_STATE_DIR/
   letta-home/     settings, global skills, CLI logins
   letta-data/     conversations and agent memory
   workspaces/     the directories agents work in
+  task-logs/      background subagent transcripts (Runs tab)
   tools/          the tools agents install
 ```
 
@@ -288,8 +335,10 @@ Back that one directory up and you have everything.
 - [`AGENTS.md`](AGENTS.md) — the internal engineering guide. `CLAUDE.md` is a
   symlink to it, and the task-scoped detail lives in
   [`.agents/skills/`](.agents/skills).
-- [`.pi/`](.pi) — the harness configuration the repo ships with: guardrails,
-  runbook prompts, and the size/anchor budget `bun run check-docs` enforces.
+- [`CHANGELOG.md`](CHANGELOG.md) — what each release changed, in plain words.
+- [`openspec/`](openspec) — the app's current behavior as checkable specs.
+- [`.dev-flow/project.md`](.dev-flow/project.md) — the dev-flow playbook: stage
+  gates and the safety rules every agent session runs under.
 
 ## Screenshots
 
@@ -320,6 +369,13 @@ Feature work runs through dev-flow (`flow start` → plan → implement → pre-
 worktree on a feature branch, and nothing is "done" until it is running in the container and you have
 tested it there. `.dev-flow/project.md` is the playbook and the safety-rule file: it asks you (or refuses
 outright) before worktree/branch removal, `gh pr merge`, and `docker compose … rm|down|stop`.
+
+## Support
+
+Lettuce is built in spare time. If it earns a place on your machine, a star on
+the repo, an issue with a rough edge you hit, or a coffee all help.
+
+<a href="https://buymeacoffee.com/dmarchevsky"><img src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
 
 ## License
 
