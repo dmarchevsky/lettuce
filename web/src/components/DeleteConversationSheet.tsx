@@ -25,6 +25,10 @@ interface Props {
  * and no typed confirmation: a conversation title is long, free-form and often duplicated, unlike
  * an agent's name, so echoing it proves nothing a mis-tap could not already have done — the row
  * being a deliberate ⋯ press is the safety, and this is the last look.
+ *
+ * The shape is the one `DeleteAgentSheet` sets: the amber line of what is lost, one quiet line of
+ * what is not, and nothing else. A confirmation is read under pressure, so it says the two facts
+ * that change a decision and leaves the rest to the toast.
  */
 export function DeleteConversationSheet({
   agents,
@@ -77,21 +81,16 @@ export function DeleteConversationSheet({
     >
       <p className="warning">
         Deleting <strong>{conversation.summary || conversation.id}</strong> removes its transcript —
-        every message and every tool run in it. This cannot be undone.
-      </p>
-      <p className="section-note">What is not touched</p>
-      <p className="section-copy">
-        {agentName}'s memory and its other conversations stay exactly as they are.
+        every message and tool run in it. This cannot be undone.
       </p>
       {responding ? (
-        <p className="section-copy">
-          {agentName} is responding in this conversation. Let the answer finish first — deleting
-          cannot stop it.
+        <p className="muted small">
+          {agentName} is still answering here, and deleting cannot stop it. Let the answer finish.
         </p>
       ) : (
-        <p className="section-copy">
-          The transcript leaves the disk the next time Lettuce restarts. Until then the conversation
-          is gone from every list and nothing can be sent to it.
+        <p className="muted small">
+          {agentName}'s memory and its other conversations stay as they are. The transcript leaves
+          the disk the next time Lettuce restarts.
         </p>
       )}
     </Sheet>

@@ -84,7 +84,7 @@ description: 'lettuce UI conventions that are ours: BFF-kept pin/archive lists a
   caller opens `DeleteConversationSheet`, which echoes the title (never typed — a title is long and
   duplicated often), says memory and the other conversations survive, and says the transcript leaves the
   disk on the next restart. A responding conversation keeps its row enabled and gets the reason with
-  Delete disabled (`is responding… deleting cannot stop it`), because the refusal is the BFF's, not the
+  Delete disabled (`…is still answering here, and deleting cannot stop it`), because the refusal is the BFF's, not the
   list's. Deleting what is open lands on another conversation of that agent's, as deleting an agent does.
 
 ## Phone (below 900px)

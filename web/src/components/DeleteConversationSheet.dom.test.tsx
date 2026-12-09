@@ -126,7 +126,7 @@ describe("DeleteConversationSheet", () => {
     await settle();
     // It says why, in the agent's name, and what stopping cannot do.
     expect(view.text(".sheet-body")).toContain(
-      "Grove is responding in this conversation. Let the answer finish first — deleting cannot stop it.",
+      "Grove is still answering here, and deleting cannot stop it. Let the answer finish.",
     );
     const del = view.button("Delete");
     expect(del?.disabled).toBe(true);
