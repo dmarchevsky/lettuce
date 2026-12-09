@@ -137,12 +137,29 @@ function isSkillFile(path: string): boolean {
   return (path.split("/").pop() ?? "").toUpperCase() === "SKILL.MD";
 }
 
+/** What a refused id is called, said in the grammar the sentence needs rather than by string arithmetic. */
+interface IdWords {
+  readonly required: string;
+  readonly nul: string;
+  readonly names: string;
+}
+const SKILL_ID: IdWords = {
+  required: "A skill id is required.",
+  nul: "The skill id contains a null byte.",
+  names: "a skill",
+};
+const AGENT_ID: IdWords = {
+  required: "An agent id is required.",
+  nul: "The agent id contains a null byte.",
+  names: "an agent",
+};
+
 /** The client-named `id` has to be a discovery id: a relative path fragment, never a path of its own. */
-function guardId(rawId: string, what = "skill id"): string {
-  if (!rawId || rawId.length > 256) throw new SkillContentRefusedError(`A ${what} is required.`);
-  if (rawId.includes("\0")) throw new SkillContentRefusedError(`The ${what} contains a null byte.`);
+function guardId(rawId: string, words: IdWords = SKILL_ID): string {
+  if (!rawId || rawId.length > 256) throw new SkillContentRefusedError(words.required);
+  if (rawId.includes("\0")) throw new SkillContentRefusedError(words.nul);
   if (posix.isAbsolute(rawId) || rawId.split("/").includes("..")) {
-    throw new SkillContentRefusedError(`"${rawId}" cannot name a ${what.replace(" id", "")}.`);
+    throw new SkillContentRefusedError(`"${rawId}" cannot name ${words.names}.`);
   }
   return rawId;
 }
@@ -183,7 +200,7 @@ export async function readSkillContent(
   // The same default the list route uses, so a query and the list it came from walk the same roots. The
   // agent id is guarded here too, not only on the route: it is interpolated into a root, and a `../`-shaped
   // one would widen that root to the filesystem instead of narrowing it.
-  const agentId = guardId(query.agentId, "agent id");
+  const agentId = guardId(query.agentId, AGENT_ID);
   const cwd = query.cwd ? posix.normalize(query.cwd) : `${WORKSPACE_ROOT}/${agentId}`;
   // `SkillCatalog.list` refuses a working directory outside the agent workspaces, and this guard is the same
   // rule rather than a second opinion: a caller that went straight here would otherwise get project roots

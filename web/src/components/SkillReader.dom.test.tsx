@@ -114,9 +114,11 @@ test("the truncation line appears only when the file was cut", async () => {
   );
   await settle();
 
-  // Outside the scroll region on purpose: a cut nobody can see reads as "this is the file".
-  expect(handle.text(".sheet-status")).toContain("64 KB");
-  expect(handle.text(".sheet-status")).toContain("411 KB");
+  // Outside the scroll region on purpose: a cut nobody can see reads as "this is the file". The spec quotes
+  // this sentence, so it is pinned whole rather than by the two numbers inside it.
+  expect(handle.text(".sheet-status")).toBe(
+    "Only its first 64 KB were read, of 411 KB in the file.",
+  );
   handle.unmount();
 });
 

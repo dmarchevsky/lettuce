@@ -70,10 +70,11 @@ test("pressing a row asks the BFF for that skill's content and opens the reader"
   await settle();
 
   expect(handle.all(".skill-item")).toHaveLength(1);
-  // The row is not an expander, it is the way into the file: it keeps its clamped one-line description and
-  // grows nothing when it is there to be read.
+  // The row is not an expander: one title, one clamped description, and the chevron that says a press
+  // opens something. The reader is where the rest of the description lives.
   expect(handle.find(".skill-desc")?.textContent).toBe("Serve apps");
-  expect(handle.all(".skill-item")[0]?.textContent).toContain("Serve apps");
+  expect(handle.all(".skill-main > *")).toHaveLength(2);
+  expect(handle.find(".skill-title .chevron")).not.toBe(null);
 
   const main = handle.find(".skill-main");
   if (!main) throw new Error("the skill row has no main button");
