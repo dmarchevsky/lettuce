@@ -89,12 +89,6 @@ interface PendingRequest {
   history?: true;
   /** Set only for `list_memory`; see `mergeMemoryChunk`. */
   memory?: MemoryAccumulator;
-  /**
-   * Set when the paged rescue already answered this request, so the answer that upstream is
-   * eventually going to send — if it ever sends one — is dropped instead of reaching the browser
-   * twice or being broadcast to everyone. See `armHistoryRescue`.
-   */
-  rescued?: boolean;
 }
 
 /** The chunks of a chunked `list_memory` stream, collected until `done`. */
@@ -157,6 +151,11 @@ const HISTORY_LOG_BYTES = 4_000_000;
 const HISTORY_RESCUE_AFTER_MS = 8_000;
 /** One page of a rescue read gets this long before it counts as too big and is halved. */
 const HISTORY_RESCUE_PAGE_MS = 20_000;
+/**
+ * How long the whole rescue may take. A browser waiting on this request gives up at its own timeout
+ * (120 s in `web/src/lib/session-client.ts`); reading past that spends app-server work on nobody.
+ */
+const HISTORY_RESCUE_BUDGET_MS = 100_000;
 
 /**
  * Ceiling on the requests one browser session may have in flight.
@@ -721,14 +720,6 @@ export class SessionRegistry {
       for (const session of this.sessions.values()) {
         const pending = session.pendingRequests.get(requestId);
         if (pending === undefined) continue;
-        if (pending.rescued) {
-          // Already answered from pages. This is the answer upstream may eventually send for the
-          // request that never came, and it goes nowhere: the browser must not see the transcript
-          // twice, and an unanswered id left in place would let this frame reach every session.
-          session.pendingRequests.delete(requestId);
-          this.inFlight.settle(requestId);
-          return;
-        }
         // A memory listing arrives as a chunk stream under one id; collect it
         // here instead of settling on the first chunk (see `mergeMemoryChunk`).
         if (pending.memory !== undefined && frame.type === "list_memory_response") {
@@ -856,7 +847,7 @@ export class SessionRegistry {
     if (!conversationId) return;
     const timer = setTimeout(() => {
       const pending = session.pendingRequests.get(requestId);
-      if (pending === undefined || pending.rescued) return;
+      if (pending === undefined) return;
       void this.rescueHistoryPage(session, requestId, pending, command, conversationId);
     }, this.historyRescueMs);
     // Never the reason the process stays alive.
@@ -878,7 +869,12 @@ export class SessionRegistry {
         conversationId,
         async (pageQuery) => {
           // The browser may have gone away, or upstream answered the original while pages were
-          // coming. Either way stop reading: every page of a heavy conversation is a real store read.
+          // coming. Either way stop reading: every page of a heavy conversation is a real store read,
+          // and `registry.remove` does not clear this session's pending entries, so identity alone
+          // would not notice a closed socket.
+          if (!this.sessions.has(session.id)) {
+            throw new HistoryAbortedError("the browser went away");
+          }
           if (session.pendingRequests.get(requestId) !== pending) {
             throw new HistoryAbortedError("no longer waiting for this history");
           }
@@ -895,6 +891,8 @@ export class SessionRegistry {
         },
         wanted,
         before,
+        // The browser gives up at its own timeout; reading past that is reading for nobody.
+        Date.now() + HISTORY_RESCUE_BUDGET_MS,
       );
       // Upstream may have answered the original in the meantime; then it owns the answer.
       if (session.pendingRequests.get(requestId) !== pending) return;
@@ -902,7 +900,6 @@ export class SessionRegistry {
       // stops a reconnect from re-sending the read that is known not to answer, and from calling a
       // conversation that is already on screen delivery-uncertain; marking the id internal is what
       // makes the doomed original — if it ever arrives — drop here instead of reaching every session.
-      pending.rescued = true;
       session.pendingRequests.delete(requestId);
       this.inFlight.settle(requestId);
       this.upstream.markInternal(requestId);

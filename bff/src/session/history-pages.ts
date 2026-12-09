@@ -23,7 +23,13 @@ export const RESCUE_MAX_PAGES = 200;
  * than this in the window is answered in pages *to the browser* too, by `has_more` and the cursor,
  * rather than assembled into a frame no phone can take (or no home server hold in memory).
  */
-export const RESCUE_MAX_BYTES = 4_000_000;
+export const RESCUE_MAX_BYTES = 2_000_000;
+
+/** The reply is cut at the message that crosses `RESCUE_MAX_BYTES`; its id is the next cursor. */
+function messageId(message: unknown): string | null {
+  const id = (message as { id?: unknown } | undefined)?.id;
+  return typeof id === "string" && id ? id : null;
+}
 
 /** Thrown by a fetcher that has been cancelled. Unlike a failed page it is never a reason to retry. */
 export class HistoryAbortedError extends Error {
@@ -79,6 +85,8 @@ export async function stitchHistoryPages(
   fetchPage: HistoryPageFetcher,
   want: number,
   before?: string | null,
+  /** Stop reading past this moment: a rescue that outlives the browser's own clock reads for nobody. */
+  deadlineAt?: number,
 ): Promise<StitchedHistory> {
   let limit = Math.max(1, Math.min(RESCUE_PAGE_LIMIT, want));
   let cursor = typeof before === "string" && before ? before : undefined;
@@ -90,22 +98,42 @@ export async function stitchHistoryPages(
   let capped = false;
 
   while (messages.length < want && pages < RESCUE_MAX_PAGES) {
+    if (deadlineAt !== undefined && Date.now() > deadlineAt) {
+      // Part of a window, and no claim that there is nothing older.
+      hasMore = true;
+      break;
+    }
     pages += 1;
     try {
       const page = await fetchPage({ limit, ...(cursor ? { before: cursor } : {}) });
       const batch = Array.isArray(page?.messages) ? page.messages : [];
-      messages.push(...batch);
-      bytes += JSON.stringify(batch).length;
       hasMore = page?.has_more === true;
-      nextBefore = typeof page?.next_before === "string" ? page.next_before : null;
-      if (batch.length === 0 || !hasMore) break;
-      if (bytes >= RESCUE_MAX_BYTES) {
-        // Enough for one screen, and the reply itself has to stay deliverable.
-        capped = true;
+      const pageCursor = typeof page?.next_before === "string" ? page.next_before : null;
+      // Keep only what still fits. Never cut the first page to nothing: a single oversized message
+      // is the case no page size can fix, and half a message helps nobody.
+      const kept: unknown[] = [];
+      for (const one of batch) {
+        const size = JSON.stringify(one).length + 2;
+        if (bytes > 0 && bytes + size > RESCUE_MAX_BYTES) {
+          capped = true;
+          break;
+        }
+        bytes += size;
+        kept.push(one);
+      }
+      messages.push(...kept);
+      if (capped) {
+        // The cursor of a cut page is the oldest message kept — which is exactly what upstream's
+        // own `next_before` is (`list-messages-handler.ts`: the oldest id of the page it sent).
+        hasMore = true;
+        nextBefore = messageId(kept.at(-1)) ?? pageCursor;
         break;
       }
+      nextBefore = pageCursor;
+      if (batch.length === 0 || !hasMore) break;
       if (nextBefore === null) {
-        // No cursor and more to come is upstream telling us it is done paging.
+        // No cursor and more to come is upstream telling us it is done paging. Without this the
+        // browser reads "more to come" with nowhere to continue and stops silently.
         hasMore = false;
         break;
       }

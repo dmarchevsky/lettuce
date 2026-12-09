@@ -1220,6 +1220,17 @@ export function useConversation(
           if (clearDelivery(transcriptRef.current, clientMessageId)) flushSync();
         },
         (cause: unknown) => {
+          // A refusal is a verdict with two things to say: the message never became a turn, and the
+          // BFF's own sentence says what to do about it. Neither belongs behind the generic "not
+          // sent" wording, which offers to resend a payload that will be refused again.
+          if ((cause as { code?: unknown } | undefined)?.code === "attachment_too_large") {
+            setError(errorMessage(cause));
+            if (markDelivery(transcriptRef.current, clientMessageId, "refused")) flushSync();
+            else resendableRef.current.delete(clientMessageId);
+            // Nothing is running because of a refusal: it was turned down before it left the BFF.
+            setProcessing(false);
+            return;
+          }
           const code = deliveryCode(cause);
           if (!code) {
             // No code, no verdict — so nothing is marked, and the payload goes with the verdict: there is

@@ -132,12 +132,27 @@ test("a stitched answer stops at the reply bound and hands the cursor back", asy
     { messages: [{ id: "m1", data: big }], has_more: true, next_before: "m1" },
   ]);
   const out = await stitchHistoryPages("conv-1", fetch, 100);
-  // Two pages of ~2 MB is already more than one reply should be; the third is not read.
-  expect(asked).toHaveLength(2);
+  // The reply is cut where it crosses the bound, so the second page is never read: one page of
+  // heavy messages is already the most one answer should be.
+  expect(asked).toHaveLength(1);
   expect(out.capped).toBe(true);
   expect(out.has_more).toBe(true);
-  expect(out.next_before).toBe("m2");
-  expect(out.bytes).toBeGreaterThanOrEqual(4_000_000 - 2_000_000);
+  // The cursor of a cut page is the oldest message kept — one 1 MB message fits, the second would
+  // cross the bound, so the reply is `m5` and the next page starts before it.
+  expect(out.messages).toHaveLength(1);
+  expect(out.next_before).toBe("m5");
+  expect(out.bytes).toBeLessThan(2_000_000 + 1_000_001);
+});
+
+test("a page that says more to come with no cursor is done, not stranded", async () => {
+  const big = "x".repeat(1_000_000);
+  const { fetch } = scripted([
+    { messages: [{ id: "m9", data: big }], has_more: true, next_before: null },
+  ]);
+  const out = await stitchHistoryPages("conv-1", fetch, 100);
+  // `has_more: true` with no cursor would leave the browser claiming more with nowhere to go.
+  expect(out.has_more).toBe(false);
+  expect(out.next_before).toBeNull();
 });
 
 test("a cancelled rescue stops at once instead of halving and trying again", async () => {
