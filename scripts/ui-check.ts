@@ -4914,7 +4914,8 @@ try {
     const setup = await open(browser, DESKTOP);
     const railAgents = setup.locator(".rail .rail-agent[data-agent-id]");
     await setup.waitForTimeout(2000);
-    if ((await railAgents.count()) === 0) {
+    const hadToCreate = (await railAgents.count()) === 0;
+    if (hadToCreate) {
       await setup.locator(".rail .rail-new").click();
       await setup.locator('.sheet-panel[aria-label="New agent"]').waitFor();
       await setup
@@ -4925,10 +4926,19 @@ try {
         .locator('.sheet-panel[aria-label="New agent"]')
         .waitFor({ state: "detached", timeout: 30_000 });
       await setup.waitForTimeout(2000);
+      // Left behind on purpose: a review instance is throwaway state, and the agent is
+      // also what makes the pane clickable for the human pass that follows this run.
+      console.log("  NOTE  created the agent `let28-reviewer` on this instance for the pass below");
     }
     check(
-      "an instance with no agent can be given one to read skills under",
-      (await railAgents.count()) > 0,
+      hadToCreate
+        ? "the agent this section created for itself is listed in the rail"
+        : "the instance already had an agent whose pane lists skills",
+      hadToCreate
+        ? (await setup
+            .locator(".rail .rail-agent[data-agent-id]", { hasText: "let28-reviewer" })
+            .count()) === 1
+        : (await railAgents.count()) > 0,
       await railAgents.count(),
     );
     await setup.close();
@@ -4941,7 +4951,9 @@ try {
       await openTab(page, "Agent");
       await page.waitForTimeout(400);
       if (!(await openSkillsSection(page))) {
-        console.log(`  SKIP  ${label}: the skills pane listed nothing — owed live`);
+        // A loud skip would green a step whose whole job is the reader: whoever selected
+        // this section selected it to be proved, so an empty pane fails the run instead.
+        check(`${label}: the skills pane listed skills to read`, false);
         await page.close();
         continue;
       }
@@ -5009,8 +5021,20 @@ try {
       await page.locator(".sheet .sheet-close").click();
       await page.waitForTimeout(400);
       check(
-        `${label}: the corner close gets out too`,
-        (await page.locator(".sheet").count()) === 0,
+        `${label}: the corner close gets out too, onto the list`,
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 0,
+      );
+      // The third way out is the one no glyph can stand for: the browser's Back, which
+      // the sheet takes as a dismissal rather than as a trip out of the app.
+      await bundledRow.click();
+      await page.locator(".sheet .sheet-panel").waitFor();
+      await page.goBack();
+      await page.waitForTimeout(600);
+      check(
+        `${label}: Back dismisses the reader and stays on the skills pane`,
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 0,
       );
       await page.close();
     }
