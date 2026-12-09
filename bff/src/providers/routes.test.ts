@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import type { ContextSizer } from "../session/context-size.ts";
+import type { DefaultModelStore } from "./default-model.ts";
+import type { FallbackMove } from "./fallback.ts";
+import type { ReconciledProvider } from "./reconcile.ts";
 import { type ProviderRouteDeps, registerProviderRoutes } from "./routes.ts";
 import type { ProviderSight } from "./sight.ts";
 import { ModelCapsStore } from "./store.ts";
@@ -36,6 +39,9 @@ async function setup(
     connectError?: string;
     /** Base URLs the app-server holds for a connection (`connected.base_url`). */
     bases?: Record<string, string>;
+    /** What the refresh pass returns, and what the fallback pass moves. */
+    reconcile?: ReconciledProvider[];
+    moves?: FallbackMove[];
   } = {},
 ) {
   const modelCaps = new ModelCapsStore(
@@ -45,11 +51,22 @@ async function setup(
   const connects: { providerId: string; fields: Record<string, string> }[] = [];
   /** Every connect and disconnect, in order. */
   const calls: string[] = [];
+  /** Why the fallback pass ran, and the handle it was set to. */
+  const heals: string[] = [];
+  let defaultHandle: string | null = null;
   let refreshes = 0;
   const sight = {
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
     baseUrlFor: (prefix: string) => overrides.bases?.[prefix],
     servedModels: (prefix: string) => overrides.served?.[prefix]?.map((id) => ({ id })),
+    isLoaded: () => true,
+    servedSnapshot: () =>
+      new Map(
+        Object.entries(overrides.served ?? {}).map(([prefix, ids]) => [
+          prefix,
+          ids.map((id) => ({ id })),
+        ]),
+      ),
     refresh: async () => {
       refreshes += 1;
     },
@@ -69,10 +86,33 @@ async function setup(
       calls.push(`disconnect ${providerId}`);
     },
     readDiagnostics: async () => overrides.diagnostics ?? null,
+    defaults: {
+      get: () => defaultHandle,
+      set: (handle: string | null) => {
+        const changed = handle !== defaultHandle;
+        defaultHandle = handle;
+        return changed;
+      },
+    } as unknown as DefaultModelStore,
+    fallback: {
+      heal: async (reason) => {
+        heals.push(reason);
+        return overrides.moves ?? [];
+      },
+    },
+    reconcile: async () => overrides.reconcile ?? [],
   };
   const app = new Hono<TestEnv>();
   registerProviderRoutes(app, deps);
-  return { app, modelCaps, connects, calls, refreshes: () => refreshes };
+  return {
+    app,
+    modelCaps,
+    connects,
+    calls,
+    heals,
+    refreshes: () => refreshes,
+    defaultModel: () => defaultHandle,
+  };
 }
 
 function send(app: Hono<TestEnv>, method: string, path: string, body?: unknown) {
@@ -521,5 +561,82 @@ describe("POST /api/providers/models — the stored key stays with its endpoint"
     const { sent } = await probeWith({ baseUrl: "https://other.example/v1", apiKey: "typed" });
     expect(sent).toContain("typed");
     expect(sent).not.toContain("stored-secret");
+  });
+});
+
+describe("POST /api/providers/refresh — the answer is the point", () => {
+  test("says what the endpoint changed and counts what the default moved", async () => {
+    const { app, heals } = await setup({
+      reconcile: [{ prefix: "llm", name: "llm", added: ["beta"], removed: ["alpha"] }],
+      moves: [{ scope: "agent:agent-1", from: "llm/alpha", to: "llm/beta" }],
+    });
+    const response = await send(app, "POST", "/api/providers/refresh");
+    expect(response.status).toBe(200);
+    const json = (await response.json()) as { providers: unknown[]; moved: number; mod: string };
+    expect(json.providers).toEqual([
+      { prefix: "llm", name: "llm", added: ["beta"], removed: ["alpha"] },
+    ]);
+    expect(json.moved).toBe(1);
+    // Something changed, so the mod was re-rendered once for the whole pass …
+    expect(json.mod).toBe("reloaded");
+    // … and the fallback got its chance in the same breath, not on a timer.
+    expect(heals).toEqual(["model refresh"]);
+  });
+
+  test("a pass that changed nothing re-renders nothing and moves nobody", async () => {
+    const { app, heals } = await setup({
+      reconcile: [{ prefix: "llm", name: "llm", added: [], removed: [] }],
+    });
+    const json = (await (await send(app, "POST", "/api/providers/refresh")).json()) as {
+      moved: number;
+      mod: string;
+    };
+    expect(json.mod).toBe("unchanged");
+    expect(json.moved).toBe(0);
+    expect(heals).toEqual([]);
+  });
+});
+
+describe("The default model", () => {
+  test("is stored only when an endpoint serves it, and then gets to work", async () => {
+    const { app, defaultModel, heals } = await setup({
+      served: { llm: ["beta"] },
+      moves: [{ scope: "agent:agent-1", from: "llm/alpha", to: "llm/beta" }],
+    });
+    const response = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ default: "llm/beta", moved: 1 });
+    expect(defaultModel()).toBe("llm/beta");
+    expect(heals).toEqual(["default model set"]);
+
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModel: string | null;
+    };
+    expect(list.defaultModel).toBe("llm/beta");
+  });
+
+  test("a default naming a handle nothing serves is refused and the previous one stands", async () => {
+    const { app, defaultModel, heals } = await setup({ served: { llm: ["beta"] } });
+    await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+
+    const refused = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/gone" });
+    expect(refused.status).toBe(409);
+    // The wording is the operator's: it has to say what is wrong with *that* model.
+    expect(await refused.text()).toContain("not served");
+    expect(
+      (await send(app, "PUT", "/api/providers/default-model", { handle: "nonsense" })).status,
+    ).toBe(400);
+    expect(defaultModel()).toBe("llm/beta");
+    expect(heals).toEqual(["default model set"]);
+  });
+
+  test("clearing it is allowed and moves nobody", async () => {
+    const { app, defaultModel } = await setup({ served: { llm: ["beta"] } });
+    await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+    const json = (await (
+      await send(app, "PUT", "/api/providers/default-model", { handle: "" })
+    ).json()) as { default: string | null };
+    expect(json.default).toBeNull();
+    expect(defaultModel()).toBeNull();
   });
 });

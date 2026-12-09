@@ -16,6 +16,10 @@ import type { Context, Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import type { ContextSizer } from "../session/context-size.ts";
+import type { DefaultModelStore } from "./default-model.ts";
+import type { FallbackMove } from "./fallback.ts";
+import { isHandleServed } from "./fallback.ts";
+import { type ReconciledProvider, reconcileChanged } from "./reconcile.ts";
 import {
   type ParsedProvider,
   PROVIDER_TYPES,
@@ -47,6 +51,15 @@ export interface ProviderRouteDeps {
   disconnect: (providerId: string) => Promise<void>;
   /** letta-code's mod diagnostics report (`MOD_DIAGNOSTICS_PATH`), or null. */
   readDiagnostics: () => Promise<string | null>;
+  /** The fallback handle (`providers/default-model.ts`). */
+  defaults: DefaultModelStore;
+  /**
+   * Moves scopes off models that stopped existing (`providers/fallback.ts`). Only
+   * `heal` is asked of it here, so the route is not tied to the class behind it.
+   */
+  fallback: { heal(reason: string): Promise<FallbackMove[]> };
+  /** One pass over every provider's endpoint (`providers/reconcile.ts`). */
+  reconcile: () => Promise<ReconciledProvider[]>;
 }
 
 /**
@@ -86,6 +99,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     connect,
     disconnect,
     readDiagnostics,
+    defaults,
+    fallback,
+    reconcile,
   } = deps;
 
   // What the operator declares about models behind endpoints that report no
@@ -210,7 +226,8 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         ];
       }),
     );
-    return c.json({ types: PROVIDER_TYPES, providers, connections });
+    // The fallback handle, so the pane renders it without a second request.
+    return c.json({ types: PROVIDER_TYPES, providers, connections, defaultModel: defaults.get() });
   });
 
   // The models picked from a connection the app-server holds. What is stored is the
@@ -282,11 +299,15 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     // Nothing here declares what a model can do — vision, reasoning and the real
     // context window are per model and set on the model, so a save here must not
     // write (or flatten) a single capability.
+    // Models this edit no longer lists: any agent left pointing at one of them is
+    // moved to the default, off the response's way (`providers/fallback.ts`).
+    const dropped = (stored?.models ?? []).filter((id) => !parsed.models.includes(id));
     const reloadStarted = Date.now();
     const mod = await resyncMods("Settings → providers", {
       refreshCatalog: false,
       refreshProviders: true,
     }).catch(() => null);
+    if (dropped.length > 0) void fallback.heal("provider edited").catch(() => {});
     // A reload answers success even when the app-server refused the registration;
     // only its diagnostics report says so, and only one written by this reload counts.
     const loadError =
@@ -392,6 +413,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       refreshCatalog: false,
       refreshProviders: true,
     }).catch(() => null);
+    // Every agent on one of its models is now pointing at nothing. Their moves are
+    // logged, not returned: removing one provider should not wait on a list.
+    if (removed) void fallback.heal("provider removed").catch(() => {});
     return c.json({ removed, mod: mod ?? "failed" });
   });
 
@@ -489,5 +513,57 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     } catch (error) {
       return c.text(providerText(error), 400);
     }
+  });
+
+  /**
+   * "Refresh models": ask every provider's endpoint what it serves now, and make
+   * what is published match (`providers/reconcile.ts`). Read-only for a provider
+   * whose endpoint does not answer, and it says so — the answer is the point.
+   */
+  app.post("/api/providers/refresh", async (c) => {
+    if (!isReady()) return c.text("App-server is not connected", 503);
+    let results: ReconciledProvider[];
+    try {
+      results = await reconcile();
+    } catch (error) {
+      return c.text(providerText(error), 500);
+    }
+    const changed = reconcileChanged(results);
+    const mod = changed
+      ? ((await resyncMods("Settings → providers", {
+          refreshCatalog: false,
+          refreshProviders: true,
+        }).catch(() => null)) ?? "failed")
+      : "unchanged";
+    // A refresh is the one moment we know a model went away for a reason we can
+    // name, so it is also when the default gets to do its work — and how many
+    // agents it moved belongs in the same report.
+    const moved = changed ? await fallback.heal("model refresh").catch(() => []) : [];
+    return c.json({ providers: results, moved: moved.length, mod });
+  });
+
+  /**
+   * The fallback handle. Setting one moves every agent already stranded on a model
+   * that this process watched disappear — which is the whole reason the handle is
+   * refused unless the served mirror has it: a default nothing serves turns every
+   * future fallback into a no-op that answered success.
+   */
+  app.put("/api/providers/default-model", async (c) => {
+    if (!isReady()) return c.text("App-server is not connected", 503);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const handle = typeof body?.handle === "string" ? body.handle.trim() : "";
+    if (handle === "") {
+      defaults.set(null);
+      return c.json({ default: null, moved: 0 });
+    }
+    if (!handle.includes("/")) {
+      return c.text('A model must be picked from the list ("provider/model")', 400);
+    }
+    if (!isHandleServed(providerSight, handle)) {
+      return c.text(`${handle} is not served by any connected endpoint right now`, 409);
+    }
+    const changed = defaults.set(handle);
+    const moved = changed ? await fallback.heal("default model set").catch(() => []) : [];
+    return c.json({ default: handle, moved: moved.length });
   });
 }
