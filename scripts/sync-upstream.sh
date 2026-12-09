@@ -143,6 +143,14 @@ BEHAVIOR_FILES=(
   # agent to use, and the call bff/src/codex/policy-mod.ts guards. Silent here means the steer path
   # moved without a word.
   "src/tools/impl/send-agent-message.ts"
+  # Three more that the skill's table leans on but this list did not watch — 0.34.93..98 moved all
+  # three and the script filed them as unchanged: the Claude worker's stream-json spawn (the shim's
+  # argv and `system/init` contract), the tool-execution prep that carries the script-approval
+  # callback and the external-tool agent scope, and the file that decides whether a script may reach
+  # an approval-gated tool at all or refuses it outright.
+  "src/tools/impl/claude-stream-session.ts"
+  "src/tools/toolset.ts"
+  "src/tools/script-tool-scope.ts"
 )
 
 # The connections serve the catalog bundled in this package: which hosts name
