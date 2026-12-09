@@ -14,10 +14,12 @@ import type { ImagesServerApi } from "./settings.ts";
 
 export const IMAGES_MOD_PATH = `${MODS_DIR}/lettuce-images.mjs`;
 /**
- * v2: `generate_image` gains the stable-diffusion.cpp parameters and a second
+ * v2: `generate_image` gained the stable-diffusion.cpp parameters and a second
  * tool (`image_models`) when the endpoint is an sd.cpp server.
+ * v3: the picture that comes back is a preview of what was drawn, not the file
+ * (LET-29) — the shape of the BFF's answer changed, so the mod changes with it.
  */
-export const IMAGES_MOD_VERSION = 2;
+export const IMAGES_MOD_VERSION = 3;
 
 const GENERATE_DESCRIPTION =
   "Draw an image from a text description and get the picture back, so you can look at what it made. " +
@@ -26,8 +28,8 @@ const GENERATE_DESCRIPTION =
   "1024x768, 768x1024 and 1536x1024 are common on OpenAI-compatible servers; if one is refused the error " +
   "says what that server takes, so change `size` and try again. " +
   "You can see the result — look at it and refine the prompt instead of guessing whether it worked. " +
-  "Each picture is also saved under `generated/` in your workspace, so it survives in Files and you can " +
-  "link it from prose with a markdown image link.";
+  "What you are shown is a preview: each picture is also saved full-resolution under `generated/` in your " +
+  "workspace, so it survives in Files and you can link it from prose with a markdown image link.";
 
 const SD_SUFFIX =
   " This server is a stable-diffusion.cpp host: it also takes negative_prompt, steps, cfg, sampler, " +

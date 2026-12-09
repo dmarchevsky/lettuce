@@ -123,6 +123,12 @@ function mediaTypeOf(file) {
 // letta-code as image content, which is what lets the model look at its own
 // drawing. A mod return may be a content array (mods/types ModToolRunResult);
 // upstream forwards those parts to Letta as real image message parts.
+//
+// What goes back is the PREVIEW when the BFF sent one (preview_b64); what is
+// written to disk is always the full picture (b64). The content part is stored
+// in the conversation and replayed on every later history load, so sending the
+// whole high-resolution PNG back is what made a picture-heavy conversation
+// unreadable (LET-29). The file keeps every pixel.
 async function savePictures(body, ctx) {
   const fs = await import("node:fs");
   const path = await import("node:path");
@@ -138,13 +144,20 @@ async function savePictures(body, ctx) {
     }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, Buffer.from(image.b64, "base64"));
-    saved.push({ dest: dest, b64: image.b64 });
+    saved.push({
+      dest: dest,
+      b64: image.b64,
+      preview: typeof image.preview_b64 === "string" ? image.preview_b64 : null,
+      previewType: typeof image.preview_media_type === "string" ? image.preview_media_type : null,
+    });
   }
   const text = notes.length ? body.text + "\\n" + notes.join("\\n") : body.text;
   if (saved.length === 0) return text;
   const parts = [{ type: "text", text: text }];
   for (const one of saved) {
-    parts.push({ type: "image", source: { type: "base64", media_type: mediaTypeOf(one.dest), data: one.b64 } });
+    const data = one.preview || one.b64;
+    const mediaType = one.preview ? one.previewType || "image/jpeg" : mediaTypeOf(one.dest);
+    parts.push({ type: "image", source: { type: "base64", media_type: mediaType, data: data } });
   }
   return parts;
 }

@@ -16,8 +16,19 @@ export interface ToolAnswer {
    * path to /work) **and** returns them to letta-code as image content, so the
    * picture is in the conversation as a persisted message part — which is what
    * lets a vision-capable model look at its own drawing and iterate.
+   *
+   * `b64` is the file's bytes; `preview_b64`, when present, is what goes back to
+   * letta-code instead. They are not the same picture on purpose (LET-29): the
+   * full-resolution PNG is the thing a person keeps, and the small jpeg is the
+   * thing every later history replay has to carry. A caller that gets only `b64`
+   * is being told the picture was already small enough to travel.
    */
-  images?: { b64: string; path: string }[];
+  images?: {
+    b64: string;
+    path: string;
+    preview_b64?: string;
+    preview_media_type?: string;
+  }[];
 }
 
 /** Who is calling, as the mod reported it. */

@@ -20,6 +20,7 @@ import {
   endpointFromSettings,
   type ImageFetch,
 } from "./client.ts";
+import { makePreview, previewIsNeeded } from "./preview.ts";
 import { probeSdCpp } from "./sdcpp.ts";
 import {
   applyImagesSettingsUpdate,
@@ -309,6 +310,11 @@ function describe(
  * The answer carries `images` (b64 + workspace-relative path) rather than the
  * bytes inline: the mod runs inside the agent's workspace and is the only one
  * who can write there, and it also turns them into image content for letta-code.
+ *
+ * Since LET-29 the bytes it turns into content are a **preview** of the picture,
+ * not the picture: what was stored rode every later history replay, and a
+ * conversation that drew pictures ten times stopped opening at all. `b64` is
+ * still the file's bytes; `preview_b64` is what the conversation keeps.
  */
 export async function generateImageTool(
   args: Record<string, unknown>,
@@ -330,6 +336,8 @@ export async function generateImageTool(
     );
   }
   const size = parsed.size ?? settings.size ?? null;
+  /** Pictures the mod was given whole because no preview could be built for them. */
+  const unpreviewed: string[] = [];
   const request: DrawRequest & SdCall = {
     prompt: parsed.prompt,
     size: size ?? undefined,
@@ -354,16 +362,37 @@ export async function generateImageTool(
   }
 
   const slug = slugifyPrompt(parsed.prompt);
-  const images = result.images.map((image, index) => ({
-    b64: image.b64,
-    path: `${SAVE_DIR}/${slug}-${index + 1}.${IMAGE_EXTENSIONS[image.mediaType] ?? "png"}`,
-  }));
+  const images = await Promise.all(
+    result.images.map(async (image, index) => {
+      const path = `${SAVE_DIR}/${slug}-${index + 1}.${IMAGE_EXTENSIONS[image.mediaType] ?? "png"}`;
+      const raw = Buffer.from(image.b64, "base64");
+      const entry: NonNullable<ToolAnswer["images"]>[number] = { b64: image.b64, path };
+      if (previewIsNeeded(raw.length)) {
+        const preview = await makePreview(raw);
+        if (preview) {
+          entry.preview_b64 = preview.b64;
+          entry.preview_media_type = preview.mediaType;
+        } else {
+          unpreviewed.push(path);
+        }
+      }
+      return entry;
+    }),
+  );
   const text = [
     `${describe(result.images, size, parsed.seed, params)}.`,
     `Saved to ${images.map((image) => image.path).join(", ")}.`,
     // Facts only. Telling the model to look at the pictures it can see, or that
     // they are saved where Files can reach them, is the tool description's job
     // (`mod.ts`); here the same sentence is what a person reads in the transcript.
+    // A picture that could not be previewed is the one case where the answer has
+    // to explain itself: it is in the conversation whole, and that costs the next
+    // reload, so say which one rather than let anyone wonder why it is huge.
+    ...(unpreviewed.length
+      ? [
+          `No preview could be made for ${unpreviewed.join(", ")}; the full picture travels in its place.`,
+        ]
+      : []),
   ].join(" ");
   return { text, isError: false, images };
 }
