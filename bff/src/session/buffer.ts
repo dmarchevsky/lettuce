@@ -81,6 +81,23 @@ export class FrameBuffer {
   }
 
   /**
+   * Forget every buffered frame of one scope — a conversation that has been deleted. Replay is
+   * how a reconnect catches up, and replaying a deleted conversation's transcript to a stale tab
+   * would put it back on screen; a hole in the ring is already a thing `replayFrom` tolerates.
+   */
+  dropScope(scopeKey: string): number {
+    let dropped = 0;
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const entry = this.slots[i];
+      if (entry && entry.scopeKey === scopeKey) {
+        this.slots[i] = undefined;
+        dropped += 1;
+      }
+    }
+    return dropped;
+  }
+
+  /**
    * Frames newer than `fromSeq`, optionally narrowed to a set of scopes.
    * `fromSeq === null` means a fresh client with no prior state: nothing to
    * replay, and no resync needed.

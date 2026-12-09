@@ -41,6 +41,12 @@ export interface SessionApi {
   activeScopes: ReadonlySet<string>;
   /** Agents with at least one conversation in `activeScopes`. */
   activeAgentIds: ReadonlySet<string>;
+  /**
+   * A counter that rises with each deletion the BFF announced, here or on any other device.
+   * Consumers re-read the deletion record when it moves — see
+   * `web/src/lib/conversation-deletions.ts`; the frame is a nudge, the record is the truth.
+   */
+  deletionPulse: number;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -51,6 +57,13 @@ export function useSession(enabled: boolean): SessionApi {
   const [appServerInfo, setAppServerInfo] = useState<AppServerInfo | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [active, setActive] = useState<RuntimeScope[]>([]);
+  /**
+   * A count of the deletions the BFF has announced, here or on another device — counter-shaped
+   * rather than the id alone so two deletes in a row each count as news, and a nudge rather than
+   * the data: the record at `GET /api/conversations/deleted` is the truth, and re-reading it is
+   * also what stops a retired record from hiding a conversation that has taken the reused id.
+   */
+  const [deletionPulse, setDeletionPulse] = useState(0);
 
   const clientRef = useRef<SessionClient | null>(null);
   const frameHandlers = useRef(new Set<(frame: SequencedFrame) => void>());
@@ -75,6 +88,11 @@ export function useSession(enabled: boolean): SessionApi {
       onAppServerInfo: (info) => setAppServerInfo(info),
       onError: (error) => setLastError(error.message),
       onActivity: (next) => setActive(next),
+      onConversationDeleted: () => {
+        // The id is deliberately dropped: which conversation went is what the record says, and the
+        // record is re-read anyway so a retirement and a fresh deletion are treated alike.
+        setDeletionPulse((n) => n + 1);
+      },
       onPiProgress: (facts) => applyPiProgressFrame(facts),
       // The reload is what takes the page through Cloudflare Access's login —
       // the manual refresh that used to be the only way out. Only while
@@ -162,6 +180,7 @@ export function useSession(enabled: boolean): SessionApi {
       clearError,
       activeScopes,
       activeAgentIds,
+      deletionPulse,
     }),
     [
       link,
@@ -178,6 +197,7 @@ export function useSession(enabled: boolean): SessionApi {
       clearError,
       activeScopes,
       activeAgentIds,
+      deletionPulse,
     ],
   );
 }

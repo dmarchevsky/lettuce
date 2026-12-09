@@ -221,3 +221,23 @@ describe("compaction and the gauge", () => {
     expect(restarted.get(key).current).toBeNull();
   });
 });
+
+describe("dropping a scope", () => {
+  test("a scope's usage can be dropped", () => {
+    const saved: Record<string, TurnUsageRecord>[] = [];
+    const disk = {
+      load: () => ({}),
+      save: (records: Record<string, TurnUsageRecord>) => saved.push(records),
+    };
+    const usage = new TurnUsageLog(() => new Date(), disk);
+    usage.observe(finished("conv-1", { prompt: 100, completion: 5 }));
+    usage.observe(finished("conv-2", { prompt: 200, completion: 7 }));
+    expect(usage.forget(key)).toBe(true);
+    expect(usage.get(key)).toEqual({ last: null, current: null });
+    // The record on disk goes with it: the file is keyed by scope and a conversation id is handed
+    // out again after a delete, so what survives would read as the next conversation's history.
+    expect(saved.at(-1)?.[key]).toBeUndefined();
+    expect(saved.at(-1)?.[scopeKeyOf("agent-1", "conv-2")]).toBeDefined();
+    expect(usage.forget(key)).toBe(false);
+  });
+});

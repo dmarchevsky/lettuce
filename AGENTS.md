@@ -170,6 +170,15 @@ files and traps.
 - **Conversations have a native `archived` field** (`conversation_update {body:{archived}}`), but
   `conversation_list` ignores an `archived` filter, so the list is filtered client-side. Rename =
   `conversation_update {body:{summary}}`; a fresh conversation has `summary: null`.
+- **Deleting a conversation is ours, and it is not instantaneous.** The protocol has no
+  `conversation_delete` (upstream refused it — docs/upstream-notes.md#no-conversation-delete), so
+  the BFF records the id and queues a marker in `$LETTA_STATE_DIR/purge-queue`; the app-server
+  container's own start-up step removes the transcript before its store scans the tree
+  (`bff/src/conversations/deletions.ts`, `docker/codex/app-server-entrypoint.sh`). Deleting under
+  the running process would leave a live ghost: the store lists from a one-shot scan. Until the bytes
+  leave, the conversation is gone because the BFF says so: a list answer is narrowed before any
+  browser sees it, a command naming it is refused, and every
+  session is nudged to refetch with `__bff_conversation_deleted`.
 - **`create_agent` presets** are exactly `memo | tutorial | blank | linus | kawaii`; no `default`.
 
 ## Git workflow

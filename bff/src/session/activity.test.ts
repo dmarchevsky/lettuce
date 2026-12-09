@@ -59,3 +59,16 @@ describe("ActivityTracker", () => {
     expect(tracker.snapshot()).toEqual([]);
   });
 });
+
+describe("dropping a scope", () => {
+  test("a scope the app-server reports as processing is active", () => {
+    const tracker = new ActivityTracker();
+    expect(tracker.observe(status(true))).toBe(true);
+    expect(tracker.snapshot()).toEqual([scope]);
+    // A device with this conversation closed still sees it: the set is the whole app-server's,
+    // which is why the delete refusal can see a cron or Telegram turn nobody has open.
+    expect(tracker.forget("agent-1::conv-1")).toBe(true);
+    expect(tracker.snapshot()).toEqual([]);
+    expect(tracker.forget("agent-1::conv-1")).toBe(false);
+  });
+});

@@ -56,6 +56,15 @@ export class ActivityTracker {
     return true;
   }
 
+  /**
+   * Forget one conversation, because it has been deleted. Its turn may still be running inside
+   * the app-server — the deletion refused only when nothing was in flight — but no device should
+   * keep being told it is, and its id may be handed to a later conversation.
+   */
+  forget(scopeKey: string): boolean {
+    return this.active.delete(scopeKey);
+  }
+
   snapshot(): ActiveScope[] {
     return [...this.active].map((key) => {
       const [agent_id, conversation_id] = parseScopeKey(key);

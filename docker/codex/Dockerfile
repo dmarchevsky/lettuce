@@ -51,6 +51,16 @@ RUN npm install --global --prefix /opt/claude-code "@anthropic-ai/claude-code@${
 COPY spawn-diagnostics.cjs /opt/lettuce/spawn-diagnostics.cjs
 ENV NODE_OPTIONS="--require /opt/lettuce/spawn-diagnostics.cjs"
 
+# The start-up step that removes conversations the app has asked to delete, then execs the
+# real command (compose prefixes it onto `command:`, so the base image's own entrypoint still
+# runs first and PID 1 stays `letta server`). It has to run here rather than in the BFF because
+# the local backend's conversation list is a cache filled by a one-shot directory scan: a
+# directory removed while the server runs keeps being listed and any write re-creates it, so
+# the only moment a delete can be honest is before the store first reads the tree. See the
+# header of the script itself, and docs/upstream-notes.md#no-conversation-delete.
+COPY app-server-entrypoint.sh /opt/lettuce/app-server-entrypoint.sh
+RUN chmod 755 /opt/lettuce/app-server-entrypoint.sh
+
 # letta-code's self-updater, off. Every `letta` process without a subcommand
 # (the reflection and other subagents the server spawns, an agent shell running
 # `letta -p`) otherwise runs `npm install -g @letta-ai/letta-code@latest` here

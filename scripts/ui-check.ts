@@ -120,6 +120,7 @@ const SECTION_TITLES = [
   "Memory link graph",
   "Form controls share one height",
   "Sidebar conversation menu",
+  "Delete conversation",
   "Agent model sheet",
   "Remote pi runs (seeded)",
 ];
@@ -4716,6 +4717,189 @@ try {
       (await page.locator(".sidebar .switcher-menu").count()) === 0,
     );
     await shot(page, "desktop-sidebar-menu");
+    await page.close();
+  }
+
+  // Deleting a conversation, in a real browser at the width where it is easiest to
+  // hit by accident. The app-server has no delete verb, so what this proves end to
+  // end is the half the browser can see: the verb exists, it asks once and says what
+  // it takes, the conversation leaves every list, and it does not come back on a
+  // reload — which is the deletion record working, not the files being gone (those
+  // wait for the app-server's next start, and the sheet says so).
+  if (await go("Delete conversation")) {
+    const page = await open(browser, PHONE);
+    const switcherButton = page.locator(".topbar .where-avatar");
+    const openList = async () => {
+      // Idempotent, and tolerant of the drawer winning the race: several paths leave it open (the
+      // sheet closing over it, the app opening it when the open conversation goes away), and a rail
+      // click into an open modal dialog is an intercepted click, not a closed drawer.
+      if ((await page.locator(".switcher").count()) > 0) return;
+      try {
+        await switcherButton.click({ timeout: 5_000 });
+      } catch {
+        await page.locator(".switcher").waitFor({ timeout: 5_000 });
+        return;
+      }
+      await page.locator(".switcher").waitFor({ timeout: 8_000 });
+    };
+    // A fresh review instance has no agent at all, and this section needs a conversation of its
+    // own to delete — so both are made the way a person makes them, with the switcher's New cards.
+    await openList();
+    if ((await page.locator(".switcher-agents .switcher-card.agent").count()) === 0) {
+      const stamp = Date.now();
+      await page.locator(".switcher-new", { hasText: "New agent" }).click();
+      const editor = page.locator('.sheet-panel[aria-label="New agent"]');
+      await editor.waitFor({ timeout: 8_000 });
+      await editor.locator(".field input").first().fill(`ui-check delete ${stamp}`);
+      await editor.locator(".sheet-actions .button", { hasText: "Create" }).click();
+      const gotOne = await page
+        .waitForFunction(
+          () => document.querySelectorAll(".switcher-agents .switcher-card.agent").length > 0,
+          undefined,
+          { timeout: 20_000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+      check("New agent makes an agent to work with", gotOne);
+      await openList().catch(() => undefined);
+    }
+    await page.locator(".switcher-new", { hasText: "New conversation" }).first().click();
+    // Making one closes the drawer, and which conversations a reopened drawer shows depends on its
+    // folding, so the proof it worked is not a row count: it is the drawer coming back with the new,
+    // untitled conversation marked open — which is what the two checks below read.
+    await page.waitForFunction(() => !document.querySelector(".switcher"), undefined, {
+      timeout: 15_000,
+    });
+    await openList();
+    // The new conversation is the open one, so it is the card marked selected.
+    const mine = page.locator(".switcher-card.conversation.selected").first();
+    check("the new conversation is the one marked open", (await mine.count()) === 1);
+    // Prove it is the fresh row before anything is renamed on it: every other conversation on the
+    // instance has a title, and renaming and deleting the wrong one would still pass every check.
+    const freshTitle = (await mine.locator(".switcher-card-title").innerText()).trim();
+    check("the open conversation is the fresh untitled one", freshTitle === "Untitled", {
+      freshTitle,
+    });
+    // Name it, because every assertion below keys on its title and a fresh conversation is
+    // "Untitled" like every other fresh one: a second untitled row on the instance would make
+    // "it is gone" true while nothing was deleted. Rename is a `prompt()`, so the dialog is
+    // answered, not stubbed.
+    const title = `ui-check delete ${Date.now()}`;
+    await mine.locator(".switcher-more").click();
+    // The dialog has to be answered while the click is still in flight: `prompt()` blocks the page,
+    // so a click awaited before anything answers the dialog waits on a dialog that waits on it.
+    // Hence arming the accept first and awaiting it after.
+    const renaming = page
+      .waitForEvent("dialog", { timeout: 8_000 })
+      .then((dialog) => dialog.accept(title))
+      .catch(() => undefined);
+    await page
+      .locator(".switcher-menu button", { hasText: "Rename" })
+      .click({ noWaitAfter: true })
+      .catch(() => undefined);
+    await renaming;
+    const named = await page
+      .waitForFunction(
+        (needle) =>
+          [...document.querySelectorAll(".switcher-card-title")].some(
+            (el) => el.textContent?.trim() === needle,
+          ),
+        title,
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    check("Rename names the conversation", named, { title });
+    await mine.locator(".switcher-more").click();
+    const menu = page.locator(".switcher-menu");
+    check(
+      "⋯ offers Delete… beside Rename and Archive",
+      (await menu.locator("button", { hasText: "Rename" }).count()) === 1 &&
+        (await menu.locator("button", { hasText: "Delete…" }).count()) === 1,
+    );
+    await menu.locator("button", { hasText: "Delete…" }).click();
+    const sheet = page.locator('.sheet-panel[aria-label="Delete conversation"]');
+    await sheet.waitFor({ timeout: 8_000 });
+    const words = (await sheet.innerText()).replace(/\s+/g, " ");
+    check("the sheet echoes the title", words.includes(title), { title, words });
+    check("and says it cannot be undone", words.includes("cannot be undone"));
+    check(
+      "and says when the bytes actually leave",
+      words.includes("leaves the disk the next time Lettuce restarts"),
+      words,
+    );
+    await sheet.locator(".sheet-actions .button.danger").click();
+    const told = await page
+      .locator(".toast", { hasText: "Deleted" })
+      .first()
+      .waitFor({ timeout: 8_000 })
+      .then(() => true)
+      .catch(() => false);
+    check("Delete says it is done", told);
+    // Back to the list to check the deletion in it — and scope the check to the rows: the success
+    // toast reads `Deleted <title>.`, so a body-wide search would be holding the title on screen.
+    // The drawer is still open in most paths here (the sheet closes, not the drawer), and `openList`
+    // is idempotent, so this is a settle point rather than a click.
+    await openList();
+    const gone = await page
+      .waitForFunction(
+        (needle) =>
+          document.querySelectorAll(".switcher-card").length > 0 &&
+          ![...document.querySelectorAll(".switcher-card-title")].some((el) =>
+            (el.textContent ?? "").includes(needle),
+          ),
+        title,
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    check("the conversation is out of the list", gone, { title });
+    // And it lands on another conversation rather than a blank transcript — the header falls back
+    // to the app's own name when nothing is open, so that is what "blank" looks like here.
+    await page.keyboard.press("Escape");
+    const openTitle = (
+      await page
+        .locator(".topbar .title")
+        .innerText()
+        .catch(() => "")
+    ).trim();
+    check(
+      "another conversation is open, not a blank one",
+      (await page.locator(".composer").count()) === 1 &&
+        openTitle.length > 0 &&
+        openTitle !== "Lettuce",
+      { openTitle },
+    );
+    // The fresh load is the point: a list filtered only in the tab that pressed the button would
+    // show the conversation again. `reload` came back `net::ERR_ABORTED` here — the app's own work
+    // after a delete can supersede the navigation — so this navigates to the address and retries
+    // once, which is the same claim without the race.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await page.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+        break;
+      } catch (error) {
+        if (attempt > 0) throw error;
+      }
+    }
+    await page.locator(".topbar").waitFor({ timeout: 15_000 });
+    await openList();
+    // The frame the reload's own list arrives on is already narrowed by the BFF, so this should be
+    // immediate; the wait only forgives a render beat, not a real regression.
+    const backAgain = await page
+      .waitForFunction(
+        (needle) =>
+          document.querySelectorAll(".switcher-card").length > 0 &&
+          ![...document.querySelectorAll(".switcher-card-title")].some((el) =>
+            (el.textContent ?? "").includes(needle),
+          ),
+        title,
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    check("a reload does not bring it back", backAgain, { title });
+    await shot(page, "phone-delete-conversation");
     await page.close();
   }
 

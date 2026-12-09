@@ -35,6 +35,8 @@ export interface SessionClientEvents {
   onError: (error: BffError) => void;
   /** Every conversation with a response in progress, app-server wide — hello, then each change. */
   onActivity: (active: RuntimeScope[]) => void;
+  /** A conversation was deleted, here or on another device; the record is re-read, not assumed. */
+  onConversationDeleted: (conversationId: string) => void;
   /** One remote-pi run's pushed facts — feeds `web/src/lib/pi-live.ts`. */
   onPiProgress: (facts: PiRunFacts) => void;
   /**
@@ -387,6 +389,12 @@ export class SessionClient {
 
         case "__bff_activity":
           this.events.onActivity(Array.isArray(raw.active) ? raw.active : []);
+          return;
+
+        case "__bff_conversation_deleted":
+          if (typeof raw.conversation_id === "string") {
+            this.events.onConversationDeleted(raw.conversation_id);
+          }
           return;
 
         case "__bff_pi_progress":

@@ -289,3 +289,21 @@ describe("StepLimitWatchdog", () => {
     expect(feed(d)).toEqual([d]);
   });
 });
+
+describe("dropping a scope", () => {
+  test("a scope's step state can be dropped without resuming what it parked", async () => {
+    const t = setup({ limit: 1 });
+    t.toolStep("run-1");
+    await settle();
+    expect(t.sent("abort_message")).toHaveLength(1);
+    // The stop is confirmed, so `drop` would release the parked queue. A deleted conversation must
+    // not have its queued messages started: `forget` only forgets.
+    expect(t.watchdog.forget("agent-1::conv-1")).toBe(true);
+    expect(t.sent("resume_queue")).toHaveLength(0);
+    // And the cancelled finish that arrives afterwards is no longer rewritten to a step limit.
+    const out = t.watchdog.translate(finished("cancelled"));
+    expect(out.map((f) => f.type)).toEqual(["turn_finished"]);
+    expect((out[0] as { stop_reason?: string }).stop_reason).toBe("cancelled");
+    expect(t.watchdog.forget("agent-1::conv-1")).toBe(false);
+  });
+});

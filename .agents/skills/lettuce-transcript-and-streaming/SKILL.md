@@ -1,6 +1,6 @@
 ---
 name: lettuce-transcript-and-streaming
-description: 'lettuce wire shapes the UI depends on (several untyped, so typecheck cannot catch drift): tool_return_message''s two shapes, every call as approval_request_message, async AskUserQuestion receipts and the question card, channel_send promotion, narration folding in groupTranscript, provider errors as JSON, why Stop cannot cancel a local generation, inflight replay after reconnect, the live-only data the BFF keeps (turn errors, token usage, step limit), turn-push settling, otid echo retirement, signed-out vs offline, and streaming render cost. Read before touching web/src/lib/messages.ts, QuestionCard/ApprovalSheet, bff/src/session/turn-errors.ts, turn-usage.ts, step-limit-watchdog.ts, inflight.ts, bff/src/push/turn-watcher.ts, web/src/lib/auth-probe.ts or use-conversation.ts.'
+description: 'lettuce wire shapes the UI depends on (several untyped, so typecheck cannot catch drift): tool_return_message''s two shapes, every call as approval_request_message, async AskUserQuestion receipts and the question card, channel_send promotion, narration folding in groupTranscript, provider errors as JSON, why Stop cannot cancel a local generation, inflight replay after reconnect, the live-only data the BFF keeps (turn errors, token usage, step limit) and what a deleted conversation drops, turn-push settling, otid echo retirement, signed-out vs offline, and streaming render cost. Read before touching web/src/lib/messages.ts, QuestionCard/ApprovalSheet, bff/src/session/turn-errors.ts, turn-usage.ts, step-limit-watchdog.ts, inflight.ts, bff/src/push/turn-watcher.ts, web/src/lib/auth-probe.ts or use-conversation.ts.'
 ---
 
 # Transcript shapes, approvals, questions, stop
@@ -98,6 +98,14 @@ fire-and-forget commands with no top-level `request_id` such as approval answers
   its finish; an unseen stop is forgotten on reconnect (releasing its parked queue). Limits: a running call
   finishes its prefill, and the model is told "the user interrupted" (`interrupt_recovery_alert.txt`) —
   `abort_message` carries no reason.
+
+- **A deleted conversation drops all of it, now.** There is no delete verb upstream, so the BFF's own
+  deletion (`bff/src/conversations/deletions.ts`) has to forget what this section lists: the replay
+  ring's frames for the scope, the activity set, the turn-error log, the token usage (memory *and*
+  its `context-usage.json` record) and the step-limit state. It must, because the app-server hands
+  conversation ids out again — *max surviving + 1* — so anything kept would be read as belonging to
+  whichever conversation wears the id next. The push watcher likewise never announces a finished turn
+  in a deleted conversation (a turn already in flight still finishes).
 
 ## Turn push settling
 
