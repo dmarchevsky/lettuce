@@ -25,6 +25,17 @@ import { ToastLayer } from "./Toast.tsx";
 const SCOPE: RuntimeScope = { agent_id: "agent-1", conversation_id: "conv-1" };
 const QWEN = "ai-proxy/Qwen3.8-Flash-Next";
 
+/**
+ * What `GET /api/providers/default-model` answers, for the sheet's not-served line.
+ * One stub for the file: the sheet reads the fallback handle the moment it opens.
+ */
+let DEFAULT_MODEL: string | null = null;
+globalThis.fetch = (async () =>
+  new Response(JSON.stringify({ default: DEFAULT_MODEL }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })) as unknown as typeof globalThis.fetch;
+
 /** One `list_models` entry; a level rides in `updateArgs` and nowhere else. */
 function entry(handle: string, label: string, effort?: string) {
   const short = label.toLowerCase();
@@ -65,6 +76,10 @@ async function sheet(options: {
   available: string[];
   stored: string | null;
   answersWith?: string | null;
+  /** The handle the conversation arrives with; the first served one by default. */
+  current?: string | null;
+  /** `"absent"` is a server too old to report availability at all. */
+  availability?: "filtered" | "absent";
 }): Promise<Sheet> {
   const sent: Array<Record<string, string>> = [];
   /** What the fake app-server holds after the last write — the read-back source. */
@@ -74,7 +89,10 @@ async function sheet(options: {
     ready: true,
     request: async (type: string, body?: Record<string, unknown>) => {
       if (type === "list_models") {
-        return { entries: options.entries, available_handles: options.available };
+        return {
+          entries: options.entries,
+          ...(options.availability === "absent" ? {} : { available_handles: options.available }),
+        };
       }
       if (type === "update_model") {
         const payload = (body?.payload ?? {}) as Record<string, string>;
@@ -97,7 +115,7 @@ async function sheet(options: {
   function Parent() {
     const [effort, setEffort] = useState<string | null>(stored);
     const currentModel = {
-      handle: options.available[0] ?? null,
+      handle: options.current === undefined ? (options.available[0] ?? null) : options.current,
       setHandle: () => {},
       thinking: { effort, source: effort ? ("conversation" as const) : ("none" as const) },
       // The re-read: exactly what `useCurrentModel().refresh()` does upstream, here
@@ -243,5 +261,70 @@ describe("the thinking disclosure", () => {
     // label left behind would be the same lie the feature exists to stop.
     expect(value(h)).toBe("Medium");
     expect(markedTitles(h)).toEqual(["Medium"]);
+  });
+});
+
+/** Everything the sheet claims in a warning line, as one string. */
+const warnings = (h: RenderHandle) =>
+  Array.from(h.all("p.warning"))
+    .map((el) => el.textContent?.trim() ?? "")
+    .join(" ");
+
+/** A row outside the disclosures — the model list and the fallback offer. */
+const sheetRow = (h: RenderHandle, title: string) =>
+  h
+    .all("ul.menu-list button.menu-row")
+    .find((el) => el.querySelector(".menu-row-title")?.textContent?.trim() === title);
+
+describe("a model the endpoints no longer serve", () => {
+  const WIDE = [entry("p/Wide", "Wide")];
+
+  test("it is named, the default is named with it, and one tap moves to it", async () => {
+    DEFAULT_MODEL = "p/Wide";
+    try {
+      const h = await sheet({
+        entries: WIDE,
+        available: ["p/Wide"],
+        stored: null,
+        current: "p/Gone",
+      });
+      expect(warnings(h)).toContain("p/Gone is no longer served by any endpoint.");
+      expect(warnings(h)).toContain("The default model is Wide.");
+      // The way out is the row, not the sentence: one tap, and it is the default.
+      await click(sheetRow(h, "Switch to Wide")!);
+      expect(h.sent).toEqual([{ model_id: "wide", model_handle: "p/Wide" }]);
+      // The dead handle is not left behind as a second choice beside it.
+      expect(sheetRow(h, "p/Gone (not in the list)")).toBeUndefined();
+    } finally {
+      DEFAULT_MODEL = null;
+    }
+  });
+
+  test("with no default to offer it stays selectable instead", async () => {
+    const h = await sheet({
+      entries: WIDE,
+      available: ["p/Wide"],
+      stored: null,
+      current: "p/Gone",
+    });
+    expect(warnings(h)).toContain("no longer served by any endpoint");
+    // Picking its own name back must remain possible: an endpoint that stopped
+    // listing a model can still answer for it, and the agent is not to be moved
+    // onto a different model by something that only failed to mention it.
+    expect(sheetRow(h, "p/Gone (not in the list)")).toBeDefined();
+  });
+
+  test("nothing is claimed when the server reported no availability", async () => {
+    const h = await sheet({
+      entries: WIDE,
+      available: [],
+      availability: "absent",
+      stored: null,
+      current: "p/Gone",
+    });
+    // The list is the built-in one, so its silence about a handle proves nothing.
+    expect(warnings(h)).not.toContain("no longer served");
+    expect(warnings(h)).toContain("does not report model availability");
+    expect(sheetRow(h, "p/Gone (not in the list)")).toBeDefined();
   });
 });

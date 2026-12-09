@@ -535,12 +535,23 @@ export function registerProviderRoutes<Env extends RouteEnv>(
           refreshProviders: true,
         }).catch(() => null)) ?? "failed")
       : "unchanged";
+    // The mirror is refreshed *before* a render (index.ts's `resyncMods`), so after
+    // this one it still holds what the mod registered until now. Re-read it before
+    // the fallback pass, or a model retired a moment ago still looks served.
+    if (changed) await providerSight.refresh().catch(() => {});
     // A refresh is the one moment we know a model went away for a reason we can
     // name, so it is also when the default gets to do its work — and how many
     // agents it moved belongs in the same report.
     const moved = changed ? await fallback.heal("model refresh").catch(() => []) : [];
     return c.json({ providers: results, moved: moved.length, mod });
   });
+
+  /**
+   * The fallback handle on its own, because the model sheet needs it without the
+   * whole provider list: when a conversation's model is gone, the sheet has to be
+   * able to name what it can move to.
+   */
+  app.get("/api/providers/default-model", (c) => c.json({ default: defaults.get() }));
 
   /**
    * The fallback handle. Setting one moves every agent already stranded on a model

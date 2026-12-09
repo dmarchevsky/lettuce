@@ -117,6 +117,7 @@ const SECTION_TITLES = [
   "Settings deep link",
   "About update row",
   "Image generation settings",
+  "Providers & models",
   "Memory link graph",
   "Form controls share one height",
   "Sidebar conversation menu",
@@ -4457,6 +4458,56 @@ try {
       const { clipped } = await overflow(page);
       check(`the section does not overflow (${label})`, clipped.length === 0, { clipped });
       await shot(page, `settings-images-${label}`);
+      await page.close();
+    }
+
+  // Settings → Providers & models, at both widths: what the pane now offers, and
+  // that it offers it without clipping. Pressing the refresh is deliberately not
+  // part of this — a refresh re-reads real endpoints and can republish or retire
+  // models on the instance under review, and ui-check reads a page rather than
+  // changing one. What the verb *says* is proven where a fake endpoint answers: the
+  // component tests, and this flow's `run` steps.
+  if (await go("Providers & models"))
+    for (const [label, viewport] of [
+      ["desktop", DESKTOP],
+      ["phone", PHONE],
+    ] as const) {
+      const page = await open(browser, viewport);
+      await page.goto(`${ORIGIN}/?settings=providers`, { waitUntil: "networkidle" });
+      await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
+      const pane = page.locator(".settings-pane");
+
+      check(
+        `the pane opens on Providers & models (${label})`,
+        label === "phone"
+          ? (await pane.locator(".section-tabs button.active").innerText()).includes("Providers")
+          : (await page.locator(".settings-content-title").innerText()).includes("Providers"),
+      );
+      // A labelled verb, not an icon nobody would press twice: the whole point of
+      // the button is that it answers, and an icon says nothing about that.
+      const refresh = pane.locator('button:has-text("Refresh models")');
+      check(`the pane has a labelled Refresh models (${label})`, (await refresh.count()) === 1);
+      check(
+        `it is pressable, so its busy state is reachable (${label})`,
+        (await refresh.first().isEnabled()) === true,
+      );
+      // The fallback handle, with what it is for: an invisible default is one nobody
+      // would trust an agent with.
+      const notes = (await pane.locator(".section-note").allInnerTexts()).map((t) => t.trim());
+      check(`the pane has a Default model section (${label})`, notes.includes("Default model"), {
+        notes,
+      });
+      check(
+        `it says what the default is for (${label})`,
+        (await pane.locator("p", { hasText: "no longer served" }).count()) > 0,
+      );
+      check(
+        `it offers a way to set it (${label})`,
+        (await pane.locator('button:has-text("Change"), button:has-text("Set")').count()) > 0,
+      );
+      const { clipped } = await overflow(page);
+      check(`the pane does not overflow (${label})`, clipped.length === 0, { clipped });
+      await shot(page, `settings-providers-${label}`);
       await page.close();
     }
 

@@ -1,0 +1,156 @@
+/**
+ * Settings → Providers & models, mounted: the two verbs this pane is about.
+ *
+ * The refresh is the claim no source read can settle — that pressing it says what
+ * it found in words, and that while it is asking the pane says so rather than
+ * looking idle. And the default model row has to show what is stored, since a
+ * fallback nobody can see is a fallback nobody trusts.
+ *
+ * `/api/providers` answers with one provider of ours, so the busy line can count
+ * exactly one endpoint, and the refresh answer is the one the BFF would send for
+ * an endpoint that gained two models and lost one.
+ */
+import { describe, expect, test } from "bun:test";
+import type { SessionApi } from "../state/use-session.ts";
+import { click, mount, type RenderHandle, settle } from "../test/harness.tsx";
+import { ProvidersSection } from "./ProvidersSection.tsx";
+import { ToastLayer } from "./Toast.tsx";
+
+const PROVIDER = {
+  prefix: "llama",
+  name: "llama 3b",
+  type: "openai-compatible",
+  api: "openai-completions",
+  scope: "local",
+  baseUrl: "http://host.docker.internal:8080/v1",
+  models: ["qwen3-14b", "qwen2-7b"],
+  hasKey: false,
+  headerNames: [],
+};
+
+const session = {
+  ready: true,
+  request: async (type: string) =>
+    type === "list_connect_providers"
+      ? { success: true, providers: [] }
+      : { entries: [], available_handles: [] },
+  send: () => {},
+} as unknown as SessionApi;
+
+/** Answer each route the pane fetches; `refresh` may be a promise a test holds open. */
+function stubFetch(routes: {
+  defaultModel?: string | null;
+  refresh?: unknown | Promise<unknown>;
+}): void {
+  globalThis.fetch = (async (input: unknown) => {
+    const path = String(input);
+    if (path.startsWith("/api/model-caps")) return Response.json({ models: {}, endpoints: {} });
+    if (path.startsWith("/api/providers/refresh")) {
+      return Response.json(await routes.refresh);
+    }
+    if (path.startsWith("/api/providers")) {
+      return Response.json({
+        types: [],
+        providers: [PROVIDER],
+        connections: {},
+        defaultModel: routes.defaultModel ?? null,
+      });
+    }
+    return new Response("unexpected", { status: 500 });
+  }) as unknown as typeof globalThis.fetch;
+}
+
+async function pane(): Promise<RenderHandle> {
+  const handle = await mount(
+    <>
+      <ProvidersSection session={session} />
+      <ToastLayer />
+    </>,
+  );
+  await settle();
+  return handle;
+}
+
+const button = (h: RenderHandle, label: string) =>
+  h.all("button").find((el) => el.textContent?.trim().includes(label));
+
+const lines = (h: RenderHandle) =>
+  Array.from(h.all("p"))
+    .map((el) => el.textContent?.trim() ?? "")
+    .join("\n");
+
+/** The pane's rows, which is where a stored value is rendered rather than a `<p>`. */
+const rows = (h: RenderHandle) =>
+  Array.from(h.all(".row"))
+    .map((el) => el.textContent?.trim() ?? "")
+    .join("\n");
+
+describe("Refresh models", () => {
+  test("it says it is asking, then says what changed", async () => {
+    let release!: (value: unknown) => void;
+    stubFetch({
+      defaultModel: "llama/qwen3-14b",
+      refresh: new Promise((resolve) => {
+        release = resolve;
+      }),
+    });
+    const h = await pane();
+
+    await click(button(h, "Refresh models")!);
+    await settle();
+    // Not an idle pane while an endpoint is being asked: the count is the answer's promise.
+    expect(lines(h)).toContain("Asking 1 endpoint and the app-server what they serve…");
+    expect(button(h, "Refreshing…")).toBeDefined();
+
+    release({
+      providers: [
+        { prefix: "llama", name: "llama 3b", added: ["gemma3n", "phi4"], removed: ["qwen2-7b"] },
+      ],
+      moved: 2,
+      mod: "reloaded",
+    });
+    await settle();
+
+    expect(lines(h)).toContain("llama 3b: 2 new models published, 1 no longer served (qwen2-7b)");
+    expect(lines(h)).toContain("2 agents moved to the default model");
+    expect(button(h, "Refresh models")).toBeDefined();
+  });
+
+  test("an endpoint that did not answer is said apart from one with nothing new", async () => {
+    stubFetch({
+      refresh: {
+        providers: [
+          {
+            prefix: "llama",
+            name: "llama 3b",
+            added: [],
+            removed: [],
+            unreachable: "ECONNREFUSED",
+          },
+        ],
+        moved: 0,
+        mod: "unchanged",
+      },
+    });
+    const h = await pane();
+    await click(button(h, "Refresh models")!);
+    await settle();
+    expect(lines(h)).toContain("llama 3b: its endpoint did not answer (ECONNREFUSED)");
+  });
+});
+
+describe("The default model row", () => {
+  test("it shows the stored handle and offers Change", async () => {
+    stubFetch({ defaultModel: "llama.cpp/qwen3-14b" });
+    const h = await pane();
+    expect(rows(h)).toContain("llama.cpp / qwen3-14b");
+    expect(button(h, "Change")).toBeDefined();
+  });
+
+  test("with none set it says so and offers Set", async () => {
+    stubFetch({ defaultModel: null });
+    const h = await pane();
+    expect(rows(h)).toContain("None");
+    expect(button(h, "Set")).toBeDefined();
+  });
+});

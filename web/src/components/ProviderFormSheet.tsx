@@ -95,6 +95,10 @@ export function ProviderFormSheet({
   const [listed, setListed] = useState<string[] | null>(null);
   /** What the last Test found that a provider you name cannot register. */
   const [skipped, setSkipped] = useState<string[]>([]);
+  /** Served now but not on this provider yet: published the moment the form saves. */
+  const [gained, setGained] = useState<string[]>([]);
+  /** Stored and no longer served. Unticked, and saying so — saving stops offering them. */
+  const [dropped, setDropped] = useState<string[]>([]);
   const [manual, setManual] = useState(false);
   const [manualText, setManualText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,13 +129,16 @@ export function ProviderFormSheet({
     });
   };
 
-  // The one action that proves an endpoint: reach it, ask what it serves, and
-  // fill the list from the answer. Nothing is asked of a model — a provider is
-  // set up once its URL answers and names its models. The answer is a toast, not
-  // a line in the form: the operator is about to act on it, not read it back.
+  // The one action that proves an endpoint: reach it, ask what it serves, and make
+  // the list say that. For a connection the answer only proves the key — its model
+  // list is the app-server's own catalog. A named provider's list is the endpoint's,
+  // so what it says replaces what was here: ids it gained come in ticked, ids it
+  // dropped sit below unticked saying that saving stops offering them. Nothing is
+  // asked of a model — a provider is set up once its URL answers and names its models.
   const checkEndpoint = async () => {
     setBusy(true);
     try {
+      const before = draft.models;
       const found = await probeModels({
         api: chosenType?.api ?? "openai-completions",
         baseUrl: endpoint,
@@ -146,11 +153,13 @@ export function ProviderFormSheet({
       if (connection) return; // its catalog is the model list; nothing to pick
       setListed(found.models);
       setSkipped(found.skipped);
-      // A first add picks everything it can register — ticking ten models is not
-      // a decision worth forcing, and a model can be unticked.
-      setDraft((current) =>
-        current.models.length > 0 ? current : { ...current, models: [...found.models] },
-      );
+      const served = new Set(found.models);
+      setGained(found.models.filter((id) => !before.includes(id)));
+      setDropped(before.filter((id) => !served.has(id)));
+      // Everything it serves is picked: ticking ten models is not a decision worth
+      // forcing on a first add, and on an edit this is the operator asking what the
+      // endpoint serves *now*. A model they want left out gets unticked before Save.
+      setDraft((current) => ({ ...current, models: [...found.models] }));
     } catch (cause) {
       toast(errorMessage(cause), "bad");
     } finally {
@@ -289,7 +298,7 @@ export function ProviderFormSheet({
             disabled={busy || !endpoint}
             onClick={() => void checkEndpoint()}
           >
-            Test
+            {connection ? "Test" : "Fetch models"}
           </button>
           <button type="button" className="button ghost" onClick={onClose}>
             Cancel
@@ -463,6 +472,11 @@ export function ProviderFormSheet({
                 <MenuRow
                   key={id}
                   title={id}
+                  description={
+                    gained.includes(id)
+                      ? "new on this endpoint — published when you save"
+                      : undefined
+                  }
                   mark="checkbox"
                   selected={draft.models.includes(id)}
                   onClick={() => toggleModel(id)}
@@ -472,10 +486,32 @@ export function ProviderFormSheet({
           ) : (
             <p className="muted small pad">
               {listed === null
-                ? "Nothing yet — Test the endpoint, or type the ids in."
+                ? "Nothing yet — fetch the endpoint's models, or type the ids in."
                 : "The endpoint reported nothing."}
             </p>
           )}
+          {/* The quarantine. They are not in the list, so this is where the form says
+              why an id it used to offer is gone — and what saving does about it. */}
+          {!manual && dropped.length > 0 ? (
+            <>
+              <p className="section-note" style={{ marginLeft: 0 }}>
+                No longer served
+              </p>
+              <ul className="menu-list">
+                {dropped.map((id) => (
+                  <MenuRow
+                    key={id}
+                    title={id}
+                    description="the endpoint stopped serving it — it stops being offered when you save"
+                    mark="checkbox"
+                    selected={false}
+                    disabled
+                    onClick={() => {}}
+                  />
+                ))}
+              </ul>
+            </>
+          ) : null}
           {!manual && skipped.length > 0 ? (
             <p className="muted small">
               {skipped.length} more not listed:{" "}

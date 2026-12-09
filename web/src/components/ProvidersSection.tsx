@@ -7,13 +7,17 @@ import {
   fetchProviders,
   type Provider,
   type ProviderType,
+  refreshProviderModels,
+  refreshReport,
   removeProvider,
+  setDefaultModel,
 } from "../lib/provider-registry.ts";
 import { handleProvider, normalizeProviderKey } from "../lib/providers.ts";
 import { SAVED_NO_AGENT, SAVED_NOW, SAVED_ON_RECONNECT } from "../lib/save-result.ts";
 import { type ModelEntry, type ModelsApi, useModels } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { ConnectionPickerSheet, type ConnectionTarget } from "./ConnectionPickerSheet.tsx";
+import { DefaultModelSheet } from "./DefaultModelSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { ModelEditSheet, type ModelEditTarget } from "./ModelEditSheet.tsx";
 import { ProviderFormSheet } from "./ProviderFormSheet.tsx";
@@ -122,6 +126,11 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [caps, setCaps] = useState<ModelCapsStore>({ models: {}, endpoints: {} });
   const [status, setStatus] = useState("");
   const [progress, setProgress] = useState("");
+  /** The refresh verb: whether it is asking, and what it came back saying. */
+  const [refreshing, setRefreshing] = useState(false);
+  const [report, setReport] = useState("");
+  const [defaultModel, setDefaultModelState] = useState<string | null>(null);
+  const [choosingDefault, setChoosingDefault] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<{ editing: Provider | null } | null>(null);
   const [editingConnection, setEditingConnection] = useState<ConnectionEntry | null>(null);
@@ -134,6 +143,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       setTypes(registry.types);
       setProviders(registry.providers);
       setPicks(registry.connections);
+      setDefaultModelState(registry.defaultModel);
       const response = await session.request<{
         providers?: ConnectionEntry[];
         success?: boolean;
@@ -152,6 +162,52 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   useEffect(() => {
     if (session.ready) void load();
   }, [session.ready, load]);
+
+  /**
+   * "Refresh models": ask every provider's endpoint what it serves now, and say in
+   * words what changed — which is the whole reason the button exists. A silent
+   * re-read would leave "did it do anything?" unanswerable, and an endpoint that
+   * did not answer has to be told apart from one that has nothing new.
+   */
+  const reconcile = async () => {
+    setRefreshing(true);
+    setReport("");
+    try {
+      const result = await refreshProviderModels();
+      setReport(refreshReport(result));
+      if (result.mod !== "unchanged") {
+        void models.refresh();
+        void load();
+      }
+    } catch (cause) {
+      toast(errorMessage(cause), "bad");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  /**
+   * The fallback handle. The BFF refuses one nothing serves, so a failure here is
+   * the endpoint's answer, shown as it came back.
+   */
+  const chooseDefault = async (handle: string | null) => {
+    setChoosingDefault(false);
+    try {
+      const saved = await setDefaultModel(handle);
+      setDefaultModelState(saved.default);
+      if (saved.default === null) {
+        toast("No fallback model. An agent that loses its model will keep pointing at it.");
+        return;
+      }
+      toast(
+        saved.moved > 0
+          ? `Default model set — ${saved.moved} ${saved.moved === 1 ? "agent" : "agents"} moved onto it`
+          : "Default model set",
+      );
+    } catch (cause) {
+      toast(errorMessage(cause), "bad");
+    }
+  };
 
   const modelsByPrefix = new Map<string, ModelEntry[]>();
   const other: ModelEntry[] = [];
@@ -431,14 +487,26 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
         <button
           type="button"
           className="link"
-          disabled={models.loading}
-          onClick={() => void models.refresh()}
-          title="Refresh models"
-          aria-label="Refresh models"
+          disabled={refreshing}
+          onClick={() => void reconcile()}
+          title="Ask every provider's endpoint what it serves now"
         >
           <Icon name="refresh" />
+          {refreshing ? "Refreshing…" : "Refresh models"}
         </button>
       </div>
+
+      {refreshing ? (
+        <p className="muted small pad" role="status">
+          Asking {providers.length} {providers.length === 1 ? "endpoint" : "endpoints"} and the
+          app-server what they serve…
+        </p>
+      ) : null}
+      {report && !refreshing ? (
+        <p className="small pad" role="status">
+          {report}
+        </p>
+      ) : null}
 
       {progress && !status ? <p className="muted small pad">{progress}</p> : null}
       {status ? (
@@ -460,6 +528,35 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           </li>
         </ul>
       ) : null}
+      {/* The fallback handle, above the list because it is about every provider at
+          once: what an agent runs when the model it was given stops existing. */}
+      <p className="section-note">Default model</p>
+      <ul className="list">
+        <li>
+          <div className="row static">
+            <span className="grow-text">
+              {defaultModel ? (
+                defaultModel.replace("/", " / ")
+              ) : (
+                <span className="muted">None</span>
+              )}
+            </span>
+            <button
+              type="button"
+              className="link"
+              onClick={() => setChoosingDefault(true)}
+              disabled={!session.ready}
+            >
+              {defaultModel ? "Change" : "Set"}
+            </button>
+          </div>
+        </li>
+      </ul>
+      <p className="pad-x muted small">
+        The fallback for a model that is no longer served. An agent that loses its model is moved
+        onto it.
+      </p>
+
       {local.length > 0 ? (
         <>
           <p className="section-note">Local</p>
@@ -505,6 +602,15 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
             Served by a connection the app-server holds or an endpoint seeded on its host.
           </p>
         </>
+      ) : null}
+
+      {choosingDefault ? (
+        <DefaultModelSheet
+          models={models}
+          current={defaultModel}
+          onPick={(handle) => void chooseDefault(handle)}
+          onClose={() => setChoosingDefault(false)}
+        />
       ) : null}
 
       {form ? (

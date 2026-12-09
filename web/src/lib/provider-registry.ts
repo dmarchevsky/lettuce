@@ -81,16 +81,19 @@ export async function fetchProviders(): Promise<{
   types: ProviderType[];
   providers: Provider[];
   connections: Record<string, ConnectionModels>;
+  defaultModel: string | null;
 }> {
   const body = (await (await ok(await fetch("/api/providers"))).json()) as Partial<{
     types: ProviderType[];
     providers: Provider[];
     connections: Record<string, ConnectionModels>;
+    defaultModel: string | null;
   }>;
   return {
     types: body.types ?? [],
     providers: body.providers ?? [],
     connections: body.connections ?? {},
+    defaultModel: body.defaultModel ?? null,
   };
 }
 
@@ -204,4 +207,95 @@ export function customEndpointNote(type: ProviderType, url: string): string | nu
   const typed = trimmed(url);
   if (!type.endpointNote || !typed || typed === trimmed(type.baseUrl)) return null;
   return type.endpointNote;
+}
+
+/**
+ * "Refresh models": what one provider's endpoint said, and what the BFF did about
+ * it (`bff/src/providers/reconcile.ts`). `unreachable` is what the endpoint (or the
+ * network) answered — the provider keeps its list whole in that case, and the
+ * operator has to be able to tell that apart from "nothing new".
+ */
+export interface ReconciledProvider {
+  prefix: string;
+  name: string;
+  added: string[];
+  removed: string[];
+  unreachable?: string;
+}
+
+export interface RefreshResult {
+  providers: ReconciledProvider[];
+  /** How many agents the default model took off a model that went away. */
+  moved: number;
+  /** The providers mod's state after the pass ("unchanged" when nothing moved). */
+  mod: string;
+}
+
+/** Ask every provider's endpoint what it serves now, and let the BFF reconcile. */
+export async function refreshProviderModels(): Promise<RefreshResult> {
+  const response = await ok(await fetch("/api/providers/refresh", { method: "POST" }));
+  const body = (await response.json()) as Partial<RefreshResult>;
+  return { providers: body.providers ?? [], moved: body.moved ?? 0, mod: body.mod ?? "failed" };
+}
+
+/**
+ * The refresh's answer in one line, because the whole point of the verb is to be
+ * told something (`look` step: one line per provider, in words). Kept pure so the
+ * sentence the operator reads is the sentence a test asserts.
+ */
+export function refreshReport(result: RefreshResult): string {
+  const said = result.providers.map(describeProvider).filter((line) => line !== "");
+  const parts = [
+    said.length > 0 ? said.join(" · ") : "No provider of ours has an endpoint to ask.",
+  ];
+  if (result.moved > 0) {
+    parts.push(
+      `${result.moved} ${result.moved === 1 ? "agent" : "agents"} moved to the default model`,
+    );
+  }
+  return parts.join(" — ");
+}
+
+function describeProvider(provider: ReconciledProvider): string {
+  if (provider.unreachable) {
+    return `${provider.name}: its endpoint did not answer (${clip(provider.unreachable)})`;
+  }
+  const bits: string[] = [];
+  if (provider.added.length > 0) {
+    bits.push(
+      `${provider.added.length} new ${provider.added.length === 1 ? "model" : "models"} published`,
+    );
+  }
+  if (provider.removed.length > 0) {
+    bits.push(`${provider.removed.length} no longer served (${provider.removed.join(", ")})`);
+  }
+  return `${provider.name}: ${bits.length > 0 ? bits.join(", ") : "nothing new"}`;
+}
+
+/** An endpoint's own error text is for reading, not for filling the pane with. */
+function clip(text: string): string {
+  return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+}
+
+/** The fallback handle, as the pane shows it (null is "none set"). */
+export async function setDefaultModel(
+  handle: string | null,
+): Promise<{ default: string | null; moved: number }> {
+  const response = await ok(
+    await fetch("/api/providers/default-model", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle }),
+    }),
+  );
+  const body = (await response.json()) as Partial<{ default: string | null; moved: number }>;
+  return { default: body.default ?? null, moved: body.moved ?? 0 };
+}
+
+/** The fallback handle, for a sheet that needs it without the whole provider list. */
+export async function fetchDefaultModel(): Promise<string | null> {
+  const body = (await (await ok(await fetch("/api/providers/default-model"))).json()) as Partial<{
+    default: string | null;
+  }>;
+  return body.default ?? null;
 }

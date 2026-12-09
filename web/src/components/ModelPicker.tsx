@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import type { RuntimeScope } from "../lib/protocol.ts";
+import { fetchDefaultModel } from "../lib/provider-registry.ts";
 import { groupByProvider } from "../lib/providers.ts";
 import { matchesQuery } from "../lib/text-filter.ts";
 import type { ToolsetSummary } from "../state/use-conversation.ts";
@@ -69,6 +70,7 @@ export function ModelChoices({
   emptyLabel,
   onPick,
   disabled = false,
+  defaultHandle = null,
 }: {
   /** The live list: loading, availability and empty states come with it. */
   models: ModelsApi;
@@ -79,6 +81,11 @@ export function ModelChoices({
   /** `null` is the `emptyLabel` row's choice. */
   onPick: (handle: string | null) => void;
   disabled?: boolean;
+  /**
+   * The fallback handle, when the caller knows it (`Settings → Providers & models`).
+   * Named only for a model the list proves is gone — see `unservedNotice`.
+   */
+  defaultHandle?: string | null;
 }) {
   const [query, setQuery] = useState("");
   const list = models.models;
@@ -92,6 +99,18 @@ export function ModelChoices({
   }, [filtering]);
   const searching = filtering && query.trim() !== "";
   const groups = filterGroups(groupByProvider(list), filtering ? query : "");
+  /**
+   * The current model is provably gone: the list is what is served, and it is not on
+   * it. Only a filtered list may say that — with `lookup-failed` or `not-reported`
+   * the list is the built-in one and silence is the only honest answer.
+   */
+  const unserved = currentHandle !== null && !served && models.availability === "filtered";
+  const fallback =
+    unserved && defaultHandle && list.some((model) => model.handle === defaultHandle)
+      ? defaultHandle
+      : null;
+  const labelOf = (handle: string): string =>
+    list.find((model) => model.handle === handle)?.label ?? handle;
   const notice =
     models.availability === "lookup-failed"
       ? "Could not reach the provider to check availability — showing the built-in list."
@@ -113,6 +132,19 @@ export function ModelChoices({
           {notice}
         </p>
       ) : null}
+      {unserved ? (
+        <p className="warning small" role="status">
+          <span>
+            <strong>{currentHandle}</strong> is no longer served by any endpoint.
+          </span>
+          {fallback ? (
+            <span>
+              {" "}
+              The default model is <strong>{labelOf(fallback)}</strong>.
+            </span>
+          ) : null}
+        </p>
+      ) : null}
       {models.loading ? <p className="muted">Loading models…</p> : null}
       {!models.loading && list.length === 0 ? (
         <p className="muted">
@@ -130,11 +162,12 @@ export function ModelChoices({
           />
         </ul>
       )}
-      {/* A handle missing from the list must stay selectable: the endpoint
-          stopped serving it, or it was left out of a connection's picks (and
-          still answers). Either way the agent has to be able to save its name
-          without being silently moved onto a different model. */}
-      {currentHandle && !served ? (
+      {/* A handle missing from the list must stay selectable when there is nothing to
+          move to: the endpoint may be temporarily not serving it, or it was left out
+          of a connection's picks (and still answers). The agent has to be able to
+          keep its name rather than be silently moved onto a different model. With a
+          default to offer, that offer is the row instead — one tap, one decision. */}
+      {currentHandle && !served && !fallback ? (
         <ul className="menu-list">
           <MenuRow
             title={`${currentHandle} (not in the list)`}
@@ -142,6 +175,17 @@ export function ModelChoices({
             selected
             disabled={disabled}
             onClick={() => onPick(currentHandle)}
+          />
+        </ul>
+      ) : null}
+      {fallback ? (
+        <ul className="menu-list">
+          <MenuRow
+            title={`Switch to ${labelOf(fallback)}`}
+            description="The default model, for a model that is no longer served"
+            mark="check"
+            disabled={disabled}
+            onClick={() => onPick(fallback)}
           />
         </ul>
       ) : null}
@@ -205,6 +249,22 @@ export function ModelPicker({
 }: Props) {
   const models = useModels(session);
   const current = currentModel;
+  /**
+   * The fallback handle, read once for this sheet: the not-served line has to name
+   * what the conversation can move to, or it is a diagnosis with no way out.
+   */
+  const [defaultHandle, setDefaultHandle] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchDefaultModel()
+      .then((handle) => {
+        if (live) setDefaultHandle(handle);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [thinkingBusy, setThinkingBusy] = useState(false);
   const [toolsetBusy, setToolsetBusy] = useState(false);
@@ -335,6 +395,7 @@ export function ModelPicker({
       <ModelChoices
         models={models}
         currentHandle={current.handle}
+        defaultHandle={defaultHandle}
         onPick={(handle) => {
           // No emptyLabel here, so null never arrives; the guard is the type, not
           // a fourth state.
