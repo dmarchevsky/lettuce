@@ -16,7 +16,9 @@ agents run `letta mcp search|tools|schema|call` through Bash, a fresh process pe
   app-server) under the synthetic agent `agent-local-mcp-global`. The `mcp-servers` skill's wrapper runs
   `HOME=/root/.letta/mcp-home letta mcp "$@" --agent agent-local-mcp-global`. The file sets
   `autoConversationTitlesRollbackApplied: true` — load-bearing, else `settingsManager.initialize()` persists on
-  every CLI call and races our writes.
+  every CLI call and races our writes. That flag, not any read-only mode, is what keeps a wrapper call
+  non-writing under 0.34.98's `settings-manager.ts`: upstream's new `LETTA_SANDBOX_READONLY_CONFIG` switch
+  does silence every settings write, but only a sandboxed child gets it, so nothing here depends on it.
 - The skill (servers named in its description, plus the wrapper) is rendered into `mcp-home/skill/` and
   `skill_enable`d (empty list → `skill_disable`) on every save and connect; no reload needed. The description names both traps (the "MCP servers
   with available tools: None" reminder; plain `letta mcp list` returning `[]`). A fresh list is empty;
@@ -71,7 +73,10 @@ whatever the toolset (`tools/manager.ts` `capturePreparedToolExecutionContext`) 
   which reaches every sidecar anyway; a browser gets 404. `/internal/web-tools/{search,fetch}` remain aliases.
 - Each tool is `approval: "auto"` (never prompts) or `"ask"` (`requiresApproval` + `approvalPolicy: "ask"`:
   Standard/Strict prompt, Unrestricted runs — `permissions/checker.ts`). An `ask` tool in an unattended cron
-  turn under Standard waits for an approval.
+  turn under Standard waits for an approval. Since 0.34.98 a script (CodeMode, a workflow step) can reach an
+  `ask` tool too: the app-server emits the ordinary approval frame and runs the call only on an allow, so
+  `mcp_call_write` and the Gmail writes are reachable from a script but still gated — and a mod an agent is
+  disabled from stays unreachable from a script whatever the mode (`mods/tool-registry.ts`).
 - Three mods: `lettuce-web-tools.mjs`, `lettuce-google-tools.mjs`, `lettuce-mcp-bridge.mjs`.
 - **A renamed mod is stubbed, not deleted**: `syncMods` overwrites paths in `RETIRED_MOD_PATHS`
   (`bff/src/index.ts`, the old `letta-ui-*.mjs`) with `RETIRED_MOD_SOURCE` (registers nothing). Remove both once
