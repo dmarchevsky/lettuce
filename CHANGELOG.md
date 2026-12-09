@@ -5,6 +5,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.57.4-letta_0.34.93] - 2026-12-09
+
 ### Added
 - **A skill's own file, in the app.** Settings → Global skills and Agent → Skills showed a name and a one-line
   description and nothing else — the body of a `SKILL.md`, which is the instruction an agent actually loads,
