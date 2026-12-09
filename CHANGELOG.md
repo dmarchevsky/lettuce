@@ -5,6 +5,17 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Fixed
+
+- **A conversation with drawn pictures opens again.** `generate_image` put every full-resolution PNG straight
+  into the conversation, so an afternoon of drawing became a 55 MB transcript: opening it meant tens of
+  megabytes arriving in one message, which a phone on a tunnel waits for and then gives up on — with nothing
+  in any log to explain the wait. A picture now goes into the conversation as a preview (512 px, ~48 KB) while
+  the file on disk stays the full-resolution original, and tapping the preview opens that file rather than the
+  small one. Conversations that were already drawn the old way are previewed on the way to your browser instead
+  of being rewritten — your record of a conversation is not the app's to edit — and history pages are half the
+  size they were, with a longer wait allowed for the slowest one.
+
 ## [v0.57.4-letta_0.34.93] - 2026-12-09
 
 ### Added
