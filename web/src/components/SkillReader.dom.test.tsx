@@ -66,6 +66,8 @@ test("the front matter renders as metadata and the body renders as markdown", as
   const terms = handle.all(".skill-fm dt").map((el) => el.textContent?.trim());
   expect(terms).toEqual(["name", "description"]);
   expect(handle.find(".skill-fm dd")?.textContent).toBe("web-apps");
+  // The description the row clamps to one line is here in full: the reader is where the rest of it lives.
+  expect(handle.text(".skill-fm")).toContain("Serve apps");
   // Not a `---` fence rendered as two rules around YAML noise.
   expect(handle.text(".md-document")).not.toContain("---");
 

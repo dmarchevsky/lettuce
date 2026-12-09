@@ -1750,6 +1750,12 @@ try {
 
       await page.locator(".skill-main").first().click();
       await page.locator(".sheet .sheet-panel").waitFor();
+      // The panel appears before the read comes back, and `check` does not retry, so the document itself is
+      // what gets waited for — otherwise a slow first read fails the section instead of being measured.
+      await page
+        .locator(".sheet .md-document")
+        .waitFor({ timeout: 10_000 })
+        .catch(() => {});
       const sheetWidth = await page.evaluate(() => {
         const panel = document.querySelector(".sheet-panel") as HTMLElement;
         return { scroll: panel.scrollWidth, client: panel.clientWidth };
@@ -3084,25 +3090,40 @@ try {
       check("expanding bundled lists its skills", (await rows.count()) > 5, await rows.count());
 
       // The row is the way into the file, and the file is the thing the ticket asked
-      // to see: a bundled body has to cross the upstream connection to get here.
-      const firstRow = page.locator(".skill-main").first();
-      const rowName = (await firstRow.locator(".skill-title").innerText()).trim();
-      await firstRow.click();
+      // to see: a bundled body has to cross the upstream connection to get here, so
+      // the row is taken from inside the bundled group rather than the first row of
+      // the list, which is whichever scope happens to sort first.
+      const bundledRow = page
+        .locator('.skill-group:has(.skill-group-head:has-text("Bundled")) .skill-main')
+        .first();
+      const rowName = ((await bundledRow.locator(".skill-title strong").innerText()) ?? "").trim();
+      await bundledRow.click();
       await page.locator(".sheet .sheet-panel").waitFor();
+      // The panel appears before the read comes back, and `check` does not retry.
+      await page
+        .locator(".sheet .md-document")
+        .waitFor({ timeout: 10_000 })
+        .catch(() => {});
       check(
         "tapping a row reads its SKILL.md",
         (await page.locator(".sheet .md-document").count()) === 1,
       );
       check(
         "the reader titles itself with the skill it opened",
-        ((await page.locator(".sheet-head").innerText()) ?? "").includes(
-          rowName.split("\n")[0] ?? rowName,
-        ),
+        rowName.length > 0 &&
+          ((await page.locator(".sheet-head").innerText()) ?? "").includes(rowName),
         rowName,
       );
       check(
         "the reader says which scope and directory it read",
         ((await page.locator(".skill-doc-meta").innerText()) ?? "").includes("/"),
+      );
+      check(
+        "the reader says it opened a bundled skill",
+        ((await page.locator(".skill-doc-meta").innerText()) ?? "")
+          .toLowerCase()
+          .includes("bundled"),
+        await page.locator(".skill-doc-meta").innerText(),
       );
       check(
         "a bundled body renders as markdown, not as raw text",

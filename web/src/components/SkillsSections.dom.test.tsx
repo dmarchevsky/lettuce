@@ -72,6 +72,10 @@ test("pressing a row asks the BFF for that skill's content and opens the reader"
   expect(handle.all(".skill-item")).toHaveLength(1);
   // No `aria-expanded` any more: the row is not an expander, it is the way into the file.
   expect(handle.find(".skill-main[aria-expanded]")).toBe(null);
+  // And the expansion it replaced is gone rather than hidden behind the new verb: the row keeps its clamped
+  // one-line description and no longer draws the path line that only appeared when a row was open.
+  expect(handle.find(".skill-desc")?.textContent).toBe("Serve apps");
+  expect(handle.find(".skill-main .skill-path")).toBe(null);
 
   const main = handle.find(".skill-main");
   if (!main) throw new Error("the skill row has no main button");

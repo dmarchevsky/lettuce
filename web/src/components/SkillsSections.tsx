@@ -343,7 +343,7 @@ function SkillRow({
           type="button"
           className="skill-main"
           onClick={onRead}
-          title={`Read ${skill.name}'s SKILL.md`}
+          title={onRead ? `Read ${skill.name}'s SKILL.md` : undefined}
         >
           <span className="skill-title">
             <strong>{skill.name}</strong>
@@ -352,7 +352,7 @@ function SkillRow({
                 {badge}
               </span>
             ))}
-            <Icon name="chevron-right" className="chevron" />
+            {onRead ? <Icon name="chevron-right" className="chevron" /> : null}
           </span>
           <span className="skill-desc muted">{skill.description}</span>
         </button>

@@ -14,10 +14,10 @@
  * Read-only by construction: the route it calls takes an id and a source, never a path, and has no write twin.
  */
 import { useEffect, useState } from "react";
+import { formatBytes } from "../lib/download.ts";
 import { errorMessage } from "../lib/errors.ts";
 import {
   fetchSkillContent,
-  formatBytes,
   SKILL_SCOPES,
   type SkillContent,
   type SkillSummary,
@@ -60,16 +60,22 @@ export function SkillReader({ skill, agentId, cwd, onClose }: Props) {
     };
   }, [skillId, skillSource, agentId, cwd]);
 
+  // The cap is on the file, front matter included, so the sentence counts the file: "body" would promise a
+  // number this answer never measured on its own.
   const status =
     content && content.truncated
-      ? `Body shown up to ${formatBytes(content.shownBytes)} of ${formatBytes(content.totalBytes)} — the rest stays on disk.`
+      ? `Only its first ${formatBytes(content.shownBytes)} were read, of ${formatBytes(content.totalBytes)} in the file.`
       : null;
+
+  // The strip names what was read, so it takes the path from the answer once there is one: the list row is a
+  // snapshot, and a skill whose directory moved since the list was drawn is described by the file, not the row.
+  const shown = content?.path ?? skill.path;
 
   return (
     <Sheet title={skill.name} fill size="spacious" status={status} onClose={onClose}>
       <div className="skill-doc-meta">
         <span className="tag">{SCOPE_LABEL.get(skill.source) ?? skill.source}</span>
-        <code>{skillDir(skill.path)}</code>
+        <code>{skillDir(shown)}</code>
       </div>
       {error ? (
         <p className="warning">{error}</p>
@@ -89,7 +95,7 @@ export function SkillReader({ skill, agentId, cwd, onClose }: Props) {
         </div>
       ) : (
         <p className="muted small">
-          <Icon name="refresh" /> Reading {skillDir(skill.path)}…
+          <Icon name="refresh" /> Reading {skillDir(shown)}…
         </p>
       )}
     </Sheet>

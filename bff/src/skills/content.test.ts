@@ -20,6 +20,7 @@ import {
   readSkillContent,
   type SkillContentDeps,
   SkillContentMissingError,
+  type SkillContentQuery,
   SkillContentRefusedError,
 } from "./content.ts";
 import {
@@ -78,6 +79,7 @@ const FILES = {
   "/root/.letta/skills/web-apps/SKILL.md":
     "---\nname: web-apps\ndescription: Serve apps\nlicense: MIT\n---\n# Serving\n\nRun it behind the tunnel.\n",
   "/work/shared-skills/linked/SKILL.md": "---\nname: linked\n---\nThe enabled one.\n",
+  "/work/shared-skills/notes/notes.md": "Not a skill file.\n",
   "/root/.ssh/evil/SKILL.md": "---\nname: evil\n---\nSECRET BODY\n",
   [`${BUNDLED_SKILLS_DIR}/letta/acquiring/SKILL.md`]:
     "---\nname: acquiring\n---\n# Acquiring\n\nFind one.\n",
@@ -101,9 +103,14 @@ const KNOWN = [
   }),
 ];
 
-function depsWith(skills: DiscoveredSkill[], reads: string[]): SkillContentDeps {
-  const upstream = virtualFs(FILES, { links: LINKS, reads }); // no readBounded: like the protocol
-  const host = hostBackedFs(FILES, LINKS, reads);
+function depsWith(
+  skills: DiscoveredSkill[],
+  reads: string[],
+  extraLinks: Record<string, string> = {},
+): SkillContentDeps {
+  const links = { ...LINKS, ...extraLinks };
+  const upstream = virtualFs(FILES, { links, reads }); // no readBounded: like the protocol
+  const host = hostBackedFs(FILES, links, reads);
   return {
     list: async () => ({ skills }),
     fsFor: (source) => (source === "bundled" ? upstream : host),
@@ -182,18 +189,67 @@ test("an id discovery did not report is refused, and so are traversal and NUL sp
   await expect(readSkillContent(deps, query("web-apps", "bundled"))).rejects.toBeInstanceOf(
     SkillContentMissingError,
   );
-  // Spellings that try to become a path, and one that cannot even be a name.
-  for (const bad of ["../../../etc/passwd", "/etc/passwd", "x/../../etc", "web-apps\0", ""]) {
-    await expect(readSkillContent(deps, query(bad, "global"))).rejects.toBeInstanceOf(
-      SkillContentRefusedError,
-    );
+  // Spellings that try to become a path, and one that cannot even be a name — each named for what it is,
+  // so removing the check that catches it changes the answer the test reads.
+  const refusals: [string, string][] = [
+    ["../../../etc/passwd", "cannot name a skill"],
+    ["/etc/passwd", "cannot name a skill"],
+    ["x/../../etc", "cannot name a skill"],
+    ["web-apps\0", "null byte"],
+    ["", "skill id is required"],
+  ];
+  for (const [bad, because] of refusals) {
+    expect(await refusalMessage(deps, query(bad, "global"))).toContain(because);
   }
+  // An agent id is guarded the same way: it is interpolated into a root, so a `../`-shaped one would widen
+  // that root rather than narrow it.
+  await expect(
+    readSkillContent(deps, { agentId: "../../..", id: "web-apps", source: "global" }),
+  ).rejects.toBeInstanceOf(SkillContentRefusedError);
   // A bogus source is refused before the list is even consulted.
   await expect(readSkillContent(deps, query("web-apps", "sideways"))).rejects.toBeInstanceOf(
     SkillContentRefusedError,
   );
   expect(reads).toEqual([]);
 });
+
+test("a path that is not a skill file in its own root is refused, whatever discovery reported", async () => {
+  // The `id` is the client's, but the *path* comes out of discovery — and for the bundled and agent scopes
+  // discovery is reading files this app did not write. So the lexical shape is checked on the answer, not
+  // assumed from it, and each shape has its own reason to say.
+  const bads: [string, string][] = [
+    ["relative/x/SKILL.md", "not absolute"],
+    ["/root/.letta/skills/a/../b/SKILL.md", "not in its normal form"],
+    ["/root/.letta/skills/x/notes.md", "Only a SKILL.md"],
+    ["/etc/x/SKILL.md", "is not inside the global skills root"],
+    ["/root/.letta/skills/x/SKILL.MD\u0000", "null byte"],
+  ];
+  for (const [path, because] of bads) {
+    const deps = depsWith([entry({ id: "doctored", source: "global", path })], []);
+    expect(await refusalMessage(deps, query("doctored", "global"))).toContain(because);
+  }
+});
+
+test("a SKILL.md that resolves to some other file is refused, not read through", async () => {
+  // Inside a root is necessary but not sufficient: a link can point at anything, and what gets shown has to
+  // be a skill file, not whatever the link happened to reach.
+  const deps = depsWith(
+    [entry({ id: "notes", source: "global", path: "/root/.letta/skills/notes/SKILL.md" })],
+    [],
+    { "/root/.letta/skills/notes/SKILL.md": "/work/shared-skills/notes/notes.md" },
+  );
+  expect(await refusalMessage(deps, query("notes", "global"))).toContain("is not a SKILL.md");
+});
+
+async function refusalMessage(deps: SkillContentDeps, q: SkillContentQuery): Promise<string> {
+  try {
+    await readSkillContent(deps, q);
+  } catch (error) {
+    if (!(error instanceof SkillContentRefusedError)) throw error;
+    return error.message;
+  }
+  throw new Error("expected a refusal");
+}
 
 test("a link that leaves the skills roots is refused unread, and one that stays inside is read", async () => {
   const reads: string[] = [];
@@ -209,7 +265,7 @@ test("a link that leaves the skills roots is refused unread, and one that stays 
   } catch (error) {
     message = error instanceof Error ? error.message : "";
   }
-  expect(message).toContain("/root/.ssh/evil");
+  expect(message).toContain("resolves to /root/.ssh/evil");
   expect(message).not.toContain("SECRET BODY");
   expect(reads.some((path) => path.includes("evil"))).toBe(false);
 

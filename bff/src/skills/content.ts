@@ -122,16 +122,19 @@ function guardLexical(rawPath: string, source: SkillSource, agentId: string, cwd
   if (resolved !== rawPath) {
     throw new SkillContentRefusedError(`The skill's path is not in its normal form: ${rawPath}`);
   }
-  const base = resolved.split("/").pop() ?? "";
-  if (base.toUpperCase() !== "SKILL.MD") {
+  if (!isSkillFile(resolved)) {
     throw new SkillContentRefusedError(`Only a SKILL.md can be read: ${resolved}`);
   }
   if (!underAny(resolved, rootsFor(source, agentId, cwd))) {
     throw new SkillContentRefusedError(
-      `${resolved} is outside the ${source} skills root — nothing was read.`,
+      `${resolved} is not inside the ${source} skills root — nothing was read.`,
     );
   }
   return resolved;
+}
+
+function isSkillFile(path: string): boolean {
+  return (path.split("/").pop() ?? "").toUpperCase() === "SKILL.MD";
 }
 
 /** The client-named `id` has to be a discovery id: a relative path fragment, never a path of its own. */
@@ -178,16 +181,19 @@ export async function readSkillContent(
   if (!SOURCES.includes(source)) {
     throw new SkillContentRefusedError(`Unknown skill source: ${query.source}`);
   }
-  // The same default the list route uses, so a query and the list it came from walk the same roots.
-  const cwd = query.cwd ? posix.normalize(query.cwd) : `${WORKSPACE_ROOT}/${query.agentId}`;
+  // The same default the list route uses, so a query and the list it came from walk the same roots. The
+  // agent id is guarded here too, not only on the route: it is interpolated into a root, and a `../`-shaped
+  // one would widen that root to the filesystem instead of narrowing it.
+  const agentId = guardId(query.agentId);
+  const cwd = query.cwd ? posix.normalize(query.cwd) : `${WORKSPACE_ROOT}/${agentId}`;
 
-  const { skills } = await deps.list(query.agentId, query.cwd);
+  const { skills } = await deps.list(agentId, query.cwd);
   const skill = skills.find((one) => one.id === id && one.source === source);
   if (!skill) {
     throw new SkillContentMissingError(`No ${source} skill named "${id}" is in this agent's list.`);
   }
 
-  const path = guardLexical(skill.path, source, query.agentId, cwd);
+  const path = guardLexical(skill.path, source, agentId, cwd);
   const fs = deps.fsFor(source);
 
   let real: string;
@@ -198,7 +204,14 @@ export async function readSkillContent(
   }
   if (!underAny(real, ALLOWED_ROOTS)) {
     throw new SkillContentRefusedError(
-      `${skill.path} resolves to ${real}, outside every skills root — nothing was read.`,
+      `${skill.path} resolves to ${real}, outside the folders this app reads skills from — nothing was read.`,
+    );
+  }
+  // Re-checked after the resolve, because a link can point at anything: what is read is a skill file in a
+  // skills root, not merely whatever the link happened to reach.
+  if (!isSkillFile(real)) {
+    throw new SkillContentRefusedError(
+      `${skill.path} resolves to ${real}, which is not a SKILL.md — nothing was read.`,
     );
   }
 
