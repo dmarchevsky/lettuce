@@ -370,6 +370,14 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
           const agents = firstArray((await rpc("agent_list", {})).frame, "agents");
           agentId = String(agents[0]?.id ?? "");
         }
+        if (!agentId && options.seed) {
+          // A review instance starts with nothing in it, and the app makes its first
+          // agent the same way — a preset, not a hand-built agent.
+          const made = (await rpc("create_agent", { personality: "blank" })).frame;
+          agentId = String(made.agent_id ?? "");
+          if (!agentId)
+            throw new Error("create_agent gave no id: " + JSON.stringify(made).slice(0, 200));
+        }
         if (!conversationId && options.seed) {
           const created = (await rpc("conversation_create", { body: { agent_id: agentId } })).frame;
           conversationId = String((created.conversation as { id?: string } | undefined)?.id ?? "");
