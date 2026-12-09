@@ -10,7 +10,7 @@
 import { expect, test } from "bun:test";
 import type { TranscriptEntry } from "../lib/messages.ts";
 import type { SessionApi } from "../state/use-session.ts";
-import { mount } from "../test/harness.tsx";
+import { click, mount } from "../test/harness.tsx";
 import { MessageList } from "./MessageList.tsx";
 
 const session = {
@@ -98,5 +98,28 @@ test("a message that carries a picture renders the picture beside its text", asy
   expect(img).not.toBeNull();
   expect(img?.getAttribute("src") ?? "").toContain("data:image/png");
   expect(handle.text(".bubble")).toBe("look at this");
+  handle.unmount();
+});
+
+test("a CodeMode step shows its own line, not the raw script arguments", async () => {
+  const handle = await list([
+    entry({
+      id: "t1",
+      kind: "tool_call",
+      toolName: "CodeMode",
+      toolCallId: "toolu_1",
+      toolArgs: JSON.stringify({ code: "// draft replies for today's inbox\nconst x = 1;" }),
+    }),
+  ]);
+
+  // Steps ride collapsed, so expand the run the way a person does.
+  const head = handle.find(".steps-head");
+  expect(head).not.toBeNull();
+  await click(head!);
+
+  // The row reads as a line about the script; its JSON shows only inside the disclosure.
+  expect(handle.text(".tool-head code")).toBe("CodeMode");
+  expect(handle.text(".summary")).toBe("draft replies for today's inbox");
+  expect(handle.find(".tool-head")?.textContent ?? "").not.toContain('"code"');
   handle.unmount();
 });

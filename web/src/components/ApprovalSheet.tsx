@@ -5,6 +5,11 @@ import type { PendingApproval } from "../state/use-conversation.ts";
 interface Props {
   approval: PendingApproval;
   onRespond: (requestId: string, approve: boolean, reason?: string) => void;
+  /**
+   * How many approvals are queued behind this one. The sheet shows one at a time, so a script that
+   * wants six writes raises six prompts and the person answering has no way to see that coming.
+   */
+  waiting?: number;
 }
 
 interface DiffHunkLine {
@@ -52,6 +57,10 @@ function DiffView({ diffs }: { diffs: unknown[] }) {
   );
 }
 
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 /**
  * A tool approval — the `control_request` that a mid-approval-mode call raises.
  *
@@ -60,8 +69,11 @@ function DiffView({ diffs }: { diffs: unknown[] }) {
  * `QuestionCard`), and upstream no longer classifies it as an interactive
  * approval at all. An `AskUserQuestion` approval frame can therefore no longer
  * reach this sheet.
+ *
+ * Undismissable on purpose, and that is what the origin line is for: an approval has to be answered,
+ * so this card is the only place anyone can learn what it is answering.
  */
-export function ApprovalSheet({ approval, onRespond }: Props) {
+export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
   // Undismissable by design — an approval has to be answered. Back is
@@ -75,6 +87,20 @@ export function ApprovalSheet({ approval, onRespond }: Props) {
           <h2>Approve {approval.toolName}?</h2>
         </header>
         <div className="sheet-body">
+          {approval.fromScript ? (
+            <p className="approval-origin">
+              <span className="tag">Code Mode script</span>
+              <span>
+                asked for while a script is running — it is not a step of its own in the transcript.
+              </span>
+              {waiting > 0 ? (
+                <span className="waiting">
+                  {`${plural(waiting, "more approval")} waiting after this one.`}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+
           {approval.blockedPath ? (
             <p className="warning">
               Blocked path: <code>{approval.blockedPath}</code>

@@ -87,6 +87,18 @@ export interface PendingApproval {
   blockedPath: string | null;
   suggestions: { id: string; text: string }[];
   diffs: unknown[];
+  /**
+   * True when the request was raised from inside a running `CodeMode` script rather than by the
+   * agent's own tool call, so the card can say so: a scripted call gets no step of its own in the
+   * transcript, and a nested approval arrives without the turn ever being marked as waiting, so
+   * without this line a person taps Approve on a write with no idea who asked.
+   *
+   * The only marker the wire carries is the id upstream mints for every scripted call
+   * (`letta-code/src/tools/script-tool-scope.ts:207` mints `script-<uuid>`, and that id arrives
+   * here as `tool_call_id`). It is a convention, not a protocol field, so it decorates and never
+   * gates: a wrong or missing marker costs a sentence, never a call.
+   */
+  fromScript: boolean;
 }
 
 export interface ToolsetSummary {
@@ -399,6 +411,8 @@ function readApproval(raw: unknown): PendingApproval | null {
     | undefined;
   if (!request) return null;
 
+  const toolCallId = typeof request.tool_call_id === "string" ? request.tool_call_id : "";
+
   return {
     requestId: frame.request_id,
     toolName: typeof request.tool_name === "string" ? request.tool_name : "tool",
@@ -406,7 +420,8 @@ function readApproval(raw: unknown): PendingApproval | null {
       request.input && typeof request.input === "object"
         ? (request.input as Record<string, unknown>)
         : {},
-    toolCallId: typeof request.tool_call_id === "string" ? request.tool_call_id : "",
+    toolCallId,
+    fromScript: toolCallId.startsWith("script-"),
     blockedPath: typeof request.blocked_path === "string" ? request.blocked_path : null,
     suggestions: Array.isArray(request.permission_suggestions)
       ? request.permission_suggestions.flatMap((s) => {
