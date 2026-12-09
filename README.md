@@ -158,7 +158,7 @@ criteria, sources and the date each project was checked:
 
 | | Lettuce | OpenClaw | Hermes Agent | Open WebUI | LibreChat | AnythingLLM |
 |---|---|---|---|---|---|---|
-| Local model, no vendor account | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Where agent shells run | container, state dir only | host (sandbox opt-in) | local, Docker, SSH, … | sandboxed terminal | code sandbox | granted folders |
 | Memory with readable history | ✅ git | ◐ files | ◐ files | ◐ list | ◐ list | ◐ list |
 | Scheduled tasks | ✅ | ✅ | ✅ | ✅ | ◐ beta | ◐ single-user |
 | Phone | PWA + push | native apps | chat apps | web | web | Android app |
@@ -171,8 +171,8 @@ iMessage (OpenClaw, Hermes Agent), if several people will share it (Open WebUI,
 LibreChat), if you mainly want to chat with a document library (AnythingLLM),
 or if a Letta Cloud account is fine (chat.letta.com). **Pick Lettuce** if you
 want one owner's assistant on your own hardware: memory you can browse and
-diff, turns and approvals that follow you to your phone, and state in one
-directory.
+diff, turns and approvals that follow you to your phone, agents kept away from
+your host and your secrets, and state in one directory.
 
 ## Requirements
 

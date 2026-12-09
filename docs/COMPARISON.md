@@ -1,9 +1,11 @@
 # Lettuce vs. alternatives
 
-An honest comparison with the projects you are most likely weighing Lettuce
-against. Lettuce is small: one maintainer, single-user by design, one chat
-channel. Several of the projects below are far larger and do things Lettuce
-does not. This page tries to show where each one fits, not to declare a winner.
+Lettuce is built for one person who wants their own assistant on their own
+hardware. It keeps memory you can browse and diff, it keeps working when your
+phone closes the tab, and its agents are kept away from your secrets. This
+page sets it beside the projects you are most likely weighing it against,
+including where they do more. Each project fits a different job, and the
+page does not pick a winner.
 
 **Checked on 2026-12-09** against each project's own docs, README, releases
 and changelog. Blog posts and reviews were not used as sources. Versions
@@ -35,7 +37,7 @@ without Lettuce.
 2. **Memory you can inspect**: you can read what the agent remembers and see how it changed.
 3. **Schedules**: the agent runs work on a timer without you starting it.
 4. **Turns outlive the client**: closing the app or tab does not cancel the work in flight.
-5. **Real execution**: shell and files in a persistent workspace.
+5. **Real execution**: shell and files in a persistent workspace, and what that shell can reach by default.
 6. **Approvals**: a risky action waits for your yes, wherever you are.
 7. **Phone**: how you use it away from the desk.
 8. **Messaging channels**: chat apps the agent can live in.
@@ -53,7 +55,7 @@ without Lettuce.
 | **Inspectable memory** | ✅ git-backed memory per agent: folder tree, `[[link]]` graph, history | ◐ `MEMORY.md` in the agent workspace, user-editable; no documented history [⁴][oc-agent] | ◐ `MEMORY.md` + `USER.md` (capped at ~2.2k / 1.4k chars), optional write approval; no documented history [⁵][he-mem] | ◐ entries in Settings; written by the model or you; no history, clear has no undo [⁶][ow-mem] | ◐ key/value entries in Settings; off until an admin enables it [⁷][lc-mem] | ◐ memory bank you can view and edit (v1.13+) [⁸][al-mem] | ✅ the same git-tracked memory (memfs) |
 | **Schedules** | ✅ cron into a conversation | ✅ cron, heartbeats, hooks, webhooks | ✅ cron, delivered to any connected platform [⁹][he-cron] | ✅ Automations: schedules, webhooks [¹⁰][ow-auto] | ◐ Scheduled Chats: beta, off by default (v0.8.8+) [¹¹][lc-sched] | ◐ Scheduled Jobs: single-user mode only [¹²][al-sched] | ✅ crons and heartbeats |
 | **Turns outlive the client** | ✅ the backend owns the connection; the transcript replays on return | ✅ the gateway is the long-running process; clients are channels | ✅ same, via its messaging gateway | ◐ automations and background commands do; normal chats: ? | ✅ resumable streams [¹³][lc-resume] | ? | ◐ the app-server cancels a turn when its last client disconnects; channel turns are unaffected |
-| **Real execution** | ✅ per-agent workspace on the host; shells not sandboxed | ✅ on the host by default; Docker/Podman/SSH sandbox opt-in [¹⁴][oc-sandbox] | ✅ local, Docker, SSH, Modal, Daytona and other backends | ◐ Open Terminal / per-user sandboxed computers | ◐ self-hosted code-interpreter sandbox; persistent sessions experimental [¹⁵][lc-code] | ◐ file access to folders you grant; shell: ? [¹⁶][al-fs] | ✅ |
+| **Real execution** | ✅ in a container that mounts only the state directory: no Docker socket, not privileged; agents share it | ✅ on the host by default; Docker/Podman/SSH sandbox opt-in [¹⁴][oc-sandbox] | ✅ local, Docker, SSH, Modal, Daytona and other backends | ◐ Open Terminal / per-user sandboxed computers | ◐ self-hosted code-interpreter sandbox; persistent sessions experimental [¹⁵][lc-code] | ◐ file access to folders you grant; shell: ? [¹⁶][al-fs] | ✅ |
 | **Approvals** | ✅ cards on any device, push when nobody is watching | ✅ exec approvals | ✅ dangerous-command approval | ? | ✅ per-agent "always ask" / "ask once" | ◐ email sends, scheduled-job tools | ✅ in the CLI |
 | **Phone** | ✅ installable PWA, web push for done / failed / needs approval | ✅ native iOS and Android apps, plus chat apps | ◐ chat apps; mobile connector; dashboard and webapp bind to localhost | ? web UI; desktop app | ? web UI | ✅ Android app (on-device, or paired with your server); iOS: ? [¹⁷][al-mobile] | ◐ chat.letta.com (Cloud only); self-hosted: chat apps |
 | **Messaging channels** | ◐ Telegram only | ✅ WhatsApp, Telegram, Signal, iMessage, Slack, Discord, Teams, Matrix, … | ✅ Telegram, Discord, Slack, WhatsApp, Signal, Matrix, email, SMS, … | ? | ? | ◐ Telegram (single-user) | ✅ Telegram, Slack, Discord, WhatsApp, Signal |
@@ -88,21 +90,46 @@ without Lettuce.
 - **You want a phone-first web UI where closing the tab costs nothing.** Turns
   keep running, push arrives for done, failed or needs-approval, and you
   answer approval cards from any device.
+- **You want agents to have a real shell without exposing your host or your
+  secrets.** See [Security](#security-for-every-row).
+- **You want to delegate big jobs.** Agents can hand coding work to Codex,
+  Claude Code or `pi` on another host, and each run is listed with its
+  transcript.
 - **You want everything local, in one Compose stack, with all state in one
-  directory to back up.** That includes search (SearXNG), Google Workspace on
-  your own OAuth grant, MCP, and coding workers (Codex, Claude Code, pi).
+  directory to back up.** That includes search (SearXNG, no API key), Gmail
+  and Calendar on your own OAuth grant, and MCP.
 
 ## Security, for every row
 
 Every agent in this table that can run a shell can do whatever that shell can.
-How far you expose it matters more than which project you pick. OpenClaw and
-Hermes both run tools on the host unless you configure a sandbox. Both publish
-advisories on GitHub ([OpenClaw][oc-adv], [Hermes][he-adv]); read them before
-you expose either to the internet. Lettuce has the same class of risk.
-Its agents' shells are not sandboxed or isolated from each other, and
-`SIGNIN=none` is refused unless the app is bound to loopback. See
-[Access and sign-in](../README.md#access-and-sign-in) and the security model in
-[`CONFIGURATION.md`](CONFIGURATION.md).
+How far you expose it matters more than which project you pick. OpenClaw runs
+tools on the host unless you configure a sandbox; Hermes lets you choose local,
+Docker, SSH or a remote backend. Both publish advisories on GitHub
+([OpenClaw][oc-adv], [Hermes][he-adv]); read them before you expose either to
+the internet.
+
+What Lettuce does by default:
+
+- **Agent shells run in the `app-server` container.** It mounts only the state
+  directory, gets no Docker socket and is not privileged, so an agent can't
+  reach the rest of the host's filesystem.
+- **Secrets stay outside that container.** Google OAuth credentials, MCP tokens
+  and the sign-in password hash live on volumes the agent container never
+  mounts.
+- **Mail has an extra guard.** Google Workspace access is set per service, and
+  outgoing mail can be held to a recipient allowlist.
+- **An open install has to stay local.** With `SIGNIN=none`, the app refuses to
+  boot unless it is bound to loopback.
+
+Lettuce has limits of its own:
+
+- **Agents are not isolated from each other.** They share one container, and
+  the guard on cross-agent access covers file tools, not shells.
+- **The state directory is writable.** That includes everything an agent
+  could rewrite there.
+
+See [Access and sign-in](../README.md#access-and-sign-in) and the security
+model in [`CONFIGURATION.md`](CONFIGURATION.md).
 
 [oc]: https://github.com/openclaw/openclaw
 [oc-prov]: https://docs.openclaw.ai/providers
