@@ -5355,8 +5355,8 @@ textarea.mono {
   align-self: center;
   margin-left: auto;
 }
-/* One line until asked: descriptions run to a paragraph and would turn the
-   list into a wall of text. */
+/* One line only: descriptions run to a paragraph and would turn the list into a
+   wall of text. The row opens the reader, which shows the whole one. */
 .skill-desc {
   font-size: 12px;
   line-height: 1.4;
@@ -5366,13 +5366,42 @@ textarea.mono {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.skill-desc.expanded {
-  display: block;
-  -webkit-line-clamp: unset;
-  white-space: pre-line;
+/* The reader's pinned line above the scrolling document: which scope, which
+   directory. Never the body — that is what scrolls, and the one fact that must
+   stay on screen is which file you are looking at. */
+.skill-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--muted);
 }
-.skill-path {
-  font-size: 11px;
+.skill-doc-meta code {
+  overflow-wrap: anywhere;
+}
+/* Front matter as metadata, not as a YAML fence: the renderer would paint the
+   `---` as two horizontal rules around a paragraph of key: value noise. Small
+   and muted so a long description costs the body less than a screen. */
+.skill-fm {
+  margin: 0 0 14px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.skill-fm-row {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 2px 10px;
+}
+.skill-fm-row dt {
+  font-weight: 600;
+  color: var(--text);
+}
+.skill-fm-row dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
