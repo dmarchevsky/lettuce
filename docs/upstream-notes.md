@@ -410,26 +410,42 @@ a new conversation wearing the reused id; and the marker name has to be the stor
 
 ## Inline picture read hang
 
-**Above a couple of megabytes of inline pictures, `conversation_messages_list` never answers at
-all** — measured on letta-code 0.34.93 against the app-server socket directly, with the BFF out of
-the path, so nothing of ours is in the loop. A conversation holding six injected pictures of
-300 KB each (1.85 MB of base64) answers in about a second; the same conversation shape with four
-pictures of 788 KB each (3.15 MB) never answers, not at 20 s and not at 120 s. It is not a busy
-runtime: a conversation with a turn in flight answers its history read in milliseconds, and
-`abort_message` on the hung one changes nothing. Bad image data fails differently and quietly —
-`input` returns `input_accepted` and the message is simply **not stored** (a bogus 3 MB base64
-payload left the conversation with no messages), so a dropped picture looks like a successful send.
+**A history reply carrying more than about 3 MB of *attached* picture data is never sent at all** —
+`conversation_messages_list` accepts the request and never answers. Measured on letta-code 0.34.93
+straight against the app-server socket, with the BFF out of the path. It is permanent and one-way:
+`abort_message` does not help, and a read an hour later hangs the same way, so the conversation is
+simply gone from the app's point of view.
 
-Why it matters here: LET-29's fix is read-time preview normalisation in the BFF, and this failure
-mode is one it cannot reach — there is no reply frame to shrink when the app-server never sends
-one. It is also why `scripts/image-budget-probe.ts` seeds six 300 KB pictures and no bigger: the
-live gate steps prove the bound at the largest payload this app-server will serve a conversation
-from, and the multi-megabyte case the ticket is about is proven offline against a real transcript
-(`--history <file>`). Re-measure the boundary before relying on it; it is a measured cliff, not a
-documented limit, and **it is not plain size**: a real conversation drawn by the images mod, 7.32 MB
-over 44 messages, answered its history read in 2.7 s on the operator's machine, while 3.15 MB of
-pictures injected as user `image` parts never answered here. So the cliff is probably about *how the
-picture arrived* — a user message's `source: base64` part (what a client attachment is) versus what
-`savePictures`/`external-tool-result` stores — and that is the thing to pin down before anyone
-concludes their drawn pictures cannot load. If they can be hung this way, a client attachment of a
-few megabytes is a way to make a conversation unreadable, which is a worse report than slow loading.
+What decides it is the size of the **reply**, not of one message and not of the conversation as
+stored. Measured, as base64 of picture parts in the page the app-server had to write back:
+
+| the page it was asked for | picture base64 in that page | result |
+| --- | --- | --- |
+| six pictures in one message | 2.5 MB | answers in about a second |
+| two pictures in one message | 3.3 MB | answers in 0.6 s |
+| four pictures in one message | 3.2 MB | hangs |
+| one picture | 4.2 MB | hangs |
+| one picture per message, six messages | `limit=2`: 3.3 MB / `limit=5`: 8.2 MB | 2 answers, 5 hangs |
+
+So it is a cliff at roughly 3.2 MB of picture base64 per reply, and paging is a partial rescue: a
+conversation that hangs at `limit=100` answers at `limit=2`, but a conversation whose **single
+message** is over the cliff hangs at `limit=1` too and cannot be paged around. Two things it is not:
+it is not a busy runtime (a conversation with a turn in flight answers in milliseconds), and it is
+not generated pictures — the images mod stores its pictures flat (`mimeType`/`data`, not
+`source.base64`) and a real 7.32 MB conversation of them answered in 2.7 s on the operator's
+machine. The normaliser upstream runs on parts in `source.base64` shape (`isBase64ImageContentPart`,
+then a spawned `sharp` worker per image, `runBoundedChild` with a 30 s timeout), so the attached
+shape is plausibly the one doing the work — but the mechanism is a guess and the table is not.
+
+Why this is the worse half of the ticket: the composer's own ceiling is four images at
+`TARGET_BYTES` (1.2 MB each), which is about 6.5 MB of base64 — **so attaching four phone photos,
+which the app allows, can permanently break the conversation**, and so can a few photos spread over
+a long conversation. A preview on the way to the browser cannot help, because there is no reply to
+shrink. Two shapes of fix, and they are not the same size of change: cap what a client may attach
+(client-side and/or a BFF guard on `input`, so Telegram and the quick action are covered too), which
+makes the cliff hard to reach but cannot undo a conversation already past it; or have the BFF fetch
+history in byte-bounded sub-pages and stitch them, which rescues conversations already broken except
+the single-oversized-message case. Re-measure before relying on any number here — it is a measured
+cliff, not a documented limit. Bad image data fails differently and quietly, worth remembering
+alongside it: `input` returns `input_accepted` and the message is simply **not stored**, so a
+dropped picture looks like a successful send.
