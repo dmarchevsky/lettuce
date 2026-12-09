@@ -1059,7 +1059,10 @@ describe("a message too big for a history reply to carry", () => {
           client_message_id: "c1",
           content: [
             { type: "text", text: "four photos" },
-            { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(chars) } },
+            {
+              type: "image",
+              source: { type: "base64", media_type: "image/png", data: "A".repeat(chars) },
+            },
           ],
         },
       ],

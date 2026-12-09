@@ -252,7 +252,10 @@ export async function prepareImage(
     let edge = Math.max(width, height);
     while (blob && blob.size > TARGET_BYTES && edge > MIN_EDGE) {
       edge = Math.max(MIN_EDGE, Math.floor(edge / 2));
-      const next = edge >= width ? { width: edge, height: Math.round((edge * height) / width) } : { width: Math.round((edge * width) / height), height: edge };
+      const next =
+        edge >= width
+          ? { width: edge, height: Math.round((edge * height) / width) }
+          : { width: Math.round((edge * width) / height), height: edge };
       for (const quality of QUALITY_STEPS) {
         blob = await codec.encode(bitmap, next.width, next.height, outType, quality);
         if (blob.size <= TARGET_BYTES) break;

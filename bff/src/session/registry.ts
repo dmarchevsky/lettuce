@@ -12,8 +12,8 @@ import {
 import { errorMessage } from "../errors.ts";
 import type { UpstreamConnection, UpstreamState } from "../upstream/connection.ts";
 import { type ActiveScope, ActivityTracker } from "./activity.ts";
-import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { oversizedInlinePictures } from "./attachment-budget.ts";
+import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { withModifiedTimes } from "./file-stat.ts";
 import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
