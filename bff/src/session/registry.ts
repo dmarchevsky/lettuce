@@ -14,6 +14,7 @@ import type { UpstreamConnection, UpstreamState } from "../upstream/connection.t
 import { type ActiveScope, ActivityTracker } from "./activity.ts";
 import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { withModifiedTimes } from "./file-stat.ts";
+import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
@@ -49,7 +50,12 @@ export interface RegistryOptions {
 }
 
 export interface SessionSocket {
-  send(data: string): void;
+  /**
+   * Bun answers a send with a result code (1 accepted, 0 dropped, -1 queued
+   * against backpressure) and `void` from anything else, including every test
+   * socket. `sendText` reads it for oversized frames only; see there.
+   */
+  send(data: string): number | void;
   close(code?: number, reason?: string): void;
 }
 
@@ -68,6 +74,11 @@ interface PendingRequest {
   originalId: string;
   /** Remembered only for `get_tree`; see `Session.pendingRequests`. */
   path?: string;
+  /**
+   * Set only for `conversation_messages_list`, so its response can be bounded
+   * for the browser on the way out — see `session/history-images.ts`.
+   */
+  history?: true;
   /** Set only for `list_memory`; see `mergeMemoryChunk`. */
   memory?: MemoryAccumulator;
 }
@@ -116,6 +127,12 @@ interface Session {
  */
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const RATE_LIMIT_MAX_COMMANDS = 120;
+
+/**
+ * Frames this big are the ones that can fail to arrive at all, so their send
+ * result is worth a log line; anything smaller is not worth the noise.
+ */
+const LARGE_FRAME_LOG_BYTES = 1_000_000;
 
 /**
  * Ceiling on the requests one browser session may have in flight.
@@ -482,6 +499,7 @@ export class SessionRegistry {
         ...(command.type === "get_tree" && typeof command.path === "string"
           ? { path: command.path }
           : {}),
+        ...(command.type === "conversation_messages_list" ? { history: true } : {}),
         ...(command.type === "list_memory"
           ? { memory: { entries: [], tail: {} as Record<string, unknown> } }
           : {}),
@@ -680,6 +698,20 @@ export class SessionRegistry {
           // it simply goes out when the reads are done — or as it arrived, if
           // they fail.
           void withGetTreeModifiedTimes(frame, pending.path).then(reply, () => reply(frame));
+        } else if (pending.history && frame.type === "conversation_messages_list_response") {
+          // The one place a history page is bounded for the browser: an old
+          // conversation can hold tens of megabytes of inline pictures, and a
+          // frame that size is what makes the transcript never arrive at all
+          // (LET-29). Nothing is stored here, and a normalisation that fails
+          // forwards the page as it came rather than losing it.
+          void normaliseHistoryResponse(frame as unknown as Record<string, unknown>)
+            .then(({ frame: bounded, report }) => {
+              if (report.replaced > 0 || report.dropped > 0) {
+                this.log(`History reply for one conversation: ${describeNormalisation(report)}.`);
+              }
+              reply(bounded as WsProtocolMessage);
+            })
+            .catch(() => reply(frame));
         } else {
           reply(frame);
         }
@@ -1099,7 +1131,18 @@ export class SessionRegistry {
   /** One already-serialised frame; the fan-outs serialise once and call this per tab. */
   private sendText(socket: SessionSocket, text: string): void {
     try {
-      socket.send(text);
+      const result = socket.send(text);
+      // LET-29: a transcript that never loads with nothing in any log is the
+      // failure this line exists to end. A frame this big to a browser that is
+      // not keeping up is exactly where Bun reports backpressure or a drop, and
+      // until now that answer was thrown away with the try block.
+      if (text.length > LARGE_FRAME_LOG_BYTES && (result === 0 || result === -1)) {
+        this.log(
+          `A ${Math.round(text.length / 1024)} KB frame to a browser was ${
+            result === 0 ? "dropped" : "queued against backpressure"
+          }; that tab may be waiting for a reply it will not get.`,
+        );
+      }
     } catch {
       // A dead browser socket is routine (backgrounded tab). The close handler
       // unregisters it; nothing upstream is affected.

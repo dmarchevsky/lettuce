@@ -849,3 +849,140 @@ describe("closing browser sockets", () => {
     expect(JSON.parse(sent[0] ?? "{}").user).toEqual({ email: "someone@example.com" });
   });
 });
+
+/**
+ * LET-29: an old conversation can carry tens of megabytes of inline pictures,
+ * and a frame that size is what stops a transcript arriving at all. The BFF
+ * owns the reply to `conversation_messages_list`, so it is where the browser's
+ * copy gets bounded — and where a send that did not go out has to say so.
+ */
+describe("history replies and oversized sends", () => {
+  function wired() {
+    const upstreamSends: Record<string, unknown>[] = [];
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: Record<string, unknown>) => {
+        upstreamSends.push(frame);
+      },
+      isInternalRequest: () => false,
+      getGeneration: () => 1,
+      onReconnect: () => {},
+    } as unknown as UpstreamConnection;
+
+    const logs: string[] = [];
+    const registry = new SessionRegistry(upstream, 100, (message) => logs.push(message));
+    const toBrowser: string[] = [];
+    const sessionId = registry.add(
+      { send: (data) => void toBrowser.push(data), close: () => {} },
+      { email: "someone@example.com" },
+    );
+    return { registry, sessionId, upstreamSends, logs, toBrowser };
+  }
+
+  async function replyFrames(have: string[]): Promise<Record<string, unknown>[]> {
+    for (let i = 0; i < 200 && have.length < 2; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    // The first frame is the hello every session is sent when it opens.
+    return have.slice(1).map((raw) => JSON.parse(raw) as Record<string, unknown>);
+  }
+
+  test("an oversized picture in a history reply is bounded before the browser sees it", async () => {
+    const { registry, sessionId, upstreamSends, logs, toBrowser } = wired();
+    registry.handleSessionMessage(
+      sessionId,
+      JSON.stringify({
+        type: "conversation_messages_list",
+        request_id: "web-9",
+        runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+      }),
+    );
+    const forwarded = upstreamSends[0] as { type: string; request_id: string };
+    expect(forwarded.type).toBe("conversation_messages_list");
+
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          content: [
+            { type: "text", text: "Drew 1 picture." },
+            {
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: "image/png",
+                data: Buffer.alloc(200_000, 9).toString("base64"),
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+
+    const [reply] = await replyFrames(toBrowser);
+    expect(reply?.request_id).toBe("web-9");
+    const messages = reply?.messages as { content: { type: string }[] }[];
+    expect(messages[0]?.content.map((part) => part.type)).toEqual(["text"]);
+    expect(logs.some((line) => line.includes("undecodable dropped"))).toBe(true);
+  });
+
+  test("a normal history reply is forwarded as it arrived", async () => {
+    const { registry, sessionId, upstreamSends, logs, toBrowser } = wired();
+    registry.handleSessionMessage(
+      sessionId,
+      JSON.stringify({ type: "conversation_messages_list", request_id: "web-10" }),
+    );
+    const forwarded = upstreamSends[0] as { request_id: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [{ id: "m1", content: [{ type: "text", text: "just text" }] }],
+    } as never);
+
+    const [reply] = await replyFrames(toBrowser);
+    expect(reply?.request_id).toBe("web-10");
+    const messages = (reply?.messages ?? []) as { content: unknown[] }[];
+    expect(messages[0]?.content).toEqual([{ type: "text", text: "just text" }]);
+    expect(logs.filter((line) => line.includes("History reply"))).toEqual([]);
+  });
+
+  test("an oversized frame whose send was not accepted is logged with its size", () => {
+    const logs: string[] = [];
+    const registry = new SessionRegistry(fakeUpstream, 100, (message) => logs.push(message));
+    const results: number[] = [];
+    for (const result of [0, -1, 1]) {
+      registry.add(
+        {
+          send: () => {
+            results.push(result);
+            return result;
+          },
+          close: () => {},
+        },
+        { email: `someone${results.length}@example.com` },
+      );
+    }
+    const frameLines = (lines: string[]): string[] =>
+      lines.filter((line) => line.includes("frame to a browser"));
+    expect(frameLines(logs)).toEqual([]);
+
+    // A big unsolicited frame reaches every session; the hello frames were small.
+    registry.handleUpstreamFrame({
+      type: "tool_return_message",
+      otid: "o1",
+      tool_return: "x".repeat(1_500_000),
+    } as never);
+
+    const lines = frameLines(logs);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("dropped");
+    expect(lines[1]).toContain("backpressure");
+  });
+});
