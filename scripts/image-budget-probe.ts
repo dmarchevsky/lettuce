@@ -425,7 +425,31 @@ async function liveHistoryPhase(seed: boolean): Promise<void> {
           elapsedMs = performance.now() - started;
           replyBytes = reply.replyBytes;
           messages = firstArray(reply.frame, "messages");
-          if (pictureStats(messages).pictures > 0) break;
+          if (pictureStats(messages).pictures > 0) {
+            // The seed went in through `input`, so a turn is running and its reply
+            // will land in this conversation. Wait for it rather than measuring
+            // mid-turn: otherwise the first read sees one message and the repeat
+            // sees two, and the two numbers are not comparable for a reason that
+            // says nothing about previews.
+            for (let settle = 0; settle < 40; settle += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 500));
+              const later = await rpc("conversation_messages_list", {
+                conversation_id: conversationId,
+                query: { limit: 100 },
+              });
+              const laterMessages = firstArray(later.frame, "messages");
+              if (pictureStats(laterMessages).pictures > 0) {
+                if (laterMessages.length === messages.length) {
+                  replyBytes = later.replyBytes;
+                  messages = laterMessages;
+                  break;
+                }
+                messages = laterMessages;
+                replyBytes = later.replyBytes;
+              }
+            }
+            break;
+          }
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
         // What the browser was actually handed: how many pictures, how big the
