@@ -4730,10 +4730,18 @@ try {
     const page = await open(browser, PHONE);
     const switcherButton = page.locator(".topbar .where-avatar");
     const openList = async () => {
-      await switcherButton.click();
+      // Idempotent, and tolerant of the drawer winning the race: several paths leave it open (the
+      // sheet closing over it, the app opening it when the open conversation goes away), and a rail
+      // click into an open modal dialog is an intercepted click, not a closed drawer.
+      if ((await page.locator(".switcher").count()) > 0) return;
+      try {
+        await switcherButton.click({ timeout: 5_000 });
+      } catch {
+        await page.locator(".switcher").waitFor({ timeout: 5_000 });
+        return;
+      }
       await page.locator(".switcher").waitFor({ timeout: 8_000 });
     };
-    const cards = () => page.locator(".switcher-list .switcher-card.conversation");
     // A fresh review instance has no agent at all, and this section needs a conversation of its
     // own to delete — so both are made the way a person makes them, with the switcher's New cards.
     await openList();
@@ -4755,17 +4763,14 @@ try {
       check("New agent makes an agent to work with", gotOne);
       await openList().catch(() => undefined);
     }
-    const before = await cards().count();
     await page.locator(".switcher-new", { hasText: "New conversation" }).first().click();
-    const grew = await page
-      .waitForFunction(
-        (n) => document.querySelectorAll(".switcher-list .switcher-card.conversation").length > n,
-        before,
-        { timeout: 15_000 },
-      )
-      .then(() => true)
-      .catch(() => false);
-    check("New conversation adds a conversation", grew, { before });
+    // Making one closes the drawer, and which conversations a reopened drawer shows depends on its
+    // folding, so the proof it worked is not a row count: it is the drawer coming back with the new,
+    // untitled conversation marked open — which is what the two checks below read.
+    await page.waitForFunction(() => !document.querySelector(".switcher"), undefined, {
+      timeout: 15_000,
+    });
+    await openList();
     // Back to it: the drawer closed when the conversation was made, and the new one is
     // the open one, so it is the card marked selected.
     await openList();
@@ -4835,6 +4840,8 @@ try {
     check("Delete says it is done", told);
     // Back to the list to check the deletion in it — and scope the check to the rows: the success
     // toast reads `Deleted <title>.`, so a body-wide search would be holding the title on screen.
+    // The drawer is still open in most paths here (the sheet closes, not the drawer), and `openList`
+    // is idempotent, so this is a settle point rather than a click.
     await openList();
     const gone = await page
       .waitForFunction(
