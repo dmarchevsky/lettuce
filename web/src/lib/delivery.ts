@@ -13,9 +13,10 @@
  * - `unsent` — the frame demonstrably never left the BFF, so nothing ran and sending again is free.
  * - `uncertain` — it was written and the socket died before anything answered, so it may have run.
  *
- * A third state, `refused`, is not a delivery code at all: it comes from an `input_accepted` that answered
- * and said no. The app-server received the message and declined to run it, which is the one outcome where
- * "nothing ran" is something the client knows rather than infers.
+ * A third state, `refused`, is not a delivery code at all: it comes either from an `input_accepted` that
+ * answered and said no, or from this BFF's own bound turning a payload down before it left
+ * (`isOwnBoundRefusal`). Either way something answered and what it said was no, which is the one outcome
+ * where "nothing ran" is something the client knows rather than infers.
  *
  * Both offer the same action, because a resend is safe in both: it re-sends under the *same*
  * `client_message_id`, and the app-server de-dupes an input on that id
@@ -33,14 +34,25 @@ export type DeliveryCode = "not_sent" | "delivery_uncertain";
 /**
  * Read a thrown value's delivery verdict, if it carries one.
  *
- * A refusal (`attachment_too_large`) counts as `not_sent` because that is exactly what it is: the
- * BFF refused before anything was written, so no turn ran, there is nothing to cancel, and sending
- * again is free. Treating it as "no verdict" instead left the composer claiming work was underway.
+ * A refusal of our own bound (`attachment_too_large`, see `isOwnBoundRefusal`) is deliberately *not*
+ * a delivery verdict: it is not news about whether a frame reached the app-server, it is news that
+ * the message was turned down on its way out, and its actionable part is the BFF's own sentence.
  */
 export function deliveryCode(error: unknown): DeliveryCode | null {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === "not_sent" || code === "delivery_uncertain") return code;
-  return code === "attachment_too_large" ? "not_sent" : null;
+  return null;
+}
+
+/**
+ * Whether the BFF refused this payload under its own bound before it was written.
+ *
+ * Not a delivery verdict — `refused` says the opposite of everything `unsent` and `uncertain` say:
+ * something answered, and what it said was no. Nothing ran, there is nothing to cancel, and the
+ * message needs the person's hand on it (fewer photos), not a resend of the same bytes.
+ */
+export function isOwnBoundRefusal(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "attachment_too_large";
 }
 
 /** The entry state a verdict maps to — the two names differ because the UI's wording is plainer. */

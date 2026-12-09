@@ -1107,6 +1107,8 @@ describe("a history page that never comes", () => {
 
   function wired(
     pages: { messages: unknown[]; has_more?: boolean; next_before?: string | null }[],
+    /** When set, every rescue page fails this way instead of answering. */
+    rejectPage?: () => Error,
   ) {
     const toBrowser: string[] = [];
     const toUpstream: string[] = [];
@@ -1132,6 +1134,7 @@ describe("a history page that never comes", () => {
       markedInternal,
       request: async (command: { request_id: string }) => {
         internal += 1;
+        if (rejectPage) throw rejectPage();
         const page = pages.shift() ?? { messages: [], has_more: false, next_before: null };
         return {
           type: "conversation_messages_list_response",
@@ -1222,6 +1225,49 @@ describe("a history page that never comes", () => {
     // And the id it can no longer answer for is claimed internal, so its late response goes nowhere.
     expect(String(forwarded.request_id)).toMatch(/^bff-/);
     expect(harness.markedInternal).toContain(String(forwarded.request_id));
+  });
+
+  test("a page that runs out its own clock ends the wait with the reason, not a silent timeout", async () => {
+    // The size cliff's signature: the rescue's own clock expires, one message at a time. The request
+    // must be closed (journal settled, id internal) and the browser told what it cannot get.
+    const harness = wired([], () =>
+      Object.assign(new Error("Timed out waiting for bff-rescue-1"), {
+        name: "AppServerRequestTimeoutError",
+      }),
+    );
+    const { registry, id, toUpstream, answers, markedInternal } = harness;
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().some((f) => f.type === "__bff_error"))).toBe(true);
+    const refusal = answers().find((f) => f.type === "__bff_error") as Record<string, unknown>;
+    expect(refusal.request_id).toBe("req-1");
+    expect(String(refusal.message)).toContain("too big to be read");
+    const forwarded = String(JSON.parse(toUpstream[0] ?? "{}").request_id);
+    expect(markedInternal).toContain(forwarded);
+    // The doomed original, if it ever turns up, reaches nobody — not this tab, not another's replay.
+    const before = answers().length;
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded,
+      success: true,
+      messages: [{ id: "late" }],
+    } as never);
+    expect(answers()).toHaveLength(before);
+  });
+
+  test("a connection that cannot be asked is not reported as the conversation being unreadable", async () => {
+    // A socket down fails every page instantly, and that says nothing about size: the journaled read
+    // has to survive for the reconnect that would actually answer it, and no verdict may be shown.
+    const harness = wired([], () => new Error("App-server connection is not ready"));
+    const { registry, id, toUpstream, answers, markedInternal } = harness;
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => harness.internals() >= 3)).toBe(true);
+    expect(answers().some((f) => f.type === "__bff_error")).toBe(false);
+    expect(markedInternal).toEqual([]);
+    const before = toUpstream.length;
+    harness.reconnect();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Still journaled, so the reconnect re-sends the read — the recovery this path must not cancel.
+    expect(toUpstream.length).toBeGreaterThan(before);
   });
 
   test("a healthy conversation is left alone: the answer that comes is the answer", async () => {

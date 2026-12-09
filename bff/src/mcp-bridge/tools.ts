@@ -256,25 +256,27 @@ export function bridgeHandlers(
       // picture over the bound that came back without a preview is exactly that case.
       const unpreviewed = (result.images ?? [])
         .map((image, index) =>
-          previewIsNeeded(Buffer.from(image.base64, "base64").length) &&
+          // Base64 grows four characters for every three bytes, which is close enough to ask the
+          // same question the fetcher asked without decoding every picture a second time.
+          previewIsNeeded(Math.floor((image.base64.length * 3) / 4)) &&
           pictures[index]?.preview_b64 === undefined
             ? pictures[index]?.path
             : null,
         )
         .filter((path): path is string => typeof path === "string");
-      const body = [
+      const body =
         result.text ||
-          (result.isError
-            ? "The tool reported an error with no details."
-            : pictures.length > 0
-              ? "The tool returned a picture."
-              : "(no output)"),
+        (result.isError
+          ? "The tool reported an error with no details."
+          : pictures.length > 0
+            ? "The tool returned a picture."
+            : "(no output)");
+      // Outside the cap below, for the reason the Saved-to line is: this is the sentence that explains
+      // why the answer carries a whole picture, and a tool that talks a lot must not be able to eat it.
+      const wholeNote =
         unpreviewed.length && !result.isError
-          ? `(No preview could be made for ${unpreviewed.join(", ")}; the full picture travels in its place.)`
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
+          ? ` (No preview could be made for ${unpreviewed.join(", ")}; the full picture travels in its place.)`
+          : "";
       if (result.isError && google && found.server.url === google.url) {
         const lost = await googleErrorAnswer(google.lostAccess, body);
         if (lost) return lost;
@@ -282,7 +284,7 @@ export function bridgeHandlers(
       // Cap what the server said BEFORE naming the files, so the sentence that
       // names them can never be the part that gets cut — the mod writes the
       // picture where the path says, and the agent quotes that sentence.
-      const text = capText(body, "ask the tool for less, e.g. a smaller page");
+      const text = capText(body, "ask the tool for less, e.g. a smaller page") + wholeNote;
       return {
         text:
           pictures.length > 0

@@ -22,6 +22,10 @@ export const RESCUE_MAX_PAGES = 200;
  * this size cannot be written, and a stitched answer is still one reply: a conversation with more
  * than this in the window is answered in pages *to the browser* too, by `has_more` and the cursor,
  * rather than assembled into a frame no phone can take (or no home server hold in memory).
+ *
+ * Measured on the stored JSON, which over-counts: the reply goes through the preview normalisation
+ * afterwards and reaches the browser smaller. Deliberately conservative — the bound is what the
+ * wire cannot carry, and reading what the wire carries is the thing being bounded.
  */
 export const RESCUE_MAX_BYTES = 2_000_000;
 
@@ -29,6 +33,18 @@ export const RESCUE_MAX_BYTES = 2_000_000;
 function messageId(message: unknown): string | null {
   const id = (message as { id?: unknown } | undefined)?.id;
   return typeof id === "string" && id ? id : null;
+}
+
+/**
+ * The rescue's own clock ran out on a page. This is the one failure that says something about the
+ * size of what was asked for: everything else (a socket down, a connection mid-retry) says something
+ * about the connection, and must never be reported to a person as "your conversation is unreadable".
+ */
+export class HistoryPageTimeoutError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "HistoryPageTimeoutError";
+  }
 }
 
 /** Thrown by a fetcher that has been cancelled. Unlike a failed page it is never a reason to retry. */
@@ -68,7 +84,11 @@ export interface StitchedHistory {
 
 /** Thrown when even one message on its own would not come back: nothing can be served. */
 export class HistoryUnreadableError extends Error {
-  constructor(readonly conversationId: string) {
+  constructor(
+    readonly conversationId: string,
+    /** Whether the failures were timeouts (size) rather than a connection that could not be asked. */
+    readonly sizeSuspected: boolean,
+  ) {
     super(`not one message of conversation ${conversationId} would come back`);
     this.name = "HistoryUnreadableError";
   }
@@ -128,7 +148,11 @@ export async function stitchHistoryPages(
         // browser would go on offering "Load older" past them.
         const dropped = batch.length - kept.length;
         hasMore = dropped > 0 || page?.has_more === true;
-        nextBefore = messageId(messages.at(-1));
+        // Scan back for a message that carries an id: a cut with no cursor to hand back reads to the
+        // browser as an end of transcript, and older messages would be gone with no wall saying so.
+        for (let i = messages.length - 1; nextBefore === null && i >= 0; i -= 1) {
+          nextBefore = messageId(messages[i]);
+        }
         break;
       }
       nextBefore = pageCursor;
@@ -147,7 +171,9 @@ export async function stitchHistoryPages(
         pages -= 1;
         continue;
       }
-      if (messages.length === 0) throw new HistoryUnreadableError(conversationId);
+      if (messages.length === 0) {
+        throw new HistoryUnreadableError(conversationId, cause instanceof HistoryPageTimeoutError);
+      }
       // Part of the window is better than none of it, and `has_more` stays true so
       // the browser can try the older end again later.
       hasMore = true;

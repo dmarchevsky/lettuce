@@ -18,6 +18,7 @@ import { withModifiedTimes } from "./file-stat.ts";
 import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
 import {
   HistoryAbortedError,
+  HistoryPageTimeoutError,
   type HistoryPageWire,
   HistoryUnreadableError,
   stitchHistoryPages,
@@ -885,15 +886,29 @@ export class SessionRegistry {
             throw new HistoryAbortedError("no longer waiting for this history");
           }
           this.requestCounter += 1;
-          return (await this.upstream.request<WsProtocolMessage>(
-            {
-              type: "conversation_messages_list",
-              request_id: `bff-rescue-${this.requestCounter}`,
-              conversation_id: conversationId,
-              query: pageQuery,
-            },
-            HISTORY_RESCUE_PAGE_MS,
-          )) as unknown as HistoryPageWire;
+          try {
+            return (await this.upstream.request<WsProtocolMessage>(
+              {
+                type: "conversation_messages_list",
+                request_id: `bff-rescue-${this.requestCounter}`,
+                conversation_id: conversationId,
+                query: pageQuery,
+              },
+              HISTORY_RESCUE_PAGE_MS,
+            )) as unknown as HistoryPageWire;
+          } catch (pageError) {
+            // Only the rescue's own clock running out is evidence about size. A socket that is down
+            // says something about the app-server, and a conversation must never be told its history
+            // is unreadable because the connection blinked. The name is upstream's own
+            // (`AppServerRequestTimeoutError`, set on the instance by the app-server client).
+            const name = (pageError as { name?: unknown } | undefined)?.name;
+            if (name === "AppServerRequestTimeoutError") {
+              throw new HistoryPageTimeoutError(
+                `a page asking for ${JSON.stringify(pageQuery)} ran out its ${HISTORY_RESCUE_PAGE_MS} ms`,
+              );
+            }
+            throw pageError;
+          }
         },
         wanted,
         before,
@@ -935,20 +950,31 @@ export class SessionRegistry {
           } as unknown as BffServerMessage),
         );
     } catch (error) {
+      if (error instanceof HistoryUnreadableError && !error.sizeSuspected) {
+        // The app-server could not be asked, which is not the conversation's fault. Leave the request
+        // journaled so a reconnect re-sends the read that may well answer: settling it here would
+        // cancel the one thing that recovers it, and telling a person their own messages are too big
+        // would blame them for our connection. A socket that is down fails instantly, so this is the
+        // path a mid-rescue disconnect lands on once the halving has burned through 5, 2, 1.
+        this.log(
+          `History rescue for conversation ${conversationId} gave up without an answer: ${error.message}.`,
+        );
+        return;
+      }
       const unreadable = error instanceof HistoryUnreadableError;
       if (session.pendingRequests.get(requestId) === pending) {
         // Giving up is still finishing. Nobody is waiting on an answer this process will send, so the
-        // request is closed: deleting it stops the timer path firing again, settling the journal stops
-        // a reconnect from re-sending the read that is known not to answer, and claiming the id
-        // internal is what keeps the doomed original — which this rescue assumes may still turn up —
-        // out of every other session's replay. Without this the request stays open and a late huge
-        // frame is broadcast.
+        // request is closed: settling the journal stops a reconnect from re-sending the read that is
+        // known not to answer, and claiming the id internal is what keeps the doomed original — which
+        // this rescue assumes may still turn up — out of every other session's replay. Without this
+        // the request stays open and a late huge frame is broadcast.
         session.pendingRequests.delete(requestId);
         this.inFlight.settle(requestId);
         this.upstream.markInternal(requestId);
         if (unreadable && this.sessions.has(session.id)) {
-          // The one case the browser is still there to be told: the conversation cannot be read at
-          // all, and its own wait would otherwise end in a plain timeout with no reason in it.
+          // The one case the browser is still there to be told: the conversation did not answer even
+          // one message within its own clock, and its wait would otherwise end in a plain timeout
+          // with no reason in it.
           this.sendTo(session.socket, {
             type: "__bff_error",
             request_id: pending.originalId,
@@ -960,8 +986,8 @@ export class SessionRegistry {
       }
       this.log(
         unreadable
-          ? `Conversation ${conversationId} could not be read even one message at a time: its history ` +
-              "is unusable until the oversized message is removed."
+          ? `Conversation ${conversationId} did not answer even one message at a time within its own ` +
+              "clock: its history is unusable until the oversized message is removed."
           : `History rescue for conversation ${conversationId} stopped: ${
               error instanceof Error ? error.message : String(error)
             }.`,
