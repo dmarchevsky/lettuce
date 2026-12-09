@@ -717,7 +717,8 @@ describe("Nothing is known yet — an empty served mirror", () => {
 
     // And the save stands down too: refusing every default during that window would make
     // the setting unusable right after a restart, which is the opposite of why the
-    // refusal exists. The pane says it the moment the mirror loads.
+    // refusal exists. (What the pane says once the mirror loads is the loaded-mirror
+    // tests' claim, not this one's — this fixture never transitions the mirror.)
     const saved = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/unsure" });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toMatchObject({ default: "llm/unsure" });

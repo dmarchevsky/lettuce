@@ -14,7 +14,7 @@
  * `answersWith` is how a test makes the server disagree with the click, which is the
  * only way to tell a read-back from a guess.
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { useState } from "react";
 import type { RuntimeScope } from "../lib/protocol.ts";
 import type { SessionApi } from "../state/use-session.ts";
@@ -32,12 +32,22 @@ const QWEN = "ai-proxy/Qwen3.8-Flash-Next";
  */
 let DEFAULT_MODEL: string | null = null;
 let STATUS = { served: false, hidden: false };
-globalThis.fetch = (async () =>
-  Response.json({
-    ...STATUS,
-    default: DEFAULT_MODEL,
-    defaultServed: DEFAULT_MODEL !== null,
-  })) as unknown as typeof globalThis.fetch;
+const realFetch = globalThis.fetch;
+// Installed per test and put back after it: the dom suite runs in one process, so a
+// stub left in place is an order dependency the next file silently inherits — and a
+// stub installed once at module load and restored after the first test leaves every
+// later test reaching the network.
+beforeEach(() => {
+  globalThis.fetch = (async () =>
+    Response.json({
+      ...STATUS,
+      default: DEFAULT_MODEL,
+      defaultServed: DEFAULT_MODEL !== null,
+    })) as unknown as typeof globalThis.fetch;
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
 
 /** One `list_models` entry; a level rides in `updateArgs` and nowhere else. */
 function entry(handle: string, label: string, effort?: string) {
