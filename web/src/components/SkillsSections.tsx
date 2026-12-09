@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import {
   fetchSkills,
@@ -6,11 +6,11 @@ import {
   type SkillList,
   type SkillSource,
   type SkillSummary,
-  skillDir,
   summarizeSkills,
 } from "../lib/skills.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { Icon } from "./Icon.tsx";
+import { SkillReader } from "./SkillReader.tsx";
 
 /**
  * The skills one agent can load, from the BFF rather than device status:
@@ -63,6 +63,8 @@ export function AgentSkills({ session, agentId, cwd, version, onOpenGlobal }: Ag
   const { list, loading, error, load } = useSkillList(session, agentId, cwd, version);
   /** Bundled is long and rarely what you came for, so it starts closed. */
   const [collapsed, setCollapsed] = useState<Set<SkillSource>>(() => new Set(["bundled"]));
+  /** One reader at a time, whichever row was pressed last. */
+  const [reading, setReading] = useState<SkillSummary | null>(null);
 
   const toggleGroup = (source: SkillSource) =>
     setCollapsed((current) => {
@@ -117,7 +119,7 @@ export function AgentSkills({ session, agentId, cwd, version, onOpenGlobal }: Ag
             {open ? (
               <ul className="list compact skill-list">
                 {group.skills.map((skill) => (
-                  <SkillRow key={skill.id} skill={skill} />
+                  <SkillRow key={skill.id} skill={skill} onRead={() => setReading(skill)} />
                 ))}
               </ul>
             ) : null}
@@ -126,6 +128,10 @@ export function AgentSkills({ session, agentId, cwd, version, onOpenGlobal }: Ag
       })}
 
       <SkillErrors list={list} />
+
+      {reading && agentId ? (
+        <SkillReader skill={reading} agentId={agentId} cwd={cwd} onClose={() => setReading(null)} />
+      ) : null}
 
       <p className="section-note">Installing for this agent</p>
       <p className="muted small pad">
@@ -162,6 +168,7 @@ export function GlobalSkills({ session, agentId, cwd, version }: GlobalSkillsPro
   const { list, loading, error, load } = useSkillList(session, agentId, cwd, version);
   const [status, setStatus] = useState("");
   const [path, setPath] = useState("");
+  const [reading, setReading] = useState<SkillSummary | null>(null);
 
   /**
    * `skill_enable` does exactly one thing: symlink the directory it is given
@@ -240,12 +247,21 @@ export function GlobalSkills({ session, agentId, cwd, version }: GlobalSkillsPro
       {global.length > 0 ? (
         <ul className="list compact skill-list">
           {global.map((skill) => (
-            <SkillRow key={skill.id} skill={skill} onDisable={() => void disable(skill)} />
+            <SkillRow
+              key={skill.id}
+              skill={skill}
+              onRead={() => setReading(skill)}
+              onDisable={() => void disable(skill)}
+            />
           ))}
         </ul>
       ) : null}
 
       <SkillErrors list={list} />
+
+      {reading && agentId ? (
+        <SkillReader skill={reading} agentId={agentId} cwd={cwd} onClose={() => setReading(null)} />
+      ) : null}
 
       <p className="section-note">Enable a skill for every agent</p>
       <p className="muted small pad">
@@ -295,22 +311,22 @@ function SkillErrors({ list }: { list: SkillList | null }) {
 }
 
 /**
- * One skill: name and a one-line description, tap for the rest. Only rows whose
- * description is actually cut off get the chevron — a short one has nothing
- * more to show.
+ * One skill: name and a one-line description, and the row itself opens the file.
+ *
+ * The row used to expand to show the unclamped description and the directory. The reader shows both of those
+ * and the body as well, so the expansion was a second, weaker copy of the same verb in the same tap target;
+ * the chevron is now permanent and means only "opens". `Disable` stays a sibling button, so the two verbs
+ * never share a press.
  */
-function SkillRow({ skill, onDisable }: { skill: SkillSummary; onDisable?: () => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const [clamped, setClamped] = useState(false);
-  const descRef = useRef<HTMLSpanElement>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
-  useLayoutEffect(() => {
-    const el = descRef.current;
-    if (el && !expanded) setClamped(el.scrollHeight > el.clientHeight + 1);
-  }, [skill.description, expanded]);
-
-  const expandable = clamped || expanded;
+function SkillRow({
+  skill,
+  onDisable,
+  onRead,
+}: {
+  skill: SkillSummary;
+  onDisable?: () => void;
+  onRead: () => void;
+}) {
   const badges = [
     ...(skill.overrides?.length ? [`overrides ${skill.overrides.join(", ")}`] : []),
     ...(skill.managedBy ? [`managed by ${skill.managedBy}`] : []),
@@ -322,8 +338,8 @@ function SkillRow({ skill, onDisable }: { skill: SkillSummary; onDisable?: () =>
         <button
           type="button"
           className="skill-main"
-          aria-expanded={expandable ? expanded : undefined}
-          onClick={() => setExpanded((value) => !value)}
+          onClick={onRead}
+          title={`Read ${skill.name}'s SKILL.md`}
         >
           <span className="skill-title">
             <strong>{skill.name}</strong>
@@ -332,14 +348,9 @@ function SkillRow({ skill, onDisable }: { skill: SkillSummary; onDisable?: () =>
                 {badge}
               </span>
             ))}
-            {expandable ? (
-              <Icon name={expanded ? "chevron-down" : "chevron-right"} className="chevron" />
-            ) : null}
+            <Icon name="chevron-right" className="chevron" />
           </span>
-          <span ref={descRef} className={`skill-desc muted${expanded ? " expanded" : ""}`}>
-            {skill.description}
-          </span>
-          {expanded ? <code className="skill-path muted">{skillDir(skill.path)}</code> : null}
+          <span className="skill-desc muted">{skill.description}</span>
         </button>
         {onDisable && skill.link && !skill.managedBy ? (
           <button type="button" className="link danger" onClick={onDisable}>

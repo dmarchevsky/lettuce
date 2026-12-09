@@ -64,6 +64,15 @@ export interface SkillFs {
   /** Entries in `dir`, or null when it does not exist. */
   list(dir: string): Promise<SkillEntry[] | null>;
   read(path: string): Promise<string>;
+  /**
+   * Read at most `maxBytes` of a file, and report the file's real size.
+   *
+   * Optional because it is only the host root that can bound a read: the bundled
+   * root is read over the app-server protocol, which has no bounded read (and
+   * whose files are image content nobody grows while the process runs). Callers
+   * fall back to `read` + slice, which is correct, just not kind to a huge file.
+   */
+  readBounded?(path: string, maxBytes: number): Promise<{ text: string; totalBytes: number }>;
   /** Canonical path, for the loop guard. */
   realpath(path: string): Promise<string>;
 }
@@ -71,8 +80,8 @@ export interface SkillFs {
 export const GLOBAL_SKILLS_DIR = "/root/.letta/skills";
 export const BUNDLED_SKILLS_DIR =
   process.env.LETTA_BUNDLED_SKILLS_DIR ?? "/usr/local/lib/node_modules/@letta-ai/letta-code/skills";
-const AGENTS_DIR = "/root/.letta/agents";
-const MEMFS_DIR = "/data/local-backend/memfs";
+export const AGENTS_DIR = "/root/.letta/agents";
+export const MEMFS_DIR = "/data/local-backend/memfs";
 
 /** Bundled skills upstream hides from local agents (`LOCAL_AGENT_EXCLUDED_BUNDLED_SKILLS`). */
 export const LOCAL_AGENT_EXCLUDED_BUNDLED = new Set([

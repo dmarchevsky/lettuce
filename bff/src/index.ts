@@ -180,6 +180,11 @@ import { symlinkViolation } from "./session/symlink-guard.ts";
 import { TurnErrorLog } from "./session/turn-errors.ts";
 import { JsonUsageDisk, TurnUsageLog } from "./session/turn-usage.ts";
 import { drainActiveTurns } from "./shutdown.ts";
+import {
+  readSkillContent,
+  SkillContentMissingError,
+  SkillContentRefusedError,
+} from "./skills/content.ts";
 import { hostSkillFs, upstreamSkillFs } from "./skills/fs.ts";
 import { InvalidSkillScopeError, SkillCatalog } from "./skills/service.ts";
 import { listSystemCron, withTopLevelOwners } from "./system-cron.ts";
@@ -667,25 +672,22 @@ const claudeIo: ClaudeFileIo = {
 // Settings → Skills (see `skills/`). Bundled skills are in the app-server image,
 // so they come over the connection; every other root is read from the BFF's
 // read-only mounts, because the protocol's listings skip symlinks.
-const skillCatalog = new SkillCatalog(
-  hostSkillFs,
-  upstreamSkillFs({
-    async list(dir) {
-      return fileCommand<ListInDirectoryResponseMessage, { folders: string[]; files: string[] }>(
-        fileSend,
-        () => ({ type: "list_in_directory", path: dir, include_files: true }),
-        (response) => ({ folders: response.folders ?? [], files: response.files ?? [] }),
-        `list ${dir}`,
-      );
-    },
-    async read(path) {
-      const content = await codexIo.read(path);
-      if (content === null) throw new Error(`ENOENT: ${path}`);
-      return content;
-    },
-  }),
-  () => managedSkillNames,
-);
+const bundledSkillFs = upstreamSkillFs({
+  async list(dir) {
+    return fileCommand<ListInDirectoryResponseMessage, { folders: string[]; files: string[] }>(
+      fileSend,
+      () => ({ type: "list_in_directory", path: dir, include_files: true }),
+      (response) => ({ folders: response.folders ?? [], files: response.files ?? [] }),
+      `list ${dir}`,
+    );
+  },
+  async read(path) {
+    const content = await codexIo.read(path);
+    if (content === null) throw new Error(`ENOENT: ${path}`);
+    return content;
+  },
+});
+const skillCatalog = new SkillCatalog(hostSkillFs, bundledSkillFs, () => managedSkillNames);
 
 // The shared MCP list and its skill (see `mcp/`), through the app-server like
 // the Codex files. Reads reuse `codexIo.read` — same file, same ENOENT → null.
@@ -1688,6 +1690,41 @@ app.get("/api/skills", async (c) => {
     return c.json(await skillCatalog.list(agentId, c.req.query("cwd")));
   } catch (error) {
     if (error instanceof InvalidSkillScopeError) return c.text(error.message, 400);
+    return c.text(errorMessage(error), 502);
+  }
+});
+
+/**
+ * One skill's own `SKILL.md`, for the reader Settings → Skills and Agent → Skills open.
+ *
+ * It takes a skill's `id` and `source`, never a path: the file is whatever discovery resolved for that pair,
+ * re-checked against the skills roots after it is resolved. See `skills/content.ts` for why the rule is
+ * "stay inside a root", not "no symlinks" — every `skill_enable`d skill is a link by design.
+ */
+app.get("/api/skills/content", async (c) => {
+  if (!upstream.isReady()) return c.text("App-server is not connected", 503);
+  const agentId = c.req.query("agent_id");
+  if (!agentId) return c.text("agent_id is required", 400);
+  try {
+    return c.json(
+      await readSkillContent(
+        {
+          list: (id, cwd) => skillCatalog.list(id, cwd),
+          fsFor: (source) => (source === "bundled" ? bundledSkillFs : hostSkillFs),
+        },
+        {
+          agentId,
+          cwd: c.req.query("cwd"),
+          id: c.req.query("id") ?? "",
+          source: c.req.query("source") ?? "",
+        },
+      ),
+    );
+  } catch (error) {
+    if (error instanceof InvalidSkillScopeError || error instanceof SkillContentRefusedError) {
+      return c.text(error.message, 400);
+    }
+    if (error instanceof SkillContentMissingError) return c.text(error.message, 404);
     return c.text(errorMessage(error), 502);
   }
 });

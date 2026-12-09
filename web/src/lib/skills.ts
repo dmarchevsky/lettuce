@@ -62,3 +62,34 @@ export function summarizeSkills(skills: readonly SkillSummary[]): string {
 export function skillDir(path: string): string {
   return path.replace(/\/SKILL\.md$/i, "");
 }
+
+/**
+ * One skill's own file, from `GET /api/skills/content`. The browser names a skill by `id` + `source` and
+ * never a path — the BFF resolves the file through the same discovery this list came from.
+ */
+export interface SkillContent {
+  id: string;
+  name: string;
+  source: SkillSource;
+  /** The `SKILL.md` that was read. */
+  path: string;
+  /** Front matter as ordered pairs, in the file's own order. */
+  frontmatter: [string, string][];
+  /** Everything after the front matter, cut at the BFF's cap when the file was huge. */
+  body: string;
+  shownBytes: number;
+  totalBytes: number;
+  truncated: boolean;
+}
+
+export async function fetchSkillContent(
+  agentId: string,
+  cwd: string | null,
+  skill: Pick<SkillSummary, "id" | "source">,
+): Promise<SkillContent> {
+  const params = new URLSearchParams({ agent_id: agentId, id: skill.id, source: skill.source });
+  if (cwd) params.set("cwd", cwd);
+  const response = await fetch(`/api/skills/content?${params}`);
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response.json();
+}

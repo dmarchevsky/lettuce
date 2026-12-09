@@ -123,6 +123,7 @@ const SECTION_TITLES = [
   "Delete conversation",
   "Agent model sheet",
   "Remote pi runs (seeded)",
+  `Skill reader (${PHONE.width} and ${DESKTOP.width})`,
 ];
 
 function selected(title: string): boolean {
@@ -1732,20 +1733,20 @@ try {
     // rows, and a pick that does not close the sheet.
     await avatarSheetChecks(page, "phone");
 
-    // Skills on a phone: long names, badges and paths must wrap, not push the
-    // pane sideways — measured on the pane for the same reason as above.
+    // Skills on a phone: long names and badges must wrap, not push the pane
+    // sideways, and the reader a row opens must fit the screen, scroll in one
+    // place, and close back to the list it came from.
     const skillsOpen = await openSkillsSection(page);
     if (skillsOpen) {
       await page.locator('.skill-group-head:has-text("Bundled")').click();
-      await page.locator('.skill-main[aria-expanded="false"]').first().click();
-      const skillsWidth = await page.evaluate(() => {
+      const listWidth = await page.evaluate(() => {
         const pane = document.querySelector(".skill-list")?.closest(".pane") as HTMLElement;
         return { scroll: pane.scrollWidth, client: pane.clientWidth };
       });
       check(
         "skills list fits the phone width (no sideways scroll)",
-        skillsWidth.scroll <= skillsWidth.client,
-        skillsWidth,
+        listWidth.scroll <= listWidth.client,
+        listWidth,
       );
       await shot(page, "phone-skills");
     }
@@ -3043,7 +3044,7 @@ try {
 
     // Agent → Skills: the list comes from the BFF's own discovery, so it is
     // populated with no turn running (bundled skills alone are ~20). Bundled
-    // starts collapsed; descriptions are one line until a row is tapped.
+    // starts collapsed; a row opens that skill's own SKILL.md.
     const skillsOpen = await openSkillsSection(page);
     if (skillsOpen) {
       const bundledHead = page.locator('.skill-group-head:has-text("Bundled")');
@@ -3055,26 +3056,6 @@ try {
       await bundledHead.click();
       const rows = page.locator(".skill-item");
       check("expanding bundled lists its skills", (await rows.count()) > 5, await rows.count());
-      // Pin the row by index: a locator on aria-expanded="false" would move to
-      // the next collapsed row the moment this one expands.
-      const clampedIndex = await page
-        .locator(".skill-main")
-        .evaluateAll((els) => els.findIndex((el) => el.getAttribute("aria-expanded") === "false"));
-      const expandable = page.locator(".skill-main").nth(clampedIndex);
-      if (clampedIndex >= 0) {
-        const desc = expandable.locator(".skill-desc");
-        const before = (await desc.boundingBox())?.height ?? 0;
-        await expandable.click();
-        const after = (await desc.boundingBox())?.height ?? 0;
-        check("tapping a clamped description expands it", after > before, { before, after });
-        check(
-          "an expanded row shows its path",
-          (await expandable.locator(".skill-path").count()) === 1,
-        );
-        await expandable.click();
-      } else {
-        check("some description is long enough to clamp", false);
-      }
     }
     check(
       "enabling a skill for every agent is not in the agent's tab",
@@ -5105,6 +5086,141 @@ try {
           );
         }
       }
+    }
+  }
+
+  // The skill reader on its own, at both widths. The two monolithic sections above
+  // reach the skills pane carrying every other pane's assumptions — a second agent,
+  // a deployed worker, seeded runs — and a per-flow review instance starts with none
+  // of that. So this section brings what it needs: one agent, created here if the
+  // instance has none, because the list is per-agent even when the scope is global.
+  if (await go(`Skill reader (${PHONE.width} and ${DESKTOP.width})`)) {
+    const setup = await open(browser, DESKTOP);
+    const railAgents = setup.locator(".rail .rail-agent[data-agent-id]");
+    await setup.waitForTimeout(2000);
+    const hadToCreate = (await railAgents.count()) === 0;
+    if (hadToCreate) {
+      await setup.locator(".rail .rail-new").click();
+      await setup.locator('.sheet-panel[aria-label="New agent"]').waitFor();
+      await setup
+        .locator('.sheet-panel[aria-label="New agent"] label:has-text("Name") input')
+        .fill("let28-reviewer");
+      await setup.locator('.sheet-panel[aria-label="New agent"] button:text-is("Create")').click();
+      await setup
+        .locator('.sheet-panel[aria-label="New agent"]')
+        .waitFor({ state: "detached", timeout: 30_000 });
+      await setup.waitForTimeout(2000);
+      // Left behind on purpose: a review instance is throwaway state, and the agent is
+      // also what makes the pane clickable for the human pass that follows this run.
+      console.log("  NOTE  created the agent `let28-reviewer` on this instance for the pass below");
+    }
+    check(
+      hadToCreate
+        ? "the agent this section created for itself is listed in the rail"
+        : "the instance already had an agent whose pane lists skills",
+      hadToCreate
+        ? (await setup
+            .locator(".rail .rail-agent[data-agent-id]", { hasText: "let28-reviewer" })
+            .count()) === 1
+        : (await railAgents.count()) > 0,
+      await railAgents.count(),
+    );
+    await setup.close();
+
+    for (const [label, size] of [
+      ["phone", PHONE],
+      ["desktop", DESKTOP],
+    ] as const) {
+      const page = await open(browser, size);
+      await openTab(page, "Agent");
+      await page.waitForTimeout(400);
+      if (!(await openSkillsSection(page))) {
+        // A loud skip would green a step whose whole job is the reader: whoever selected
+        // this section selected it to be proved, so an empty pane fails the run instead.
+        check(`${label}: the skills pane listed skills to read`, false);
+        await page.close();
+        continue;
+      }
+      await page.locator('.skill-group-head:has-text("Bundled")').click();
+      // A bundled row on purpose: its body is the one that has to cross the upstream
+      // connection, and it is read through a different filesystem than a host skill.
+      const bundledRow = page
+        .locator('.skill-group:has(.skill-group-head:has-text("Bundled")) .skill-main')
+        .first();
+      const rowName = ((await bundledRow.locator(".skill-title strong").innerText()) ?? "").trim();
+      await bundledRow.click();
+      await page.locator(".sheet .sheet-panel").waitFor();
+      // The panel appears before the read comes back, and `check` does not retry.
+      await page
+        .locator(".sheet .md-document")
+        .waitFor({ timeout: 20_000 })
+        .catch(() => {});
+      check(
+        `${label}: a skill row opens its SKILL.md`,
+        (await page.locator(".sheet .md-document").count()) === 1,
+      );
+      check(
+        `${label}: the sheet is titled with the skill it read`,
+        rowName.length > 0 &&
+          ((await page.locator(".sheet-head").innerText()) ?? "").includes(rowName),
+        rowName,
+      );
+      const strip = ((await page.locator(".skill-doc-meta").innerText()) ?? "").trim();
+      check(
+        `${label}: the pinned strip names the scope and the directory`,
+        strip.toLowerCase().includes("bundled") && strip.includes("/"),
+        strip,
+      );
+      check(
+        `${label}: front matter arrives as metadata, not as a YAML wall`,
+        (await page.locator(".sheet .skill-fm dt").count()) > 0,
+      );
+      check(
+        `${label}: the body is rendered markdown, not raw text`,
+        (await page.locator(".sheet .md-document h1, .sheet .md-document h2").count()) > 0,
+      );
+      const fit = await page.evaluate(() => {
+        const panel = document.querySelector(".sheet-panel") as HTMLElement;
+        return { scroll: panel?.scrollWidth ?? 0, client: panel?.clientWidth ?? 0 };
+      });
+      check(
+        `${label}: the reader fits ${size.width}px with nothing sideways`,
+        fit.scroll <= fit.client,
+        fit,
+      );
+      check(
+        `${label}: the document is the sheet's one scroll region`,
+        (await page.locator(".sheet-panel.fill .md-document").count()) === 1,
+      );
+      await shot(page, `${label}-skill-reader`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+      check(
+        `${label}: Escape closes the reader back onto the list`,
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 0,
+      );
+      await bundledRow.click();
+      await page.locator(".sheet .sheet-close").waitFor();
+      await page.locator(".sheet .sheet-close").click();
+      await page.waitForTimeout(400);
+      check(
+        `${label}: the corner close gets out too, onto the list`,
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 0,
+      );
+      // The third way out is the one no glyph can stand for: the browser's Back, which
+      // the sheet takes as a dismissal rather than as a trip out of the app.
+      await bundledRow.click();
+      await page.locator(".sheet .sheet-panel").waitFor();
+      await page.goBack();
+      await page.waitForTimeout(600);
+      check(
+        `${label}: Back dismisses the reader and stays on the skills pane`,
+        (await page.locator(".sheet").count()) === 0 &&
+          (await page.locator(".skill-item").count()) > 0,
+      );
+      await page.close();
     }
   }
 } finally {
