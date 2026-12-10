@@ -173,6 +173,21 @@ describe("The default model row", () => {
     expect(h.text(".warning")).toContain("not serving it right now");
   });
 
+  test("a model served by a cloud connection is a healthy default, not a dead one", async () => {
+    // A cloud connection's provider entry carries no model list of its own — the
+    // connection owns it — so `published` is false for its models while `served` is
+    // true. The move keys on served, so this default works, and an alert here would be
+    // crying wolf on the ordinary case.
+    stubFetch({
+      defaultModel: "anthropic/claude-sonnet-4",
+      defaultModelPublished: false,
+      defaultModelServed: true,
+    });
+    const h = await pane();
+    expect(h.text(".warning")).toBe("");
+    expect(rows(h)).toContain("anthropic / claude-sonnet-4");
+  });
+
   test("with none set it says so and offers Set", async () => {
     stubFetch({ defaultModel: null });
     const h = await pane();

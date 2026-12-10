@@ -228,9 +228,6 @@ export function ModelChoices({
                 // adds something the title and heading do not.
                 description={
                   notes[model.handle] ??
-                  // The handle is "<provider>/<label>" almost always; repeating it
-                  // under every row said the provider ten times. Kept only when it
-                  // adds something the title and heading do not.
                   (model.handle === `${provider}/${model.label}` ? undefined : model.handle)
                 }
                 mark="check"

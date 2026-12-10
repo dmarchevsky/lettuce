@@ -4494,26 +4494,30 @@ try {
         (await refresh.first().isEnabled()) === true,
       );
       // The fallback handle, with what it is for: an invisible default is one nobody
-      // would trust an agent with. And the grammar the whole pane is now built on:
-      // a titled group, its rows under it, one hairline between groups.
+      // would trust an agent with. And the grammar the whole pane is now built on: a
+      // titled group, its rows under it, one hairline between groups. Compared in
+      // lower case on purpose: `.pane-section-title` renders uppercased, and
+      // `innerText` is what is *rendered*, so the source case never appears here.
       const titles = (await pane.locator(".pane-section-title").allInnerTexts()).map((t) =>
-        t.replace(/\s+/g, " ").trim(),
+        t.replace(/\s+/g, " ").trim().toLowerCase(),
       );
-      check(
-        `the pane has a Default model section (${label})`,
-        titles.some((t) => t === "Default model"),
-        {
-          titles,
-        },
-      );
+      check(`the pane has a Default model section (${label})`, titles.includes("default model"), {
+        titles,
+      });
+      // Only asked when there is a group to ask about: an instance with no provider and
+      // no connection renders no providers group at all, and that is not a layout failure.
+      const hasRows = (await pane.locator(".pane-section ul.list li").count()) > 1;
+      const groupTitle = titles.find((t) => /\d$/.test(t) && !t.startsWith("default"));
       check(
         `the providers are a group of their own, with the count on its title (${label})`,
-        titles.some((t) => /^(Local providers|Providers|Cloud providers) \d+$/.test(t)),
-        { titles },
+        hasRows
+          ? /^(local providers|providers|cloud providers|other models) \d+$/.test(groupTitle ?? "")
+          : groupTitle === undefined,
+        { titles, hasRows },
       );
       check(
         `it says what the default is for (${label})`,
-        (await pane.locator(".pane-section-note", { hasText: "no longer served" }).count()) > 0,
+        (await pane.locator(".section-copy", { hasText: "no longer served" }).count()) > 0,
       );
       check(
         `it offers a way to set it (${label})`,

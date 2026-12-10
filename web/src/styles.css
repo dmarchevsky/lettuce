@@ -4338,21 +4338,19 @@ p.warning code,
   text-transform: none;
   color: var(--muted);
 }
-.pane-section-note {
-  margin: 2px 12px 0;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--muted);
-}
+/* The prose under a group is `.section-copy`, the size the settings panes already
+   use for prose; a second size for the same job is what made the pane read dirty. */
 /* A line the pane reports — what a refresh found, what it is doing about it. A bare
    sentence in the gap under the toolbar floated on its own and read as another
-   heading; a left rule and a faint field make it the toolbar's answer. */
+   heading; a left rule and a faint field make it the toolbar's answer. The tints are
+   `--accent` mixed down, as `--ring` does in tokens.css: the raw blue here would be a
+   second, drifting copy of the accent. */
 .pane-status {
   margin: 6px 12px 0;
   padding: 6px 9px;
   font-size: 13px;
-  background: rgba(120, 160, 220, 0.08);
-  border-left: 2px solid rgba(120, 160, 220, 0.5);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
 }
 /* The prose that explains a settings section, as opposed to the heading
    `.section-note` is. The rows and the banners are inset 12px and this was

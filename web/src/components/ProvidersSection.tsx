@@ -560,14 +560,17 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
             </div>
           </li>
         </ul>
-        {defaultModel && !defaultModelPublished ? (
+        {defaultModel && !defaultModelPublished && !defaultModelServed ? (
           // Said here because nowhere else can it be said: no provider publishes this
-          // handle any more, so every fallback from now on is a no-op that will answer
-          // success, and the handle on this row is the only sign of it.
+          // handle and nothing serves it, so every fallback from now on is a no-op that
+          // will answer success, and the handle on this row is the only sign of it.
+          // *Both* halves are required: a model on a cloud connection is published by
+          // nothing (the connection owns its list) and served, and that is a healthy
+          // default, not a dead one.
           <p className="warning small" role="alert">
             No provider publishes this model any more, so nothing would be moved onto it.
           </p>
-        ) : defaultModel && !defaultModelServed ? (
+        ) : defaultModel && defaultModelPublished && !defaultModelServed ? (
           // The other half: a model a provider publishes while its endpoint is not answering.
           // The default stands and will work when it does; saying nothing would leave the
           // operator trusting a fallback that is currently inert.
@@ -576,7 +579,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
             answers.
           </p>
         ) : null}
-        <p className="pane-section-note">
+        <p className="section-copy">
           The fallback for a model that is no longer served. An agent that loses its model is moved
           onto it.
         </p>
@@ -630,7 +633,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
               </li>
             ))}
           </ul>
-          <p className="pane-section-note">
+          <p className="section-copy">
             Served by a connection the app-server holds or an endpoint seeded on its host.
           </p>
         </section>
