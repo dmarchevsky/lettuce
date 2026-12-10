@@ -129,14 +129,16 @@ function normalize(text: string): string {
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .replace(/\s+/g, " ")
     .toLowerCase();
-  return normalizeColours(noComments)
-    .replace(/#([0-9a-f])([0-9a-f])([0-9a-f])(?![0-9a-f])/g, "#$1$1$2$2$3$3")
-    // A token taken back is the same length pulled the other way: the stylesheet now
-    // says which measure it reverses, and that is what the proof must not trip over.
-    // Folded before the space-stripping below, which would glue the shorthand apart.
-    .replace(/calc\((-?\d*\.?\d+px)\s*\*\s*-1\)/g, "-$1")
-    .replace(/\s*([{}:;,()])\s*/g, "$1")
-    .trim();
+  return (
+    normalizeColours(noComments)
+      .replace(/#([0-9a-f])([0-9a-f])([0-9a-f])(?![0-9a-f])/g, "#$1$1$2$2$3$3")
+      // A token taken back is the same length pulled the other way: the stylesheet now
+      // says which measure it reverses, and that is what the proof must not trip over.
+      // Folded before the space-stripping below, which would glue the shorthand apart.
+      .replace(/calc\((-?\d*\.?\d+px)\s*\*\s*-1\)/g, "-$1")
+      .replace(/\s*([{}:;,()])\s*/g, "$1")
+      .trim()
+  );
 }
 
 function show(side: string | undefined): { path: string; css: string }[] {
