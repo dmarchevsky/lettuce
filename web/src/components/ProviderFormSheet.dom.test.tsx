@@ -63,6 +63,10 @@ const row = (h: RenderHandle, id: string) =>
 const desc = (el: Element | undefined) =>
   el?.querySelector(".menu-row-desc")?.textContent?.trim() ?? "";
 
+/** The model rows in render order — what a reordering bug would show up here. */
+const titles = (h: RenderHandle) =>
+  h.all("ul.menu-list button.menu-row .menu-row-title").map((el) => el.textContent?.trim() ?? "");
+
 /** Whether a model row is ticked (the chip box, not a native checkbox). */
 const ticked = (h: RenderHandle, id: string) =>
   row(h, id)?.querySelector(".menu-row-box")?.classList.contains("on") ?? false;
@@ -128,7 +132,9 @@ describe("Fetch models in the provider form", () => {
 
     expect(ticked(handle, "qwen3-14b")).toBe(true);
     expect(ticked(handle, "qwen2-7b")).toBe(false);
-    expect(desc(row(handle, "qwen2-7b"))).toContain("left out");
+    // No line of its own: the empty box in the row the operator left it in is the
+    // whole statement, and a sentence under eight models was noise.
+    expect(desc(row(handle, "qwen2-7b"))).toBe("");
   });
 });
 
@@ -158,6 +164,39 @@ describe("A model left unticked stays on the provider", () => {
       </>,
     );
 
+  test("ticking and unticking never moves a row", async () => {
+    // The complaint behind this one: unticking used to send the model to the bottom of
+    // the list, so the row you had just pressed was somewhere else when you went back.
+    stubSave();
+    const h = await form();
+    await settle();
+
+    expect(titles(h)).toEqual(["qwen3-14b", "qwen2-7b"]);
+    await click(row(h, "qwen3-14b")!);
+    await settle();
+    expect(titles(h)).toEqual(["qwen3-14b", "qwen2-7b"]);
+    expect(ticked(h, "qwen3-14b")).toBe(false);
+
+    await click(row(h, "qwen3-14b")!);
+    await settle();
+    expect(titles(h)).toEqual(["qwen3-14b", "qwen2-7b"]);
+    expect(ticked(h, "qwen3-14b")).toBe(true);
+  });
+
+  test("a held-back row keeps its place too, and the save still says held back", async () => {
+    stubSave();
+    const h = await held();
+    await settle();
+
+    // The stored order is published-then-held: the held one sits where the operator left
+    // it, not demoted to the end of the list.
+    expect(titles(h)).toEqual(["qwen3-14b", "qwen2-7b"]);
+    await click(button(h, "Save")!);
+    await settle();
+    expect(saved?.models).toEqual(["qwen3-14b"]);
+    expect(saved?.heldBack).toEqual(["qwen2-7b"]);
+  });
+
   test("it is still in the list, unticked, with no probe asked for it", async () => {
     stubSave();
     const h = await held();
@@ -167,7 +206,7 @@ describe("A model left unticked stays on the provider", () => {
     // mind meant fetching the whole list again.
     expect(row(h, "qwen2-7b")).toBeDefined();
     expect(ticked(h, "qwen2-7b")).toBe(false);
-    expect(desc(row(h, "qwen2-7b"))).toContain("left out");
+    expect(desc(row(h, "qwen2-7b"))).toBe("");
     expect(ticked(h, "qwen3-14b")).toBe(true);
   });
 

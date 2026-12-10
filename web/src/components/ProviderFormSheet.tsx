@@ -31,6 +31,12 @@ interface Draft {
   models: string[];
   /** Unticked but kept: listed in the sheet, not published (`store.ts` `heldBack`). */
   heldBack: string[];
+  /**
+   * The order the list renders in, kept apart from both lists on purpose: ticking and
+   * unticking move a model between them, and a row that jumps to the bottom because you
+   * pressed it is a row you then press twice.
+   */
+  order: string[];
   /** The header rows in the form; may hold half-filled rows, dropped on save. */
   headerRows: HeaderRow[];
 }
@@ -48,6 +54,7 @@ function draftFrom(provider: Provider | null, types: ProviderType[]): Draft {
     apiKey: "",
     models: provider?.models ? [...provider.models] : [],
     heldBack: provider?.heldBack ? [...provider.heldBack] : [],
+    order: [...new Set([...(provider?.models ?? []), ...(provider?.heldBack ?? [])])],
     headerRows: (provider?.headerNames ?? []).map((name) => ({
       id: headerRowId(),
       name,
@@ -119,17 +126,17 @@ export function ProviderFormSheet({
   const pickedTypes = types.filter((type) => type.scope === chosenType?.scope);
 
   const modelChoices = (): string[] => {
-    const seen = new Set(draft.models);
-    // What was left unticked last time stays in the list under the published ones, so
-    // changing your mind is a click and not a re-probe of the endpoint.
-    const kept = draft.heldBack.filter((id) => !seen.has(id));
-    const extras = (listed ?? []).filter((id) => !seen.has(id) && !kept.includes(id));
-    return [...draft.models, ...kept, ...extras];
+    // The stored order first — published and held-back rows in the sequence the operator
+    // left them in — then anything a fetch found that neither list has yet.
+    const ordered = draft.order.length > 0 ? draft.order : [...draft.models, ...draft.heldBack];
+    const seen = new Set(ordered);
+    return [...ordered, ...(listed ?? []).filter((id) => !seen.has(id))];
   };
 
   const toggleModel = (id: string) => {
-    // Three cases, and the middle one is the whole point: an untick does not delete,
-    // it holds the model back, and ticking it again takes it out of the held list.
+    // Three cases, and the middle one is the whole point: an untick does not delete, it
+    // holds the model back, and ticking it again takes it out of the held list. None of
+    // them touches `order`, so a row stays exactly where it was clicked.
     setDraft(
       draft.models.includes(id)
         ? {
@@ -143,7 +150,7 @@ export function ProviderFormSheet({
               models: [...draft.models, id],
               heldBack: draft.heldBack.filter((h) => h !== id),
             }
-          : { ...draft, models: [...draft.models, id] },
+          : { ...draft, models: [...draft.models, id], order: [...draft.order, id] },
     );
   };
 
@@ -183,7 +190,10 @@ export function ProviderFormSheet({
       setDraft((current) => ({
         ...current,
         models: found.models.filter((id) => !heldBack.includes(id)),
-        heldBack: heldBack,
+        heldBack,
+        // A fetch replaces the list, so its order becomes the order: this is the one
+        // moment where reordering is the answer rather than a row running away.
+        order: [...found.models],
       }));
     } catch (cause) {
       toast(errorMessage(cause), "bad");
@@ -511,9 +521,7 @@ export function ProviderFormSheet({
                   description={
                     gained.includes(id)
                       ? "new on this endpoint — published when you save"
-                      : draft.heldBack.includes(id)
-                        ? "left out — kept here so you can take it back; not offered"
-                        : undefined
+                      : undefined
                   }
                   mark="checkbox"
                   selected={draft.models.includes(id)}
