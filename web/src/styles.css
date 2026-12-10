@@ -180,7 +180,7 @@ pre {
   justify-content: center;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--muted);
   opacity: 0.55;
   cursor: pointer;
@@ -274,7 +274,7 @@ pre {
   place-items: center;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--muted);
   opacity: 0;
   cursor: pointer;
@@ -1783,6 +1783,9 @@ nav.rail.rail-collapsed {
   border-radius: var(--radius-pill);
   padding: var(--space-1_5) var(--space-3_5);
   font-size: var(--text-md);
+  /* Its own elevation: a pill that appears over the transcript and is gone a second
+     later. Folding it into `--shadow-pop` is a visible change, so it waits for a
+     flow that can approve one. */
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
 }
 
@@ -2046,7 +2049,7 @@ nav.rail.rail-collapsed {
 .composer-resize i {
   width: 40px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
   background: var(--border);
 }
 .composer-box:hover .composer-resize i,
@@ -2249,7 +2252,7 @@ nav.rail.rail-collapsed {
   min-width: 28px;
   height: 28px;
   padding: 0 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: none;
   border: none;
   color: var(--muted);
@@ -2362,7 +2365,7 @@ nav.rail.rail-collapsed {
   place-items: center;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--on-image-bg);
   color: var(--on-image);
   font-size: var(--text-sm);
@@ -2600,7 +2603,7 @@ nav.rail.rail-collapsed {
   flex-shrink: 0;
   border: none;
   /* Almost square — a small radius, not a circle. */
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--on-accent);
   font-size: var(--glyph);
@@ -2866,7 +2869,7 @@ button {
      readable measure — a strip across a desktop window is a banner, not a message. */
   width: min(92vw, 560px);
   padding: var(--space-2_5) var(--space-3_5);
-  border-radius: 10px;
+  border-radius: var(--radius-pop);
   background: var(--surface-2);
   border: 1px solid var(--border);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
@@ -4474,6 +4477,8 @@ textarea.mono {
 }
 .link-dot.ok {
   background: var(--ok);
+  /* Its own halo, not an elevation: a ring of the status colour around the light,
+     so it is named here rather than folded into `--shadow-pop`. */
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent);
 }
 .link-dot.bad {
@@ -4771,6 +4776,8 @@ textarea.mono {
   flex-direction: column;
   background: var(--surface-2);
   border: 1px solid var(--border);
+  /* Deeper than `--shadow-pop` on purpose: this one opens over a whole rail of
+     rows and has to separate from all of them. */
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 /* ⋯ menus wear the rail's row language at the mouse: same 30px row, the same
@@ -5098,7 +5105,7 @@ textarea.mono {
   display: block;
   width: 64px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-bar);
   background: var(--border);
   overflow: hidden;
 }
@@ -5119,7 +5126,7 @@ textarea.mono {
   width: auto;
   height: 6px;
   margin: var(--space-1_5) var(--space-0_5) var(--space-2_5);
-  border-radius: 3px;
+  border-radius: var(--radius-bar-large);
 }
 .ctx-big {
   display: flex;
