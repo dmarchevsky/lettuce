@@ -66,7 +66,7 @@ pre {
 .signin-form {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-width: 22rem;
 }
 
@@ -75,7 +75,7 @@ pre {
   /* `.button` is fit-content by default; here it is the column's width. */
   max-width: none;
   justify-content: center;
-  margin-top: 10px;
+  margin-top: var(--space-2_5);
 }
 
 .topbar {
@@ -3586,16 +3586,16 @@ p.warning code,
    sideways-scrolling pane hid the ones past the edge. */
 .section-tabs {
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: var(--space-1_5);
+  padding: var(--space-2_5) var(--space-3);
 }
 .section-tabs button {
   background: none;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--muted);
-  padding: 5px 10px;
-  font-size: 13px;
+  padding: 5px var(--space-2_5);
+  font-size:  var(--text-md);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -3609,7 +3609,7 @@ p.warning code,
    app. Same squeeze `.tabs` already uses for six tab names at 390. */
 @media (max-width: 640px) {
   .section-tabs button {
-    padding: 5px 6px;
+    padding: 5px var(--space-1_5);
   }
 }
 /* Tools: a family's chip is its on/off box and its name, welded into one pill so the
@@ -4239,7 +4239,7 @@ p.warning code,
   color: var(--muted);
 }
 .mcp-tags {
-  margin: 6px 0 0;
+  margin: var(--space-1_5) 0 0;
 }
 .field .mcp-add-row {
   padding: 0;
@@ -4303,8 +4303,8 @@ p.warning code,
 }
 
 .section-note {
-  margin: 18px 12px 6px;
-  font-size: 12px;
+  margin: 18px var(--space-3) var(--space-1_5);
+  font-size:  var(--text-sm);
   font-weight: 600;
   color: var(--muted);
 }
@@ -4312,8 +4312,8 @@ p.warning code,
    `.section-note` is. The rows and the banners are inset 12px and this was
    neither its size nor its inset, which is what made a section read as clutter. */
 .section-copy {
-  margin: 10px 12px;
-  font-size: 13px;
+  margin: var(--space-2_5) var(--space-3);
+  font-size:  var(--text-md);
   color: var(--muted);
 }
 .row.static {
@@ -5155,10 +5155,10 @@ textarea.mono {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 38px;
-  padding: 6px 12px;
-  font-size: 14px;
+  padding: var(--space-1_5) var(--space-3);
+  font-size:  var(--text-ui);
   font-variant-numeric: tabular-nums;
 }
 .kv-list > li + li {
@@ -5169,7 +5169,7 @@ textarea.mono {
 }
 .kv-list small {
   color: var(--muted);
-  font-size: 12px;
+  font-size:  var(--text-sm);
 }
 .kv-list > li:has(> .kv-tap) {
   padding: 0;
@@ -5179,9 +5179,9 @@ textarea.mono {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 44px;
-  padding: 6px 8px 6px 12px;
+  padding: var(--space-1_5) var(--space-2) var(--space-1_5) var(--space-3);
   background: none;
   border: none;
   color: var(--text);
@@ -5192,7 +5192,7 @@ textarea.mono {
 .kv-tap > span:last-child {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--muted);
 }
 .ctx-hint,
@@ -5251,8 +5251,8 @@ textarea.mono {
 .codex-run {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: var(--space-2_5);
+  padding: var(--space-3) var(--space-4);
   min-width: 0;
 }
 /* The pi session viewer reuses the conversation's entry classes as native
@@ -5276,7 +5276,7 @@ textarea.mono {
   overflow-wrap: anywhere;
 }
 .codex-prompt {
-  padding-bottom: 8px;
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
 }
 .codex-reasoning {
@@ -5289,10 +5289,10 @@ textarea.mono {
 .codex-command summary {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-1_5);
   list-style: none;
   cursor: pointer;
-  padding: 6px 0;
+  padding: var(--space-1_5) 0;
 }
 .codex-command summary::-webkit-details-marker {
   display: none;
@@ -5308,7 +5308,7 @@ textarea.mono {
 }
 .codex-command summary code {
   min-width: 0;
-  font-size: 13px;
+  font-size:  var(--text-md);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -5334,8 +5334,8 @@ textarea.mono {
 /* One group per scope, headed like the Cloud models disclosure. */
 .skill-group-head {
   width: 100%;
-  padding: 10px 12px 6px;
-  gap: 8px;
+  padding: var(--space-2_5) var(--space-3) var(--space-1_5);
+  gap: var(--space-2);
 }
 .skill-group-hint {
   flex: 1;
@@ -5352,8 +5352,8 @@ textarea.mono {
 .skill-row {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  padding: 7px 12px;
+  gap: var(--space-1_5);
+  padding: 7px var(--space-3);
 }
 .skill-row > .link {
   flex-shrink: 0;
@@ -5365,19 +5365,19 @@ textarea.mono {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0_5);
   background: none;
   border: none;
   padding: 0;
   color: var(--text);
   text-align: left;
-  font-size: 13px;
+  font-size:  var(--text-md);
 }
 .skill-title {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0 6px;
+  gap: 0 var(--space-1_5);
 }
 .skill-title .tag.muted {
   margin-left: 0;
@@ -5389,7 +5389,7 @@ textarea.mono {
 /* One line only: descriptions run to a paragraph and would turn the list into a
    wall of text. The row opens the reader, which shows the whole one. */
 .skill-desc {
-  font-size: 12px;
+  font-size:  var(--text-sm);
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -5404,8 +5404,8 @@ textarea.mono {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
-  font-size: 12px;
+  gap: var(--space-1) var(--space-2);
+  font-size:  var(--text-sm);
   color: var(--muted);
 }
 .skill-doc-meta code {
@@ -5415,17 +5415,17 @@ textarea.mono {
    `---` as two horizontal rules around a paragraph of key: value noise. Small
    and muted so a long description costs the body less than a screen. */
 .skill-fm {
-  margin: 0 0 14px;
-  padding: 0 0 12px;
+  margin: 0 0 var(--space-3_5);
+  padding: 0 0 var(--space-3);
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  font-size:  var(--text-sm);
   line-height: 1.45;
   color: var(--muted);
 }
 .skill-fm-row {
   display: grid;
   grid-template-columns: 82px minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: var(--space-0_5) var(--space-2_5);
 }
 .skill-fm-row dt {
   font-weight: 600;
@@ -5448,8 +5448,8 @@ textarea.mono {
    column, no second list of sections beside the rail (`.settings-pane` is a `.pane`
    and needs nothing of its own). What is left is the section's title. */
 .settings-content-title {
-  margin: 14px 12px 4px;
-  font-size: 16px;
+  margin: var(--space-3_5) var(--space-3) var(--space-1);
+  font-size:  var(--text-title);
 }
 
 /* Settings → About's update row: the answer, the way to re-ask it and the switch that
@@ -5458,12 +5458,12 @@ textarea.mono {
    The answer shrinks first — the word and the two controls are what a reader needs — so
    only a tag long enough to run out of room is ever truncated. */
 .update-row {
-  gap: 8px;
+  gap: var(--space-2);
 }
 .update-row .update-tail {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   /* The row is one line by definition, so nothing in it breaks: neither the button
      nor a two-word answer ever wraps. */
@@ -5506,11 +5506,11 @@ textarea.mono {
    that keeps it beside Edit/Remove truncates the one part of it that matters —
    the host — on a phone. */
 .prov-meta {
-  margin: -8px 12px 10px;
+  margin: calc(var(--space-2) * -1) var(--space-3) var(--space-2_5);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size:  var(--text-sm);
   color: var(--muted);
 }
 /* The "Models (N)" disclosure under a provider row: .tool-head carries no
@@ -5531,25 +5531,25 @@ textarea.mono {
   /* The pane's reading-measure padding is for the full-width column; beside
      the rail it would squeeze the content twice. */
   .settings-pane {
-    padding-inline: 12px;
+    padding-inline: var(--space-3);
   }
 }
 
 /* Agent → General sits in .pad-x, which .section-note's own inset would
    double; and the destructive action gets clear air above it. */
 .section-note.agent-delete-head {
-  margin: 24px 0 6px;
+  margin: var(--space-6) 0 var(--space-1_5);
 }
 
 /* Settings → Google Workspace when Google refused the token: the way out comes first. */
 .google-lost {
-  margin: 4px 0 12px;
-  padding: 10px 12px;
+  margin: var(--space-1) 0 var(--space-3);
+  padding: var(--space-2_5) var(--space-3);
   border: 1px solid var(--bad);
   background: color-mix(in srgb, var(--bad) 8%, transparent);
 }
 .google-lost p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
 }
 
 /* An agent's ⋯ menu: fixed to the viewport and opening upward, because the
