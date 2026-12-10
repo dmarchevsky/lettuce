@@ -718,8 +718,8 @@ nav.rail.rail-collapsed {
 
 .filters {
   display: flex;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: var(--space-1_5);
+  padding: var(--space-2) var(--space-3);
   overflow-x: auto;
   align-items: center;
   flex-shrink: 0;
@@ -2932,19 +2932,19 @@ button {
 }
 
 .diff {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 .diff-file {
-  font-size: 12px;
+  font-size:  var(--text-sm);
   color: var(--muted);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 .diff pre {
   margin: 0;
-  padding: 10px;
+  padding: var(--space-2_5);
   background: var(--surface-2);
   border-radius: var(--radius);
-  font-size: 12px;
+  font-size:  var(--text-sm);
   overflow-x: auto;
 }
 .dl.add {
@@ -3064,7 +3064,7 @@ button {
 .git-repo-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 .git-repo-line code {
@@ -3081,7 +3081,7 @@ button {
 .git-commit-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1_5);
   align-items: baseline;
 }
 .git-files {
@@ -3090,19 +3090,19 @@ button {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1_5);
 }
 .git-file {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
 .git-status {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family:  var(--font-mono);
   color: var(--muted);
 }
 .git-file-path {
@@ -3113,7 +3113,7 @@ button {
 .git-file-stats {
   margin-left: auto;
   display: inline-flex;
-  gap: 6px;
+  gap: var(--space-1_5);
   white-space: nowrap;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -3687,7 +3687,7 @@ p.warning code,
    are all this agent's, so it says nothing. */
 .scope-line {
   margin: 0;
-  padding: 6px 10px;
+  padding: var(--space-1_5) var(--space-2_5);
   color: var(--muted);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -3705,7 +3705,7 @@ p.warning code,
   font-size: var(--control-font);
 }
 .path {
-  font-size: 12px;
+  font-size:  var(--text-sm);
   color: var(--muted);
   /* Shrink before its neighbours do, so the toolbar's actions stay intact and
      only the path loses characters (it truncates from the front already). */
@@ -3747,7 +3747,7 @@ p.warning code,
 }
 .file-row .icon-button.ghost {
   flex-shrink: 0;
-  margin-right: 8px;
+  margin-right: var(--space-2);
   opacity: 0.65;
 }
 .file-row .icon-button.ghost:hover {
@@ -3790,7 +3790,7 @@ p.warning code,
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  padding-right: 8px;
+  padding-right: var(--space-2);
 }
 .file-size {
   width: 64px;
@@ -3830,8 +3830,8 @@ p.warning code,
     display: block;
   }
   .file-row-head {
-    gap: 4px;
-    padding-left: 12px;
+    gap: var(--space-1);
+    padding-left: var(--space-3);
   }
   .file-sort-label {
     display: inline;
@@ -3840,7 +3840,7 @@ p.warning code,
   .file-row-head > .link.grow-row {
     flex: 0 0 auto;
     width: auto;
-    padding-right: 6px;
+    padding-right: var(--space-1_5);
   }
   .file-row-head > .file-download-placeholder,
   .file-row-head > .file-delete-placeholder {
@@ -3907,7 +3907,7 @@ p.warning code,
   padding: var(--pad-row-y) var(--pad-row-x);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 /* A task that is itself one tappable row (a Codex run): the button carries the
    padding, so the li must not add a second 12px. */
@@ -3917,25 +3917,25 @@ p.warning code,
 .task-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: space-between;
 }
 /* Chip above a long text, rather than squeezing it into a narrow column. */
 .task-head.stacked {
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .memory-row-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0_5);
 }
 .memory-row-title {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
 }
 .memory-size {
   flex: none;
@@ -3946,14 +3946,14 @@ p.warning code,
    The filter box takes the pane's own gutter, because `.field` was built for a sheet, where
    the sheet's body already spaces it. */
 .memory-filter {
-  padding: 10px 12px 0;
+  padding: var(--space-2_5) var(--space-3) 0;
 }
 .memory-filter .filter-field {
   margin-bottom: 0;
 }
 /* Depth comes in as `--d` on the row, so nesting is data, not a nest of rules. */
 .memory-tree .row {
-  padding-left: calc(var(--pad-row-x) + 14px * var(--d, 0));
+  padding-left: calc(var(--pad-row-x) + var(--space-3_5) * var(--d, 0));
 }
 /* Every row without a chevron still reserves its slot, or a file inside a folder starts
    left of its own folder's name and the indent reads backwards — the one thing a tree
@@ -3966,7 +3966,7 @@ p.warning code,
    thing that tells two same-named files in different folders apart. */
 .memory-row-path {
   color: var(--muted);
-  font-size: 12px;
+  font-size:  var(--text-sm);
 }
 /* A name with nothing in it to break on — a long snake_case note — would truncate at the
    deepest indent on a phone, where the tail is exactly the part that names the file. */
@@ -4016,7 +4016,7 @@ p.warning code,
 /* The label is painted over the lines it crosses, or the crossing is what you read. */
 .mg-label {
   fill: var(--muted);
-  font-size: 11px;
+  font-size:  var(--text-xs);
   paint-order: stroke;
   stroke: var(--bg);
   stroke-width: 3px;
@@ -4029,10 +4029,10 @@ p.warning code,
 .mg-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px 10px;
-  padding: 7px 12px 10px;
+  gap: 3px var(--space-2_5);
+  padding: 7px var(--space-3) var(--space-2_5);
   border-top: 1px solid var(--border);
-  font-size: 11px;
+  font-size:  var(--text-xs);
   color: var(--muted);
 }
 .mg-legend .k {
@@ -4054,13 +4054,13 @@ p.warning code,
   top: 6px;
   right: 12px;
   display: flex;
-  gap: 10px;
+  gap: var(--space-2_5);
 }
 /* `Tree | Graph`, the same link-pair the file viewer uses for its own two views. */
 .memory-view-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   white-space: nowrap;
 }
 .one-line {
@@ -4071,8 +4071,8 @@ p.warning code,
 }
 .task-actions {
   display: flex;
-  gap: 12px;
-  margin-top: 6px;
+  gap: var(--space-3);
+  margin-top: var(--space-1_5);
 }
 /* A cron job's command is one long unbroken line of paths; it wraps anywhere
    rather than pushing the pane sideways on a phone. */
@@ -4262,7 +4262,7 @@ p.warning code,
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px;
+  padding: var(--space-3);
   font:
     13px / 1.5 ui-monospace,
     SFMono-Regular,
@@ -4281,7 +4281,7 @@ p.warning code,
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px;
+  padding: var(--space-3);
   font:
     13px / 1.5 ui-monospace,
     SFMono-Regular,
@@ -4299,7 +4299,7 @@ p.warning code,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family:  var(--font-mono);
 }
 
 .section-note {
