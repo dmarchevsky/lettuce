@@ -166,6 +166,9 @@ const TOOL_ICONS: Record<string, string> = {
   TodoWrite: "task",
   MessageChannel: "chats",
   WatchPR: "branch",
+  // A script the model wrote, and the wait on one that is still running in the background.
+  CodeMode: "braces",
+  CodeModeWait: "braces",
 };
 
 /**
@@ -216,6 +219,10 @@ const TOOL_VERBS: Record<string, string> = {
   TodoWrite: "Plan",
   MessageChannel: "Post",
   WatchPR: "Watch PR",
+  // Both halves of a scripted call read as one short word; the object carries the line the
+  // transcript row shows, so the two never disagree about what the script is for.
+  CodeMode: "Script",
+  CodeModeWait: "Script",
 };
 
 function str(args: Record<string, unknown> | null, key: string): string {

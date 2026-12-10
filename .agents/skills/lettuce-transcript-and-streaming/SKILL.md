@@ -22,6 +22,13 @@ description: 'lettuce wire shapes the UI depends on (several untyped, so typeche
   docs/upstream-notes.md#tool-return-message-capture-detail.
 - **Every tool call arrives as `approval_request_message`**, approved or not — the transcript labels it
   "Tool". The real prompt is the `control_request` frame driving `ApprovalSheet`.
+- **A `CodeMode` script can raise that same frame** (letta-code 0.34.98): a nested approval is shaped like a
+  direct one and carries **no provenance field**, so the only marker is the `script-` prefix upstream mints
+  on the tool call id (`script-tool-scope.ts`). `readApproval` maps it through
+  `web/src/lib/approval-origin.ts` and the sheet says "Code Mode script" plus how many approvals are queued
+  behind the one shown (the sheet renders `approvals[0]` only) — it decorates and never gates, because the
+  prefix is a convention, not a contract. Upstream also skips `WAITING_ON_APPROVAL` for a nested request, so
+  the card arrives over a transcript whose working line still reads as running.
 - **`AskUserQuestion` is an asynchronous question card, not an approval** (since 0.34.1;
   `AskUserQuestionAsync` under the old model-facing name). It never raises a `control_request` and is in no
   default toolset; it is offered only via `input.payload.client_preferences.toolset.include` (omitted =

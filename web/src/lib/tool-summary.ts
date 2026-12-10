@@ -64,6 +64,29 @@ function plural(n: number, word: string): string {
 }
 
 /**
+ * The first thing a script says about itself, for the `CodeMode` row.
+ *
+ * `CodeMode` takes only `code` — no `description` the way `Bash` does — so without this a script
+ * renders as its own raw JSON, which on a phone is a wall of semicolons. A model that opens the
+ * body with a `//` comment wrote the sentence this row wants; anything else gets the first real
+ * line, and the caller clips it.
+ */
+function scriptHeadline(code: string): ToolSummary | null {
+  for (const raw of code.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const comment = /^\/\/\s*(.*)$/.exec(line);
+    if (comment) {
+      // A bare `//` divider says nothing, so keep looking for a line that does.
+      if (comment[1]) return { headline: comment[1].trim(), mono: false };
+      continue;
+    }
+    return { headline: line, mono: true };
+  }
+  return null;
+}
+
+/**
  * A readable line for one tool call, or null to fall back to the tool name.
  *
  * Tool names span three toolsets upstream (Anthropic, Codex, Gemini), so the
@@ -188,6 +211,22 @@ export function summarizeToolCall(
     case "WatchPR": {
       const url = str(args, "url");
       return url ? { headline: url, mono: true } : null;
+    }
+
+    // `CodeMode` runs a script the model wrote; `CodeModeWait` (letta-code 0.34.98) waits on one
+    // that yielded its result to the background. Both would otherwise print their argument JSON.
+    case "CodeMode": {
+      return scriptHeadline(str(args, "code"));
+    }
+
+    case "CodeModeWait": {
+      const task = str(args, "task_id");
+      if (!task) return null;
+      return {
+        headline: task,
+        mono: true,
+        ...(args.terminate === true ? { subtitle: "terminating the script" } : {}),
+      };
     }
 
     case "Wake": {

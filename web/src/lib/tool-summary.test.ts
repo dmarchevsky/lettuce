@@ -176,3 +176,47 @@ describe("delegating to a child run", () => {
     expect(summarize("Handoff", '{"harness":"codex"}')).toBeNull();
   });
 });
+
+describe("CodeMode", () => {
+  test("uses the script's purpose comment as the line", () => {
+    expect(
+      summarize("CodeMode", '{"code":"// draft replies for today\'s inbox\\nconst x = 1;"}'),
+    ).toEqual({ headline: "draft replies for today's inbox", mono: false });
+  });
+
+  test("falls back to the script's first line when it has no comment", () => {
+    const summary = summarize(
+      "CodeMode",
+      '{"code":"  const threads = await tools.mcp_search({ query: \\"invoice\\" });"}',
+    );
+    expect(summary).toEqual({
+      headline: 'const threads = await tools.mcp_search({ query: "invoice" });',
+      mono: true,
+    });
+  });
+
+  test("skips a blank line and a bare // divider to find something to say", () => {
+    expect(summarize("CodeMode", '{"code":"\\n// \\nconst a = 1;"}')).toEqual({
+      headline: "const a = 1;",
+      mono: true,
+    });
+  });
+
+  test("says nothing when the script is empty, so the row keeps its fallback", () => {
+    expect(summarize("CodeMode", '{"code":"   "}')).toBeNull();
+  });
+});
+
+describe("CodeModeWait", () => {
+  test("names the task and says when it is terminating it", () => {
+    expect(summarize("CodeModeWait", '{"task_id":"codemode-3"}')).toEqual({
+      headline: "codemode-3",
+      mono: true,
+    });
+    expect(summarize("CodeModeWait", '{"task_id":"codemode-3","terminate":true}')).toEqual({
+      headline: "codemode-3",
+      mono: true,
+      subtitle: "terminating the script",
+    });
+  });
+});

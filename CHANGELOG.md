@@ -16,6 +16,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
   of being rewritten — your record of a conversation is not the app's to edit — and history pages are half the
   size they were, with a longer wait allowed for the slowest one.
 
+### Changed
+- **A CodeMode script says what it is doing.** Its transcript row and the composer's working line show the
+  script's purpose comment or first line instead of its raw source, and `CodeModeWait` names the task it is
+  collecting.
+- **An approval card says when a CodeMode script asked for it**, and how many more are waiting behind the one
+  on screen — a script's write has no step of its own in the transcript, so the card is the only place that
+  context can live.
+
 ## [v0.58.0-letta_0.34.98] - 2026-12-09
 
 ### Changed
