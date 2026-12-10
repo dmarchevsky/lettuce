@@ -18,7 +18,7 @@ mockupWidths = 390, 1280
 
 ```flow-guard
 confirm \bdocker\s+(?:container\s+)?(?:restart|stop|kill|rm)\b[^\n]*(?:lettuce|app-server|channel-gateway) :: a bare docker command on a compose container tears the namespace holding bff and channel-gateway
-deny    \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b(?!.*--no-deps)                                    :: an unscoped `up` can recreate app-server and kill every turn in flight — redeploy bff with `docker compose -f docker/compose.yml up -d --no-deps bff`, or route it through `flow verify`; a full `up` is the operator's to run by hand
+deny    \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b(?!.*--no-deps)                                    :: an unscoped `up` can recreate app-server and kill every turn in flight — redeploy bff with `docker compose -f docker/compose.yml up -d --no-deps bff`, or route it through `flow verify`; a test instance is `scripts/review-instance.sh up` (## implement, "Test instances"); a full `up` of the machine's own stack is the operator's to run by hand
 confirm \bdocker\b[^\n]*\bcompose\b(?:(?!\bexec\b)[^\n])*?\b(?:rm|down|stop|kill)\b        :: stops running containers — a command `exec`ed INSIDE the owning container is exempt (removing root-owned residue there is the sanctioned cleanup shape), so keep the word `exec` out of the rest of the command
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\brestart\b                                              :: drops the permanent upstream connection and any turn in flight
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b[^\n]*(?:^|\s)app-server(?=\s|$)                    :: recreating app-server drops the network namespace bff and channel-gateway live in and kills every turn in flight
@@ -204,8 +204,8 @@ setup = cp -n "$(git rev-parse --git-common-dir)/../docker/.env" docker/.env && 
 test = bun run verify
 run = docker compose -f docker/compose.yml up -d --no-deps bff
 devInstance = per-flow
-port = 8091
-maxInstances = 2
+port = 8090
+maxInstances = 3
 instanceMem = 1500M
 instanceDisk = 6G
 devLockWait = 1800
@@ -229,19 +229,39 @@ bun scripts/check-tokens.ts --top 1
 per surface. A UI change should not raise its surface's total. When a surface's migration
 (`web/design-system/README.md`) reaches zero, add `--strict --surface <name>` here so it stays there.
 
-**Every flow verifies on its own instance; the machine's own stack is never a review stack.** Project
-`lettuce` on 8090 with `$LETTA_STATE_DIR` is the operator's app and data. `flow verify` reserves a free
-instance from 8091 (`maxInstances`; this 8G machine fits two) and runs `scripts/review-instance.sh`: compose
-project `lettuce-<slug>`, its own bff port, agent-app ports `3000+N·100…`, throwaway state in
-`.dev-flow/<slug>/dev-data`, its own `dev-<slug>` image tags. When both are taken it waits (`devLockWait`)
-and never displaces another flow — say who holds them (`flow status`) if it gives up. A pin under
-`fullDeployPaths` makes verify run `devFull` (every image rebuilt under the instance tag); it kills nobody's
-turn.
+**Every flow verifies on its own instance; the machine's own stack is never a review stack.** Compose project
+`lettuce` with `$LETTA_STATE_DIR` is the operator's app and data (on 8090 when it runs). Test instances use
+ports 8090, 8091 and 8092 — 8090 only while the operator's stack is down, since a port in use is skipped.
+`flow verify` reserves a free one (`maxInstances`; memory decides whether a third fits beside two, `instanceMem`)
+and runs `scripts/review-instance.sh`: compose project `lettuce-<slug>`, its own bff port, agent-app ports
+`3000+N·100…` (N = port − 8090), throwaway state in `.dev-flow/<slug>/dev-data`, its own `dev-<slug>` image
+tags. When all of them are taken it waits (`devLockWait`) and never displaces another flow — say who holds them
+(`flow status`) if it gives up. A pin under `fullDeployPaths` makes verify run `devFull` (every image rebuilt
+under the instance tag); it kills nobody's turn.
 
-**`flow verify` is the only deploy for review — never a hand `build:bff`, `up`, `restart` or
-`scripts/review-instance.sh`.** A mid-flow recheck, a stale-build refusal from `smoke`/`ui-check`, an
-`app-server` restart, "deploy this branch": all are `flow verify` again. Recreating the machine's own
-`app-server` is the operator's, at release.
+**Test instances outside verify are allowed, in any stage** (plan, implement, pre-release, release, or with no
+flow at all): to repro a bug, try a profile, or check a change before verify. Always go through the script so the
+data is throwaway and the project is never `lettuce`. Run it from the checkout whose code you want served (a flow's
+worktree, or `main`):
+
+    DEV_FLOW_PORT=<port> DEV_FLOW_SUFFIX=-<name> DEV_FLOW_DATA=$PWD/.dev-flow/<name>/test-data \
+      [REVIEW_PROFILES=<list>] [DEV_FLOW_PROFILES=<extra>] scripts/review-instance.sh up   # or full
+
+- `<name>` is `<slug>-test` for a flow (never bare `<slug>`, which is verify's project), or a short label with
+  no flow. Run `down` with the **same** three variables when done, and say in the report that it was brought down.
+- Pick a port nothing listens on (`ss -ltn`) that `flow status` does not show as held, and check
+  `MemAvailable` in `/proc/meminfo` covers `instanceMem` first. Verify skips the port while your instance holds
+  it, so bring yours down before you ask for `flow verify`, or a full machine makes verify wait.
+- Profiles: `REVIEW_PROFILES` replaces the usual `search,pi,images` (e.g. `REVIEW_PROFILES=search,google`),
+  and `DEV_FLOW_PROFILES` adds to it. Never `cloudflared` or `telegram`: the script refuses them because they
+  would take the machine's tunnel or bot.
+- It is a test instance, not the release check. `deploy-check` against it proves the build it serves, not the
+  operator's stack.
+
+**Review deploys for Verified? come from `flow verify` only.** Don't hand someone a hand-started instance as
+the review: a mid-flow recheck, a stale-build refusal from `smoke`/`ui-check`, "deploy this branch for review"
+are all `flow verify` again. A hand `build:bff`/`up`/`restart` of the machine's own stack is not a test instance.
+Recreating the machine's own `app-server` is the operator's, at release.
 
 **Verify is two steps.** `flow verify` rebases an unpushed branch onto `origin/main` if behind, runs `dev` on this
 flow's instance, proves `health` (one `/readyz`, retried within `healthWait`) and `servedBuild`, and prints
@@ -466,7 +486,10 @@ bun run check-release-hygiene
       are in flight. A merge shipping nothing an image carries still leaves build identity on an older sha:
       rebuild `bff`, or record there was nothing to rebuild. When another flow's review or someone's turn would
       be hit, record what `deploy-check` says and hand off instead. Never offer a shared-stack redeploy inside
-      the Finish? question
+      the Finish? question. Before reading `deploy-check`, check what holds 8090 (`docker ps --filter
+      publish=8090 --format '{{.Label "com.docker.compose.project"}}'`): anything but `lettuce` is a test
+      instance, not the operator's stack, so say so and hand off. If the operator's stack is down, the operator
+      can ask for a test instance from `main` instead; report it as that, not as the machine check
 - [ ] a versioned release's image tag lags the checkout on a build-locally host (the compose default moved with
       `VERSION`, so build identity fails): from `main`, clean, `bun run build:bff` then `docker compose -f
       docker/compose.yml up -d --no-deps bff` (`## global`), and `deploy-check` goes green. The GHCR images are

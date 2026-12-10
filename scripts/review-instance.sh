@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# A flow's own review instance: dev-flow's `dev`, `devFull`, `devDown` and
-# `servedBuild` (playbook `devInstance = per-flow`). Never the machine's own
-# stack — that is compose project `lettuce` on 8090, and this script refuses to
-# run without the per-flow variables dev-flow exports:
-#   DEV_FLOW_PORT    the instance's bff port (8091, 8092, …)
-#   DEV_FLOW_SUFFIX  -<slug>, so the compose project is lettuce-<slug>
-#   DEV_FLOW_DATA    throwaway LETTA_STATE_DIR, made by dev-flow, removed on down
-#   DEV_FLOW_PROFILES  extra compose profiles from the plan's flow-verify block
+# A test instance: dev-flow's `dev`, `devFull`, `devDown` and `servedBuild`
+# (playbook `devInstance = per-flow`), or one an agent starts by hand in any stage
+# (playbook ## implement, "Test instances outside verify"). Never the machine's own
+# stack — that is compose project `lettuce` — and this script refuses to run
+# without the per-flow variables dev-flow exports (set them yourself by hand):
+#   DEV_FLOW_PORT    the instance's bff port (8090, 8091, 8092)
+#   DEV_FLOW_SUFFIX  -<name>, so the compose project is lettuce-<name>
+#   DEV_FLOW_DATA    throwaway LETTA_STATE_DIR, removed on down
+#   DEV_FLOW_PROFILES  extra compose profiles (from the plan's flow-verify block)
+#   REVIEW_PROFILES  optional: replaces the base profiles `search,pi,images`
 #
 #   up       build bff from this checkout, then up the instance (app-server and
 #            sidecars on the release images, built once if missing)
@@ -21,10 +23,18 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 offset=$((DEV_FLOW_PORT - 8090))
-if [ "$offset" -lt 1 ]; then
-  echo "  port $DEV_FLOW_PORT is the machine's own stack's or below it — review instances start at 8091" >&2
+if [ "$offset" -lt 0 ]; then
+  echo "  port $DEV_FLOW_PORT is below the test-instance range — test instances use 8090 and up" >&2
   exit 1
 fi
+# a test instance with no LETTA_STATE_DIR of its own would be the operator's data
+case "$(realpath -m "$DEV_FLOW_DATA")" in
+  "$(realpath -m "$(git rev-parse --show-toplevel)")"/.dev-flow/*/* | "$(realpath -m "$(git rev-parse --git-common-dir)/..")"/.dev-flow/*/*) ;;
+  *)
+    echo "  DEV_FLOW_DATA ($DEV_FLOW_DATA) must sit under a checkout's .dev-flow/<name>/ — a test instance never runs on the operator's state" >&2
+    exit 1
+    ;;
+esac
 
 export COMPOSE_PROJECT_NAME="lettuce$DEV_FLOW_SUFFIX"
 export BFF_PORT="$DEV_FLOW_PORT"
@@ -47,10 +57,11 @@ if ! block=$(agent_app_block docker/.env "$offset"); then
 fi
 export AGENT_APP_PORTS=${block%% *}
 export AGENT_APPS_HOST_PORTS=${block##* }
-# the machine's everyday profiles plus what the plan asked for — never `cloudflared`
-# or `telegram`: a second tunnel or bot poller on the same credentials steals the
-# machine's own traffic
-profiles="search,pi,images${DEV_FLOW_PROFILES:+,$DEV_FLOW_PROFILES}"
+# the machine's everyday profiles (or REVIEW_PROFILES in their place) plus what the
+# plan asked for — never `cloudflared` or `telegram`: a second tunnel or bot poller
+# on the same credentials steals the machine's own traffic
+profiles="${REVIEW_PROFILES:-search,pi,images}${DEV_FLOW_PROFILES:+,$DEV_FLOW_PROFILES}"
+profiles="${profiles#,}"
 case ",$profiles," in
   *,cloudflared,* | *,telegram,*)
     echo "  a review instance never runs cloudflared or telegram (they would take over the machine's tunnel / bot) — drop it from the plan's profiles" >&2
