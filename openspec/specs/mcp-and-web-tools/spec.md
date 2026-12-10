@@ -64,7 +64,7 @@ The configured servers SHALL live in `/root/.letta/mcp-home/.letta/settings.json
 app-server never reads, under the synthetic agent id `agent-local-mcp-global` — because the
 app-server's own per-agent `settings.json` is rewritten from memory on any agent-setting change and
 would silently drop an entry written from outside. The BFF SHALL be its only writer and SHALL render it
-whole, one mutation at a time.
+whole, one mutation at a time. A read-only CLI run SHALL leave the file byte-identical.
 
 #### Scenario: A server configured once is visible to every agent
 
@@ -78,6 +78,11 @@ whole, one mutation at a time.
 
 - **WHEN** the BFF connects for the first time and the settings file does not exist
 - **THEN** it creates the file with an empty list and disables the `mcp-servers` skill, seeding nothing
+
+#### Scenario: A read from an agent shell does not rewrite the list
+
+- **WHEN** `letta mcp list` runs against the shared home and the file's hash is taken before and after
+- **THEN** the hash is unchanged, so the app-server's own startup cannot have raced the BFF's write
 
 ### Requirement: Agents learn the list from a rendered skill whose description names the servers
 
@@ -284,3 +289,31 @@ still parses is this requirement.
 - **WHEN** `web_search` runs against the bumped sidecar
 - **THEN** the answer comes from SearXNG itself rather than from the fallback, names the engines whose results
   came back, and carries usable links — no `http:///` hostless URL among them
+
+### Requirement: A tool that needs approval is reachable from a script only by asking
+
+A CodeMode script SHALL be able to call a tool upstream marks as needing approval — among them the BFF's
+own `approval: "ask"` mod tools — but only by asking: the app-server SHALL emit the ordinary approval
+request over the connection that owns the turn and SHALL run the call only on an allow decision. A script
+with no way to ask — a workflow or `Monitor` script, or a headless `-p` run with no socket — SHALL fail
+with the reason rather than run.
+
+#### Scenario: A script's write asks first
+
+- **WHEN** a CodeMode script calls a tool that needs approval during a browser-owned turn
+- **THEN** the browser shows the same approval card it shows for any other call, naming the tool and its
+  input
+- **AND** the script continues only after an allow, and reports the denial's reason after a deny
+
+#### Scenario: A script with no way to ask refuses
+
+- **WHEN** the same call is attempted from a workflow or `Monitor` script, or from a headless run with no
+  socket to prompt on
+- **THEN** the tool is not executed and the script receives an error naming the tool and the reason
+
+#### Scenario: Disabling and unattended turns keep their meaning
+
+- **WHEN** an agent's per-agent settings disable the mod that owns the tool, or the turn is an unattended
+  cron turn under a mode that asks
+- **THEN** the script cannot reach the tool whatever the approval mode, and the cron turn's pending approval
+  waits for a browser rather than being waved through

@@ -241,3 +241,22 @@ background run and a browser turn cannot drift into two different definitions of
 - **WHEN** a subagent or cron turn ends while no browser session holds that scope
 - **THEN** exactly one push arrives, settled and worded as `conversation-transcript` specifies, and the
   BFF's log shows the watcher rather than a second notifier sending it
+
+### Requirement: Background-process capacity is counted per conversation
+
+The limit on how many background processes one turn may have running at once SHALL be judged for the
+conversation that asked, so one conversation filling its own allowance SHALL NOT stop a different
+conversation — or a scheduled or channel turn — from starting background work of its own. A refusal for
+capacity SHALL be reported to the conversation that hit it, naming what is running.
+
+#### Scenario: One conversation cannot starve another
+
+- **WHEN** one conversation has its background allowance full and a second conversation starts a background
+  command
+- **THEN** the second command starts, and the first conversation's limit is what refuses any further
+  background work of its own
+
+#### Scenario: A scheduled turn gets its own allowance
+
+- **WHEN** a cron turn starts background work while a browser conversation is busy with its own
+- **THEN** the cron turn's background command starts normally

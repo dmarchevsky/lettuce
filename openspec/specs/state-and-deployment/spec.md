@@ -176,3 +176,42 @@ failed deployment.
 - **WHEN** an agent installs a tool and the container is later recreated
 - **THEN** it is still there, because the image installs under `tools/` in the state root rather than in
   the container layer — see `workspace-files` for how that directory is on `PATH`
+
+### Requirement: The letta-code release is one literal in every site that names it
+
+The letta-code release SHALL be recorded as the same value in all six tracked sites — the app-server build
+arg, the channel-gateway image, the `@letta-ai/letta-code` dependency of the three packages, and the
+documented default — and `bun run check-version-pin` SHALL be the thing that says so. No site may name a
+release another site does not, and `docker/.env` SHALL not hold the variable at all, because a value there
+outranks the compose default and survives every later sync.
+
+#### Scenario: The pins are checked as one fact
+
+- **WHEN** `bun run check-version-pin` runs against the checkout
+- **THEN** it exits 0 and reports every site agreeing on one release
+- **AND** it prints a warning naming `docker/.env` or the shell environment if either would outrank the
+  compose default
+
+#### Scenario: The running container agrees with the pin
+
+- **WHEN** the flow's review instance is deployed after an upstream sync
+- **THEN** the app-server container's own
+  `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` reports the pinned release
+
+### Requirement: The container keeps upstream's filesystem sandbox confinement off
+
+Agent shell commands SHALL stay confined by the container and nothing else: the app-server image SHALL carry
+no bubblewrap — that absence, not a switch, is the boundary — and compose SHALL also set
+`LETTA_FS_SANDBOX: "0"` explicitly, since upstream enables its subagent sandbox by default whenever a
+backend exists. Confinement upstream adds behind those SHALL NOT engage here.
+
+#### Scenario: The confinement cannot engage
+
+- **WHEN** the built app-server container is inspected
+- **THEN** `bwrap` is not on its PATH, `LETTA_FS_SANDBOX` is `0`, and `LETTA_SANDBOX_READONLY_CONFIG` is
+  unset, so an upstream settings-persistence refusal is not in play either
+
+#### Scenario: Headless turns still work after the confinement range
+
+- **WHEN** the operator redeploys the machine's own stack after a range that moved upstream's sandbox code
+- **THEN** a scheduled cron turn runs and records its outcome, and a Telegram message still gets an answer

@@ -227,3 +227,22 @@ hold in every permission mode, Unrestricted included.
 
 - **WHEN** no agent is blocked from either worker
 - **THEN** the rendered mod registers nothing — the protocol cannot delete the file
+
+### Requirement: A delegated run keeps reporting while it waits on background work
+
+While a delegated worker run is waiting on background work, its progress reports SHALL still be recorded,
+so the run's transcript and its Tasks row keep telling the truth about what it is doing instead of going
+silent until the wait ends. A run whose transport drops or whose backend reports failure SHALL still end with
+that error rather than hang, and the error SHALL NOT carry a secret the worker had in its environment.
+
+#### Scenario: A waiting run is not a silent run
+
+- **WHEN** a Codex or Claude Code worker run waits on background work before finishing
+- **THEN** its progress reports keep appearing in its transcript while it waits
+- **AND** the run still ends with a report of what it produced
+
+#### Scenario: A failed run says so
+
+- **WHEN** a worker's transport drops or its backend reports the turn failed
+- **THEN** the run ends with that error, and the text handed back has any token or key from the worker's
+  environment replaced rather than repeated

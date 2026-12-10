@@ -16,7 +16,9 @@ agents run `letta mcp search|tools|schema|call` through Bash, a fresh process pe
   app-server) under the synthetic agent `agent-local-mcp-global`. The `mcp-servers` skill's wrapper runs
   `HOME=/root/.letta/mcp-home letta mcp "$@" --agent agent-local-mcp-global`. The file sets
   `autoConversationTitlesRollbackApplied: true` — load-bearing, else `settingsManager.initialize()` persists on
-  every CLI call and races our writes.
+  every CLI call and races our writes. That flag, not any read-only mode, is what keeps a wrapper call
+  non-writing under 0.34.98's `settings-manager.ts`: upstream's new `LETTA_SANDBOX_READONLY_CONFIG` switch
+  does silence every settings write, but only a sandboxed child gets it, so nothing here depends on it.
 - The skill (servers named in its description, plus the wrapper) is rendered into `mcp-home/skill/` and
   `skill_enable`d (empty list → `skill_disable`) on every save and connect; no reload needed. The description names both traps (the "MCP servers
   with available tools: None" reminder; plain `letta mcp list` returning `[]`). A fresh list is empty;
@@ -71,7 +73,15 @@ whatever the toolset (`tools/manager.ts` `capturePreparedToolExecutionContext`) 
   which reaches every sidecar anyway; a browser gets 404. `/internal/web-tools/{search,fetch}` remain aliases.
 - Each tool is `approval: "auto"` (never prompts) or `"ask"` (`requiresApproval` + `approvalPolicy: "ask"`:
   Standard/Strict prompt, Unrestricted runs — `permissions/checker.ts`). An `ask` tool in an unattended cron
-  turn under Standard waits for an approval.
+  turn under Standard waits for an approval. Since 0.34.98 a **CodeMode** script can reach an `ask` tool too:
+  `code-mode.ts` hands the script scope the approval callback the listener turn put in its runtime context
+  (`websocket/listener/turn-approval.ts`), so the ordinary approval frame goes out and the call runs only on
+  an allow — `mcp_call_write` and the Gmail writes are reachable from a script but still gated. Workflow and
+  `Monitor` scripts do **not** get that callback (`workflow.ts`, `monitor-script.ts` call the script scope
+  without one), so for them an `ask` tool is still a hard refusal, as before. And an unattended turn whose
+  CodeMode script asks now blocks on an unanswered card instead of failing fast — the same trap a direct `ask`
+  call in a cron turn already was. A mod an agent is disabled from stays unreachable from a script whatever
+  the mode (`mods/tool-registry.ts`).
 - Three mods: `lettuce-web-tools.mjs`, `lettuce-google-tools.mjs`, `lettuce-mcp-bridge.mjs`.
 - **A renamed mod is stubbed, not deleted**: `syncMods` overwrites paths in `RETIRED_MOD_PATHS`
   (`bff/src/index.ts`, the old `letta-ui-*.mjs`) with `RETIRED_MOD_SOURCE` (registers nothing). Remove both once

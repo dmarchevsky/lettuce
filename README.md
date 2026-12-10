@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/desktop-chat.png" width="900" alt="A conversation on desktop">
+  <img src="docs/images/demo.gif" width="900" alt="A short tour: a message is sent, the agent searches the web and schedules a reminder while its answer streams in, then the agent's memory, the Tasks list with the new reminder, and Settings">
 </p>
 
 <table>
@@ -305,7 +305,8 @@ Back that one directory up and you have everything.
 
 These are generated, not photographs: `bun run screenshots` drives the real UI
 against a synthetic upstream, so no one's agents, conversations or address can
-ride along in a published image.
+ride along in a published image. The animated tour at the top comes from the same
+mock, with a scripted turn: `bun run screenshots --shot demo`.
 
 ## Development
 
