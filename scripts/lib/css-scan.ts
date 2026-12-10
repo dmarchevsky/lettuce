@@ -18,7 +18,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export type Category = "colour" | "font-size" | "font-family" | "spacing" | "radius" | "shadow";
-export type Surface = "conversation" | "settings" | "shared" | "navigation" | "other";
+export type Surface = "conversation" | "settings" | "workspace" | "shared" | "navigation" | "other";
 
 export interface Hit {
   category: Category;
@@ -37,6 +37,11 @@ export interface Hit {
  */
 const SURFACE_FAMILIES: Record<Exclude<Surface, "other">, string[]> = {
   conversation: [
+    // the remote-Pi run card, the channel-send card and the working line all sit in the transcript
+    "pi",
+    "chan",
+    "wl",
+    "history",
     "entry",
     "composer",
     "tool",
@@ -90,15 +95,12 @@ const SURFACE_FAMILIES: Record<Exclude<Surface, "other">, string[]> = {
     "kv",
     "codex",
     "claude",
-    "pi",
     "skill",
     "skills",
     "mcp",
     "provider",
     "providers",
-    "chan",
     "update",
-    "wl",
     "endpoint",
     "secret",
     "secrets",
@@ -112,6 +114,22 @@ const SURFACE_FAMILIES: Record<Exclude<Surface, "other">, string[]> = {
     "telegram",
     "reflection",
     "prov",
+  ],
+  // The other panes: Files (and its git sheets), Tasks, Runs and the Agent pane's memory and tools.
+  workspace: [
+    "file",
+    "files",
+    "git",
+    "diff",
+    "task",
+    "tasks",
+    "memory",
+    "mg",
+    "filters",
+    "path",
+    "sort",
+    "match",
+    "scope",
   ],
   shared: [
     "button",
@@ -150,6 +168,11 @@ const SURFACE_FAMILIES: Record<Exclude<Surface, "other">, string[]> = {
     "badge",
   ],
   navigation: [
+    "where",
+    "shell",
+    "title",
+    "col",
+    "tab",
     "rail",
     "switcher",
     "topbar",
@@ -316,6 +339,29 @@ export function tally(hits: Hit[]): [string, Hit[]][] {
   );
 }
 
+/**
+ * Every class a stylesheet styles, with the surface its family belongs to. Selectors
+ * only: comments and declaration bodies go first, so a `url(a.png)` or a `.5em` in a
+ * value is never read as a class.
+ */
+export function stylesheetClasses(css: string): Map<string, Surface> {
+  const selectors = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{[^{}]*\}/g, "{}");
+  const classes = new Map<string, Surface>();
+  for (const match of selectors.matchAll(/\.([a-z][\w-]*)/gi)) {
+    const name = match[1] as string;
+    if (!classes.has(name)) classes.set(name, surfaceOf(`.${name}`));
+  }
+  return classes;
+}
+
+/** Every class a page's markup uses (`class="a b"`). */
+export function markupClasses(html: string): Set<string> {
+  const used = new Set<string>();
+  for (const match of html.matchAll(/\bclass="([^"]*)"/g))
+    for (const name of (match[1] as string).split(/\s+/)) if (name) used.add(name);
+  return used;
+}
+
 export const CATEGORIES: Category[] = [
   "colour",
   "font-size",
@@ -324,4 +370,11 @@ export const CATEGORIES: Category[] = [
   "radius",
   "shadow",
 ];
-export const SURFACES: Surface[] = ["conversation", "settings", "shared", "navigation", "other"];
+export const SURFACES: Surface[] = [
+  "conversation",
+  "settings",
+  "workspace",
+  "shared",
+  "navigation",
+  "other",
+];

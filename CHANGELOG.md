@@ -10,10 +10,12 @@ All notable user-facing changes to lettuce, newest first. Version tags and
   screen changes: the built CSS has the same rules in the same order. `web/src/tokens.css` now holds every
   design value. That is the existing colour, radius and density tokens, moved there with their touch values
   beside them, plus new type, spacing and elevation scales taken from what the stylesheet already uses.
-  `web/design-system/catalog.html` renders every token and every Settings and conversation control from the
-  app's own markup. `bun run check-tokens` counts the raw values still outside the tokens, per surface, and
-  `bun run design-audit` lists them. `scripts/mockup.ts --touch` renders a phone with a coarse pointer, so a
-  390px mock shows the touch density a phone really gets. The playbook points dev-flow at all of it
+  `web/design-system/catalog.html` renders every token and the controls of every pane (Settings, the
+  conversation, Files, Tasks, Runs, the Agent pane, the sheets and menus) from the app's own markup.
+  `bun run check-tokens` counts the raw values still outside the tokens, per surface, `bun run design-audit`
+  lists them, and `design-audit --coverage` lists the styled classes the catalog does not show yet.
+  `scripts/mockup.ts --touch` renders a phone with a coarse pointer, so a 390px mock shows the touch density
+  a phone really gets, and `page.html#section` renders one section of a long page. The playbook points dev-flow at all of it
   (`designSystem`, `designCatalog`, `mockupWidths`), so a `--ui` plan's mockups are held to the system.
   `web/design-system/README.md` lists the migration, surface by surface.
 

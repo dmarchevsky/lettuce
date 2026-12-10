@@ -10,7 +10,7 @@
  * not resolve: a mock with a dead href renders unstyled and looks like a styling
  * bug in the app rather than a typo in the mock.
  *
- * Usage: bun scripts/mockup.ts <file.html> [--width 1280] [--height 900] [--out <png>] [--touch]
+ * Usage: bun scripts/mockup.ts <file.html[#section]> [--width 1280] [--height 900] [--out <png>] [--touch]
  *
  * `--touch` renders as a phone: a coarse pointer and no hover, so the
  * `(pointer: coarse)` rules (the fingertip floor, the 16px control font) apply.
@@ -75,7 +75,7 @@ function takeSize(name: string, fallback: number): number {
 const source = positional[0];
 if (!source) {
   console.error(
-    "usage: bun scripts/mockup.ts <file.html> [--width 1280] [--height 900] [--out <png>] [--touch]",
+    "usage: bun scripts/mockup.ts <file.html[#section]> [--width 1280] [--height 900] [--out <png>] [--touch]",
   );
   process.exit(2);
 }
@@ -84,7 +84,12 @@ if (positional.length > 1) {
   process.exit(2);
 }
 
-const html = resolve(source);
+// `page.html#section` renders the page scrolled to, or (where the page styles
+// `:target`) narrowed to, that section: the design-system catalog uses it to render
+// one section under the 8192px cap. The fragment is not part of the file's path.
+const hashAt = source.indexOf("#");
+const fragment = hashAt >= 0 ? source.slice(hashAt) : "";
+const html = resolve(hashAt >= 0 ? source.slice(0, hashAt) : source);
 if (!existsSync(html)) {
   console.error(`no such file: ${html}`);
   process.exit(2);
@@ -138,7 +143,7 @@ if (!executable) {
 }
 mkdirSync(dirname(out), { recursive: true });
 
-const args = headlessRenderArgs(`file://${html}`, out, width, height, touch);
+const args = headlessRenderArgs(`file://${html}${fragment}`, out, width, height, touch);
 console.log(`chromium: ${executable}`);
 const result = Bun.spawnSync([executable, ...args], { stdout: "pipe", stderr: "pipe" });
 const log = new TextDecoder().decode(result.stderr);

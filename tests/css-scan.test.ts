@@ -9,9 +9,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   declarationHits,
+  markupClasses,
   normalizeValue,
   scanCss,
   scanTsx,
+  stylesheetClasses,
   surfaceOf,
 } from "../scripts/lib/css-scan.ts";
 
@@ -93,11 +95,28 @@ describe("surfaceOf", () => {
     expect(surfaceOf(".settings-pane .field")).toBe("settings");
     expect(surfaceOf(".button.ghost:hover")).toBe("shared");
     expect(surfaceOf("nav.rail .rail-item")).toBe("navigation");
-    expect(surfaceOf(".memory-tree li")).toBe("other");
+    expect(surfaceOf(".memory-tree li")).toBe("workspace");
+    expect(surfaceOf(".git-commit-meta")).toBe("workspace");
+    expect(surfaceOf(".frobnicate")).toBe("other");
   });
 
   test("normalizeValue merges spellings", () => {
     expect(normalizeValue("#ABC")).toBe("#aabbcc");
     expect(normalizeValue("RGBA(6, 8, 12, .92)")).toBe("rgba(6,8,12,0.92)");
+  });
+});
+
+describe("coverage", () => {
+  test("stylesheetClasses reads selectors only, with their surface", () => {
+    const css =
+      "/* .commented */ .tag.ok, .git-commit > .x { background: url(a.png); margin: .5em; }";
+    const classes = stylesheetClasses(css);
+    expect([...classes.keys()].sort()).toEqual(["git-commit", "ok", "tag", "x"]);
+    expect(classes.get("git-commit")).toBe("workspace");
+    expect(classes.get("tag")).toBe("shared");
+  });
+  test("markupClasses splits every class attribute", () => {
+    const used = markupClasses('<p class="tag  ok"><span class="x">a</span></p>');
+    expect([...used].sort()).toEqual(["ok", "tag", "x"]);
   });
 });

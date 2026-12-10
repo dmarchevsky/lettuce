@@ -9,18 +9,25 @@
  * not a value someone liked.
  *
  * Usage: bun scripts/design-audit.ts [--category font-size] [--surface settings] [--md] [--tokens]
- *   --md       a markdown table per category (what the README carries)
- *   --tokens   count web/src/tokens.css too (by default its definitions are the system, not raw use)
+ *        bun scripts/design-audit.ts --coverage [--surface workspace]
+ *   --md        a markdown table per category (what the README carries)
+ *   --tokens    count web/src/tokens.css too (by default its definitions are the system, not raw use)
+ *   --coverage  which classes web/src/styles.css styles that web/design-system/catalog.html never
+ *               shows, per surface: where the catalog is still silent. Many are states and
+ *               modifiers (`.streaming`, `.paused`) a static page can only show when written in.
  */
 
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   CATEGORIES,
   type Category,
   type Hit,
+  markupClasses,
   SURFACES,
   type Surface,
   scanWeb,
+  stylesheetClasses,
   tally,
 } from "./lib/css-scan.ts";
 
@@ -42,6 +49,24 @@ if (onlyCategory && !CATEGORIES.includes(onlyCategory)) {
 if (onlySurface && !SURFACES.includes(onlySurface)) {
   console.error(`✗ --surface wants one of ${SURFACES.join(", ")}`);
   process.exit(2);
+}
+
+if (flag("--coverage")) {
+  const styled = stylesheetClasses(readFileSync(join(ROOT, "web/src/styles.css"), "utf8"));
+  const shown = markupClasses(readFileSync(join(ROOT, "web/design-system/catalog.html"), "utf8"));
+  let total = 0;
+  let covered = 0;
+  for (const surface of SURFACES) {
+    if (onlySurface && surface !== onlySurface) continue;
+    const names = [...styled].filter(([, s]) => s === surface).map(([name]) => name);
+    const missing = names.filter((name) => !shown.has(name)).sort();
+    total += names.length;
+    covered += names.length - missing.length;
+    console.log(`\n${surface}: ${names.length - missing.length} of ${names.length} classes shown`);
+    if (missing.length) console.log(`  not shown: ${missing.join(" ")}`);
+  }
+  console.log(`\ncatalog shows ${covered} of ${total} styled classes`);
+  process.exit(0);
 }
 
 const hits = scanWeb(ROOT, { includeTokens: flag("--tokens") }).filter(
