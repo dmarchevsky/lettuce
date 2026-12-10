@@ -74,7 +74,7 @@ function mediaBlocks(text: string): { query: string; body: string }[] {
       else if (text[i] === "}") depth--;
       i++;
     }
-    out.push({ query: match[1].trim(), body: text.slice(opener.lastIndex, i - 1) });
+    out.push({ query: (match[1] ?? "").trim(), body: text.slice(opener.lastIndex, i - 1) });
     opener.lastIndex = i;
   }
   return out;
@@ -119,22 +119,43 @@ function tokenVariants(ref: string | undefined): { name: string; tokens: Map<str
   return variants;
 }
 
+/**
+ * How many distinct rules the operator approved changing. A migration that moves no pixel
+ * says `--expect 0`; the one flow that was allowed to move two sizes says `--expect 2`, and
+ * the count is of *rules*, so a difference seen under three pointer conditions is still one.
+ */
+const args = process.argv.slice(2);
+const atExpect = args.indexOf("--expect");
+const expectChanges = atExpect >= 0 ? Number(args[atExpect + 1]) : undefined;
+if (expectChanges !== undefined && !Number.isFinite(expectChanges)) {
+  console.error("✗ --expect needs a number: how many rules this flow approved changing");
+  process.exit(2);
+}
+
+/** A command the proof needs to see its own failure named, not a stack from node. */
+function run(cmd: string): string {
+  try {
+    return execSync(cmd, { cwd: ROOT }).toString();
+  } catch (error) {
+    throw new Error(
+      `\`css-equiv: ${cmd}\` failed — ${error instanceof Error ? error.message : error}`,
+    );
+  }
+}
+
 function cssFiles(ref: string | undefined): string[] {
   if (!ref || ref === "worktree") {
     const out: string[] = [];
     const walk = (dir: string) => {
-      for (const entry of execSync(`find ${dir} -name '*.css' -not -path '*/node_modules/*'`, {
-        cwd: ROOT,
-      })
-        .toString()
-        .split("\n"))
+      for (const entry of run(`find ${dir} -name '*.css' -not -path '*/node_modules/*'`).split(
+        "\n",
+      ))
         if (entry) out.push(relative(ROOT, entry.trim()).replace(/^\/+/, ""));
     };
     walk("web/src");
     return out.sort();
   }
-  return execSync(`git ls-tree -r --name-only ${ref} -- web/src`, { cwd: ROOT })
-    .toString()
+  return run(`git ls-tree -r --name-only ${ref} -- web/src`)
     .split("\n")
     .filter((p) => p.endsWith(".css"))
     .sort();
@@ -208,9 +229,7 @@ function show(side: string | undefined): { path: string; by: string; css: string
 
 const baseRef =
   baseOption ??
-  (hasRef("tokens-before")
-    ? "tokens-before"
-    : execSync("git merge-base HEAD origin/main", { cwd: ROOT }).toString().trim());
+  (hasRef("tokens-before") ? "tokens-before" : run("git merge-base HEAD origin/main").trim());
 
 // The tokens file is the definition side of the proof, not a consumer of it: a
 // migration adds names to it, and a changed value is where a consumer's expansion
@@ -226,6 +245,7 @@ console.log(
 
 let diffs = 0;
 let fileDiffs = 0;
+const changedRules = new Set<string>();
 const identical: string[] = [];
 
 /** The declaration a difference sits in, so the report points at a rule, not an offset. */
@@ -263,6 +283,7 @@ for (const before of atBase) {
     if (i >= before.css.length || j >= after.css.length) break;
     if (shown < 8) {
       const rule = ruleAround(after.css, j);
+      changedRules.add(`${before.path} ${rule}`);
       console.log(
         `  ≠ ${before.path}${before.by === "default" ? "" : ` [${before.by}]`}: ${rule || "differs"}`,
       );
@@ -282,10 +303,20 @@ for (const before of atBase) {
 }
 for (const path of identical) console.log(`  = ${path}: identical once every token is expanded`);
 
-if (diffs) {
+if (expectChanges !== undefined && changedRules.size !== expectChanges) {
+  console.error(
+    `\n✗ the proof found ${changedRules.size} rule(s) painting something new; this flow approved ${expectChanges}.`,
+  );
+  process.exit(1);
+}
+if (diffs && expectChanges === undefined) {
   console.error(
     `\n✗ ${diffs} difference(s) across ${fileDiffs} stylesheet/condition pair(s) — expand the tokens and compare.`,
   );
   process.exit(1);
 }
-console.log("\n✓ every rule paints exactly what it painted at the base revision");
+console.log(
+  expectChanges === undefined || expectChanges === 0
+    ? "\n✓ every rule paints exactly what it painted at the base revision"
+    : `\n✓ the only rules that paint something new are the ${changedRules.size} this flow approved`,
+);
