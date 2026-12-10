@@ -5,7 +5,17 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
-### Changed
+## [v0.58.1-letta_0.34.98] - 2026-12-10
+
+### Fixed
+- **A conversation with drawn pictures opens again.** `generate_image` put every full-resolution PNG straight
+  into the conversation, so an afternoon of drawing became a 55 MB transcript: opening it meant tens of
+  megabytes arriving in one message, which a phone on a tunnel waits for and then gives up on — with nothing
+  in any log to explain the wait. A picture now goes into the conversation as a preview (512 px, ~48 KB) while
+  the file on disk stays the full-resolution original, and tapping the preview opens that file rather than the
+  small one. Conversations that were already drawn the old way are previewed on the way to your browser instead
+  of being rewritten — your record of a conversation is not the app's to edit — and history pages are half the
+  size they were, with a longer wait allowed for the slowest one.
 - **A CodeMode script says what it is doing.** Its transcript row and the composer's working line show the
   script's purpose comment or first line instead of its raw source, and `CodeModeWait` names the task it is
   collecting.
@@ -285,7 +295,6 @@ All notable user-facing changes to lettuce, newest first. Version tags and
   message and kept both. They are matched on `otid` now, so the stored copy retires ours — and with it a
   stale "not delivered / Send again" note, since a stored message is proof it arrived. A send the server
   never recorded keeps its bubble and its note exactly as before.
-
 
 ## [v0.51.1-letta_0.34.70] - 2026-11-26
 
@@ -567,7 +576,6 @@ All notable user-facing changes to lettuce, newest first. Version tags and
   paths at once and says how many matched. A file still opens the same editor with its history, and
   the bar counts `files · folders`, which is what they always were.
 
-
 ## [v0.45.0-letta_0.34.56] - 2026-11-13
 
 ### Changed
@@ -676,7 +684,6 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ### Added
 - **Your agent now knows how to hand work to the Remote Pi worker.** It ships as a global skill (Settings → Global skills), so every agent gets it: what kind of job belongs on that other machine, how to write an instruction for a worker that sees none of the conversation, that a dispatched job ends the agent's turn and reports back on its own instead of being polled, what each way a run can end actually means (a detached run may have edited files in the moment before it died; a failed one now carries a reason), and why "stop the run" and "stop watching the run" are different actions with different consequences. Before this, every session worked those rules out from scratch, and a few told the user a run was stopped when it was only unwatched.
-
 
 ## [v0.42.2-letta_0.34.38] - 2026-11-10
 

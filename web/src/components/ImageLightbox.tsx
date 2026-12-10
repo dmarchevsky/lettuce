@@ -6,6 +6,8 @@ interface Props {
   src: string;
   alt: string;
   onClose: () => void;
+  /** The image failed to load; the caller may swap in another source. */
+  onError?: () => void;
 }
 
 /**
@@ -13,10 +15,12 @@ interface Props {
  *
  * Deliberately not an anchor to the image's `data:` URL: browsers refuse
  * top-level navigation to `data:` from a click, so "open in a new tab" was
- * always a dead tab. The image already rides in the transcript entry, so the
- * preview needs no fetch and no object-URL lifecycle.
+ * always a dead tab. What it shows is the caller's choice — a transcript strip
+ * hands it the file on disk when it knows one (see `lib/generated-images.ts`)
+ * and the preview already in the entry when it does not, which is also the
+ * fallback when the file is gone.
  */
-export function ImageLightbox({ src, alt, onClose }: Props) {
+export function ImageLightbox({ src, alt, onClose, onError }: Props) {
   // The phone's Back closes the preview, not the app — same rule as sheets.
   useBackToClose(onClose);
   useEffect(() => {
@@ -36,7 +40,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
           phone), and a button keeps that reachable without a bare click
           handler on the img. */}
       <button type="button" className="lightbox-img-wrap" onClick={onClose} aria-label="Close">
-        <img className="lightbox-img" src={src} alt={alt} />
+        <img className="lightbox-img" src={src} alt={alt} onError={onError} />
       </button>
       <button type="button" className="lightbox-close" onClick={onClose} aria-label="Close">
         <Icon name="close" />

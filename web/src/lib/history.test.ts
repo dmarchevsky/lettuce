@@ -59,6 +59,21 @@ describe("fetchHistoryPage", () => {
     });
   });
 
+  // LET-29: the page size is the size of the frame a phone waits for, and a
+  // conversation's weight is its pictures rather than its count of short
+  // messages. Halving 200 halved the worst first page, so the number is a claim
+  // about the wire and not a preference.
+  test("a cold start asks for a hundred messages and pages to the floor", async () => {
+    expect(HISTORY_PAGE_SIZE).toBe(100);
+    const seen: Record<string, unknown>[] = [];
+    const request = (async (_type: string, body?: Record<string, unknown>) => {
+      seen.push(body ?? {});
+      return { messages: [], has_more: false, next_before: null };
+    }) as HistoryRequest;
+    await fetchHistoryPage(request, "conv-1");
+    expect((seen[0] as { query: { limit: number } }).query.limit).toBe(100);
+  });
+
   test("a malformed answer is an empty page, not a crash", async () => {
     const request = (async () => ({ messages: "nope" })) as unknown as HistoryRequest;
     const page = await fetchHistoryPage(request, "conv-1");

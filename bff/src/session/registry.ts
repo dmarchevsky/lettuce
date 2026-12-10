@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import type { AppServerInfoResponseMessage } from "@letta-ai/letta-code/app-server-client";
+import { AppServerRequestTimeoutError } from "@letta-ai/letta-code/app-server-client";
 import type {
   GetTreeResponseMessage,
   WsProtocolMessage,
@@ -12,8 +13,17 @@ import {
 import { errorMessage } from "../errors.ts";
 import type { UpstreamConnection, UpstreamState } from "../upstream/connection.ts";
 import { type ActiveScope, ActivityTracker } from "./activity.ts";
+import { oversizedInlinePictures } from "./attachment-budget.ts";
 import { FrameBuffer, frameScopeKey, scopeKeyOf } from "./buffer.ts";
 import { withModifiedTimes } from "./file-stat.ts";
+import { describeNormalisation, normaliseHistoryResponse } from "./history-images.ts";
+import {
+  HistoryAbortedError,
+  HistoryPageTimeoutError,
+  type HistoryPageWire,
+  HistoryUnreadableError,
+  stitchHistoryPages,
+} from "./history-pages.ts";
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
@@ -46,10 +56,21 @@ export interface RegistryOptions {
    * deleted conversation and the frames that prove a deletion has finished retire its record.
    */
   deletions?: ConversationDeletions;
+  /**
+   * How long a history request may go unanswered before the BFF re-reads it in smaller pages
+   * (`session/history-pages.ts`). A test shrinks it; production wants it long enough that a merely
+   * slow conversation is not made to pay for the rescue too.
+   */
+  historyRescueMs?: number;
 }
 
 export interface SessionSocket {
-  send(data: string): void;
+  /**
+   * Bun answers a send with a result code (1 accepted, 0 dropped, -1 queued
+   * against backpressure) and `void` from anything else, including every test
+   * socket. `sendText` reads it for oversized frames only; see there.
+   */
+  send(data: string): number | void;
   close(code?: number, reason?: string): void;
 }
 
@@ -68,6 +89,11 @@ interface PendingRequest {
   originalId: string;
   /** Remembered only for `get_tree`; see `Session.pendingRequests`. */
   path?: string;
+  /**
+   * Set only for `conversation_messages_list`, so its response can be bounded
+   * for the browser on the way out — see `session/history-images.ts`.
+   */
+  history?: true;
   /** Set only for `list_memory`; see `mergeMemoryChunk`. */
   memory?: MemoryAccumulator;
 }
@@ -116,6 +142,28 @@ interface Session {
  */
 const RATE_LIMIT_WINDOW_MS = 10_000;
 const RATE_LIMIT_MAX_COMMANDS = 120;
+
+/**
+ * Frames this big are the ones that can fail to arrive at all, so their send
+ * result is worth a log line; anything smaller is not worth the noise.
+ */
+const LARGE_FRAME_LOG_BYTES = 1_000_000;
+
+/** A history reply carrying more picture bytes than this says how big it was, whether or not anything changed. */
+const HISTORY_LOG_BYTES = 4_000_000;
+/**
+ * How long a history request may go unanswered before it is judged never-coming rather than slow.
+ * A healthy conversation answers in about a second; the hung ones never answer at all.
+ */
+const HISTORY_RESCUE_AFTER_MS = 8_000;
+/** One page of a rescue read gets this long before it counts as too big and is halved. */
+const HISTORY_RESCUE_PAGE_MS = 20_000;
+/**
+ * How long the whole rescue may take. The arithmetic has to fit inside the browser's own 120 s wait
+ * (`web/src/lib/session-client.ts`): the rescue arms 8 s in, and the deadline is only checked between
+ * pages, so one more page may still burn its full 20 s — 120 - 8 - 20 = 92 s is the most it can claim.
+ */
+const HISTORY_RESCUE_BUDGET_MS = 75_000;
 
 /**
  * Ceiling on the requests one browser session may have in flight.
@@ -192,6 +240,8 @@ export class SessionRegistry {
   private readonly cachesRuntimeStart: boolean;
   /** The deleted-conversation record, when this registry was given one — see `RegistryOptions`. */
   private readonly deletions?: ConversationDeletions;
+  /** See `RegistryOptions.historyRescueMs`. */
+  private readonly historyRescueMs: number;
   private requestCounter = 0;
 
   constructor(
@@ -208,6 +258,7 @@ export class SessionRegistry {
     this.startCache = new RuntimeStartCache(options.cacheNow);
     this.cachesRuntimeStart = options.cacheRuntimeStart ?? true;
     this.deletions = options.deletions;
+    this.historyRescueMs = options.historyRescueMs ?? HISTORY_RESCUE_AFTER_MS;
     // Subscribed here rather than passed in from `index.ts`: a registry cannot exist without the connection
     // it is handed, so this seam cannot be quietly missed — and the one that re-sends in-flight work has to
     // wait for the re-subscribe, which is exactly what `onReconnect` means.
@@ -369,6 +420,24 @@ export class SessionRegistry {
       return;
     }
 
+    // A message carrying more inline pictures than a history reply can hold is refused here rather
+    // than written: past that size the app-server never answers that conversation's history again,
+    // so forwarding it would take the conversation away from the user for good. The web composer
+    // encodes far under this; this guard is the boundary for every client that comes through here.
+    if (command.type === "input") {
+      const tooBig = oversizedInlinePictures(command);
+      if (tooBig) {
+        console.warn(`[bff] refused an input with oversized inline pictures: ${tooBig}`);
+        this.sendTo(session.socket, {
+          type: "__bff_error",
+          message: tooBig,
+          code: "attachment_too_large",
+          ...(typeof command.request_id === "string" ? { request_id: command.request_id } : {}),
+        });
+        return;
+      }
+    }
+
     if (!ALLOWED_SESSION_COMMANDS.has(command.type)) {
       this.sendTo(session.socket, {
         type: "__bff_error",
@@ -482,11 +551,18 @@ export class SessionRegistry {
         ...(command.type === "get_tree" && typeof command.path === "string"
           ? { path: command.path }
           : {}),
+        ...(command.type === "conversation_messages_list" ? { history: true } : {}),
         ...(command.type === "list_memory"
           ? { memory: { entries: [], tail: {} as Record<string, unknown> } }
           : {}),
       });
       // What it was for, so its response can settle or forget the entry.
+      if (command.type === "conversation_messages_list") {
+        // An unanswered history page is not slow, it is never coming: past a few megabytes of inline
+        // pictures the app-server stops answering that conversation for good. Give it a moment,
+        // then read the same window in pages small enough to be answered.
+        this.armHistoryRescue(session, bffRequestId, command);
+      }
       if (repeatStart) {
         this.pendingStarts.set(bffRequestId, repeatStart);
         while (this.pendingStarts.size > MAX_PENDING_STARTS) {
@@ -680,6 +756,25 @@ export class SessionRegistry {
           // it simply goes out when the reads are done — or as it arrived, if
           // they fail.
           void withGetTreeModifiedTimes(frame, pending.path).then(reply, () => reply(frame));
+        } else if (pending.history && frame.type === "conversation_messages_list_response") {
+          // The one place a history page is bounded for the browser: an old
+          // conversation can hold tens of megabytes of inline pictures, and a
+          // frame that size is what makes the transcript never arrive at all
+          // (LET-29). Nothing is stored here, and a normalisation that fails
+          // forwards the page as it came rather than losing it.
+          void normaliseHistoryResponse(frame as unknown as Record<string, unknown>)
+            .then(({ frame: bounded, report }) => {
+              // Two reasons to say something: the page went through a change on
+              // the way out, or it is big enough that a browser may not get it at
+              // all — the size is the only clue to the second one, and the ticket
+              // this change exists for is a page that failed with nothing logged.
+              const decodedImages = (report.imagesIn * 3) / 4;
+              if (report.replaced > 0 || report.dropped > 0 || decodedImages > HISTORY_LOG_BYTES) {
+                this.log(`History reply for one conversation: ${describeNormalisation(report)}.`);
+              }
+              reply(bounded as WsProtocolMessage);
+            })
+            .catch(() => reply(frame));
         } else {
           reply(frame);
         }
@@ -746,6 +841,161 @@ export class SessionRegistry {
    * check on prod is "no `runtime_start` reached the app-server", and that is
    * only visible from the browser side if the answer admits where it came from.
    */
+  /**
+   * Watch a history request the BFF just forwarded, and answer it from paged reads if upstream
+   * goes quiet. See `session/history-pages.ts` for why an unanswered page is never just slow.
+   */
+  private armHistoryRescue(
+    session: Session,
+    requestId: string,
+    command: Record<string, unknown>,
+  ): void {
+    const conversationId =
+      typeof command.conversation_id === "string" ? command.conversation_id : "";
+    if (!conversationId) return;
+    const timer = setTimeout(() => {
+      const pending = session.pendingRequests.get(requestId);
+      if (pending === undefined) return;
+      void this.rescueHistoryPage(session, requestId, pending, command, conversationId);
+    }, this.historyRescueMs);
+    // Never the reason the process stays alive.
+    timer.unref?.();
+  }
+
+  private async rescueHistoryPage(
+    session: Session,
+    requestId: string,
+    pending: PendingRequest,
+    command: Record<string, unknown>,
+    conversationId: string,
+  ): Promise<void> {
+    const query = (command.query ?? {}) as { limit?: unknown; before?: unknown };
+    const wanted = Number.isFinite(Number(query.limit)) ? Math.max(1, Number(query.limit)) : 25;
+    const before = typeof query.before === "string" && query.before ? query.before : null;
+    try {
+      const stitched = await stitchHistoryPages(
+        conversationId,
+        async (pageQuery) => {
+          // The browser may have gone away, or upstream answered the original while pages were
+          // coming. Either way stop reading: every page of a heavy conversation is a real store read,
+          // and `registry.remove` does not clear this session's pending entries, so identity alone
+          // would not notice a closed socket.
+          if (!this.sessions.has(session.id)) {
+            throw new HistoryAbortedError("the browser went away");
+          }
+          if (session.pendingRequests.get(requestId) !== pending) {
+            throw new HistoryAbortedError("no longer waiting for this history");
+          }
+          this.requestCounter += 1;
+          try {
+            return (await this.upstream.request<WsProtocolMessage>(
+              {
+                type: "conversation_messages_list",
+                request_id: `bff-rescue-${this.requestCounter}`,
+                conversation_id: conversationId,
+                query: pageQuery,
+              },
+              HISTORY_RESCUE_PAGE_MS,
+            )) as unknown as HistoryPageWire;
+          } catch (pageError) {
+            // Only the rescue's own clock running out is evidence about size. A socket that is down
+            // says something about the app-server, and a conversation must never be told its history
+            // is unreadable because the connection blinked. The name is upstream's own
+            // (`AppServerRequestTimeoutError`, exported by the app-server client this BFF already
+            // imports elsewhere).
+            if (pageError instanceof AppServerRequestTimeoutError) {
+              throw new HistoryPageTimeoutError(
+                `a page asking for ${JSON.stringify(pageQuery)} ran out its ${HISTORY_RESCUE_PAGE_MS} ms`,
+              );
+            }
+            throw pageError;
+          }
+        },
+        wanted,
+        before,
+        // The browser gives up at its own timeout; reading past that is reading for nobody.
+        Date.now() + HISTORY_RESCUE_BUDGET_MS,
+      );
+      // Upstream may have answered the original in the meantime; then it owns the answer.
+      if (session.pendingRequests.get(requestId) !== pending) return;
+      // The request is finished as far as this process is concerned. Settling the journal is what
+      // stops a reconnect from re-sending the read that is known not to answer, and from calling a
+      // conversation that is already on screen delivery-uncertain; marking the id internal is what
+      // makes the doomed original — if it ever arrives — drop here instead of reaching every session.
+      session.pendingRequests.delete(requestId);
+      this.inFlight.settle(requestId);
+      this.upstream.markInternal(requestId);
+      this.log(
+        `History for one conversation never came as one page: ${stitched.messages.length} message(s) ` +
+          `of ${(stitched.bytes / 1_000_000).toFixed(1)} MB arrived in ${stitched.pages} page(s) of at ` +
+          `most ${stitched.finalLimit}${stitched.capped ? ", cut at the reply bound" : ""}.`,
+      );
+      const composed = {
+        type: "conversation_messages_list_response",
+        success: true,
+        messages: stitched.messages,
+        has_more: stitched.has_more,
+        next_before: stitched.next_before,
+      };
+      void normaliseHistoryResponse(composed)
+        .then(({ frame: bounded }) =>
+          this.sendTo(session.socket, {
+            ...bounded,
+            request_id: pending.originalId,
+          } as unknown as BffServerMessage),
+        )
+        .catch(() =>
+          this.sendTo(session.socket, {
+            ...composed,
+            request_id: pending.originalId,
+          } as unknown as BffServerMessage),
+        );
+    } catch (error) {
+      if (error instanceof HistoryUnreadableError && !error.sizeSuspected) {
+        // The app-server could not be asked, which is not the conversation's fault. Leave the request
+        // journaled so a reconnect re-sends the read that may well answer: settling it here would
+        // cancel the one thing that recovers it, and telling a person their own messages are too big
+        // would blame them for our connection. A socket that is down fails instantly, so this is the
+        // path a mid-rescue disconnect lands on once the halving has burned through 5, 2, 1.
+        this.log(
+          `History rescue for conversation ${conversationId} gave up without an answer: ${error.message}.`,
+        );
+        return;
+      }
+      const unreadable = error instanceof HistoryUnreadableError;
+      if (session.pendingRequests.get(requestId) === pending) {
+        // Giving up is still finishing. Nobody is waiting on an answer this process will send, so the
+        // request is closed: settling the journal stops a reconnect from re-sending the read that is
+        // known not to answer, and claiming the id internal is what keeps the doomed original — which
+        // this rescue assumes may still turn up — out of every other session's replay. Without this
+        // the request stays open and a late huge frame is broadcast.
+        session.pendingRequests.delete(requestId);
+        this.inFlight.settle(requestId);
+        this.upstream.markInternal(requestId);
+        if (unreadable && this.sessions.has(session.id)) {
+          // The one case the browser is still there to be told: the conversation did not answer even
+          // one message within its own clock, and its wait would otherwise end in a plain timeout
+          // with no reason in it.
+          this.sendTo(session.socket, {
+            type: "__bff_error",
+            request_id: pending.originalId,
+            message:
+              "That conversation has a message too big to be read, on its own or in pages. " +
+              "Its history cannot be shown until that message is gone.",
+          });
+        }
+      }
+      this.log(
+        unreadable
+          ? `Conversation ${conversationId} did not answer even one message at a time within its own ` +
+              "clock: its history is unusable until the oversized message is removed."
+          : `History rescue for conversation ${conversationId} stopped: ${
+              error instanceof Error ? error.message : String(error)
+            }.`,
+      );
+    }
+  }
+
   private answerRuntimeStart(
     session: Session,
     command: Record<string, unknown>,
@@ -1099,7 +1349,18 @@ export class SessionRegistry {
   /** One already-serialised frame; the fan-outs serialise once and call this per tab. */
   private sendText(socket: SessionSocket, text: string): void {
     try {
-      socket.send(text);
+      const result = socket.send(text);
+      // LET-29: a transcript that never loads with nothing in any log is the
+      // failure this line exists to end. A frame this big to a browser that is
+      // not keeping up is exactly where Bun reports backpressure or a drop, and
+      // until now that answer was thrown away with the try block.
+      if (text.length > LARGE_FRAME_LOG_BYTES && (result === 0 || result === -1)) {
+        this.log(
+          `A ${Math.round(text.length / 1024)} KB frame to a browser was ${
+            result === 0 ? "dropped" : "queued against backpressure"
+          }; that tab may be waiting for a reply it will not get.`,
+        );
+      }
     } catch {
       // A dead browser socket is routine (backgrounded tab). The close handler
       // unregisters it; nothing upstream is affected.

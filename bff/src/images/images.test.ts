@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
+import sharp from "sharp";
 import { handleInternalTools } from "../internal-tools/http.ts";
 import type { ToolAnswer, ToolHandler } from "../internal-tools/types.ts";
 import type { RouteEnv } from "../route-env.ts";
@@ -32,6 +33,7 @@ import {
   imageToolSpecs,
   renderImagesMod,
 } from "./mod.ts";
+import { base64Length, PREVIEW_MAX_BYTES } from "./preview.ts";
 import { registerImagesRoutes } from "./routes.ts";
 import { probeSdCpp } from "./sdcpp.ts";
 import {
@@ -54,6 +56,27 @@ import {
   toPublicImagesSettings,
 } from "./settings.ts";
 import { modErrorsFrom } from "./status.ts";
+
+/**
+ * A real 1024² PNG with real detail: the shape the ticket quoted, where the
+ * serialized result ran to megabytes. Built here rather than committed, so the
+ * size bound is asserted against an actual picture and not a hand-written blob.
+ */
+async function bigPngBase64(): Promise<string> {
+  const pixels = Buffer.alloc(1024 * 1024 * 3);
+  let state = 0x9e3779b9;
+  for (let i = 0; i < pixels.length; i += 1) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    pixels[i] = (state >>> 0) % 256;
+  }
+  return (
+    await sharp(pixels, { raw: { width: 1024, height: 1024, channels: 3 } })
+      .png()
+      .toBuffer()
+  ).toString("base64");
+}
 
 /** A 1x1 PNG, for the few bytes any assertion actually needs. */
 const PNG_B64 =
@@ -991,6 +1014,80 @@ describe("generate_image's handler", () => {
     expect(slugifyPrompt("!!!")).toBe("image");
   });
 
+  test("generate_image hands back the full bytes to save and a bounded preview to keep", async () => {
+    const big = await bigPngBase64();
+    expect(big.length).toBeGreaterThan(1_000_000);
+    const answer = await generateImageTool(
+      { prompt: "a red fox in the snow", n: 2 },
+      deps(SETTINGS, () => jsonResponse({ data: [{ b64_json: big }, { b64_json: big }] })),
+    );
+    expect(answer.isError).toBe(false);
+    const images = answer.images ?? [];
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      // The file keeps every pixel; the conversation gets the preview.
+      expect(image.b64).toBe(big);
+      expect(image.preview_media_type).toBe("image/jpeg");
+      expect(image.preview_b64?.length).toBeLessThanOrEqual(base64Length(PREVIEW_MAX_BYTES));
+      const preview = Buffer.from(image.preview_b64 ?? "", "base64");
+      const meta = await sharp(preview).metadata();
+      expect(meta.format).toBe("jpeg");
+      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBeLessThanOrEqual(512);
+    }
+    // What one call adds to the transcript, shaped the way the mod emits it.
+    const parts = [
+      { type: "text", text: answer.text },
+      ...images.map((image) => ({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: image.preview_media_type,
+          data: image.preview_b64,
+        },
+      })),
+    ];
+    const contribution = JSON.stringify(parts).length;
+    expect(contribution).toBeLessThan(153_600);
+    expect(contribution).toBeLessThan(big.length);
+  });
+
+  test("a picture already under the pass-through bound travels unchanged", async () => {
+    const answer = await generateImageTool(
+      { prompt: "a fox" },
+      deps(SETTINGS, () => b64Reply()),
+    );
+    expect(answer.images?.[0]?.preview_b64).toBeUndefined();
+    expect(answer.images?.[0]?.b64).toBe(PNG_B64);
+    expect(answer.text).not.toContain("No preview");
+  });
+
+  test("a preview that cannot be built says so and keeps the picture", async () => {
+    // Valid base64 of nothing drawable: big enough to ask for a preview, and one
+    // no decoder can give. The answer must not silently grow back to full size.
+    const junk = Buffer.alloc(200_000, 7).toString("base64");
+    const answer = await generateImageTool(
+      { prompt: "a fox" },
+      deps(SETTINGS, () => jsonResponse({ data: [{ b64_json: junk }] })),
+    );
+    expect(answer.isError).toBe(false);
+    expect(answer.images?.[0]?.b64).toBe(junk);
+    expect(answer.images?.[0]?.preview_b64).toBeUndefined();
+    expect(answer.text).toContain("No preview could be made for generated/a-fox-1.png");
+  });
+
+  test("the answer text names each saved path in picture order", async () => {
+    // `web/src/lib/generated-images.ts` reads the full-size paths out of this
+    // sentence; if this shape moves, that file's extractor moves with it.
+    const answer = await generateImageTool(
+      { prompt: "A red fox, in snow!", n: 2 },
+      deps(SETTINGS, () => b64Reply(2)),
+    );
+    expect(answer.text.match(/generated\/[a-z0-9][a-z0-9.-]*-\d+\.png/g)).toEqual([
+      "generated/a-red-fox-in-snow-1.png",
+      "generated/a-red-fox-in-snow-2.png",
+    ]);
+  });
+
   test("a jpeg answer is saved with the extension it actually is", async () => {
     const jpeg = spyFetch(() =>
       jsonResponse({ data: [{ url: "data:image/jpeg;base64," + PNG_B64 }] }),
@@ -1211,8 +1308,13 @@ describe("the rendered mod", () => {
     expect(sd[1]?.approval).toBe("auto");
     expect(renderImagesMod({ enabled: true, port: 8080, api: "sd-cpp" })).toContain("image_models");
     expect(renderImagesMod({ enabled: true, port: 8080 })).not.toContain("image_models");
-    // v2 is what makes every connect rewrite the installed mod.
-    expect(IMAGES_MOD_VERSION).toBe(2);
+  });
+
+  test("the images mod renders at the version that returns previews", () => {
+    // v3 is what makes every connect rewrite the installed mod: the answer's
+    // shape changed, so an already-installed mod has to be replaced.
+    expect(IMAGES_MOD_VERSION).toBe(3);
+    expect(renderImagesMod({ enabled: true, port: 8080 })).toContain("preview_b64");
   });
 
   const dir = mkdtempSync(join(tmpdir(), "images-mod-"));
@@ -1286,6 +1388,43 @@ describe("the rendered mod", () => {
       type: "image",
       source: { type: "base64", media_type: "image/png", data: PNG_B64 },
     });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("the file gets the full picture and the conversation gets the preview", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "images-workspace-"));
+    const full = "A".repeat(200_000);
+    const preview = "Q".repeat(4_000);
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          text: "Drew 1 picture at 1024x1024. Saved to generated/a-fox-1.png.",
+          isError: false,
+          images: [
+            {
+              b64: full,
+              path: "generated/a-fox-1.png",
+              preview_b64: preview,
+              preview_media_type: "image/jpeg",
+            },
+          ],
+        }),
+      )) as unknown as typeof fetch;
+    const { registered } = await activate(renderImagesMod({ enabled: true, port: 8080 }));
+    const run = registered[0]?.run as (ctx: unknown) => Promise<unknown>;
+    const parts = (await run({
+      args: { prompt: "a fox" },
+      cwd,
+      signal: new AbortController().signal,
+    })) as {
+      type: string;
+      source?: { type: string; media_type: string; data: string };
+    }[];
+    // The file is what the server drew, byte for byte; the part is the preview.
+    expect(readFileSync(join(cwd, "generated/a-fox-1.png")).toString("base64")).toBe(full);
+    expect(parts[1]?.source?.data).toBe(preview);
+    expect(parts[1]?.source?.media_type).toBe("image/jpeg");
+    expect(JSON.stringify(parts).length).toBeLessThan(preview.length * 2);
     rmSync(cwd, { recursive: true, force: true });
   });
 

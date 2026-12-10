@@ -407,3 +407,45 @@ consequences worth remembering when this area is touched: conversation ids are h
 surviving + 1* (`local-store.ts:3076-3084`), so a deletion record that outlives its removal hides
 a new conversation wearing the reused id; and the marker name has to be the store's own spelling,
 `base64url("conversation:" + id)` (`local-store.ts:222`), or nothing will ever act on it.
+
+## Inline picture read hang
+
+**A history reply carrying more than about 3 MB of *attached* picture data is never sent at all** —
+`conversation_messages_list` accepts the request and never answers. Measured on letta-code 0.34.93
+straight against the app-server socket, with the BFF out of the path. It is permanent and one-way:
+`abort_message` does not help, and a read an hour later hangs the same way, so the conversation is
+simply gone from the app's point of view.
+
+What decides it is the size of the **reply**, not of one message and not of the conversation as
+stored. Measured, as base64 of picture parts in the page the app-server had to write back:
+
+| the page it was asked for | picture base64 in that page | result |
+| --- | --- | --- |
+| six pictures in one message | 2.5 MB | answers in about a second |
+| two pictures in one message | 3.3 MB | answers in 0.6 s |
+| four pictures in one message | 3.2 MB | hangs |
+| one picture | 4.2 MB | hangs |
+| one picture per message, six messages | `limit=2`: 3.3 MB / `limit=5`: 8.2 MB | 2 answers, 5 hangs |
+
+So it is a cliff at roughly 3.2 MB of picture base64 per reply, and paging is a partial rescue: a
+conversation that hangs at `limit=100` answers at `limit=2`, but a conversation whose **single
+message** is over the cliff hangs at `limit=1` too and cannot be paged around. Two things it is not:
+it is not a busy runtime (a conversation with a turn in flight answers in milliseconds), and it is
+not generated pictures — the images mod stores its pictures flat (`mimeType`/`data`, not
+`source.base64`) and a real 7.32 MB conversation of them answered in 2.7 s on the operator's
+machine. The normaliser upstream runs on parts in `source.base64` shape (`isBase64ImageContentPart`,
+then a spawned `sharp` worker per image, `runBoundedChild` with a 30 s timeout), so the attached
+shape is plausibly the one doing the work — but the mechanism is a guess and the table is not.
+
+Why this is the worse half of the ticket: the composer's own ceiling is four images at
+`TARGET_BYTES` (1.2 MB each), which is about 6.5 MB of base64 — **so attaching four phone photos,
+which the app allows, can permanently break the conversation**, and so can a few photos spread over
+a long conversation. A preview on the way to the browser cannot help, because there is no reply to
+shrink. Two shapes of fix, and they are not the same size of change: cap what a client may attach
+(client-side and/or a BFF guard on `input`, so Telegram and the quick action are covered too), which
+makes the cliff hard to reach but cannot undo a conversation already past it; or have the BFF fetch
+history in byte-bounded sub-pages and stitch them, which rescues conversations already broken except
+the single-oversized-message case. Re-measure before relying on any number here — it is a measured
+cliff, not a documented limit. Bad image data fails differently and quietly, worth remembering
+alongside it: `input` returns `input_accepted` and the message is simply **not stored**, so a
+dropped picture looks like a successful send.

@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { GoogleAccess } from "../agents/tool-access.ts";
 import { googleErrorAnswer, type LostAccessPort } from "../google/lost-access.ts";
+import { makePreview, previewIsNeeded } from "../images/preview.ts";
 import { MODS_DIR } from "../internal-tools/mod.ts";
 import {
   capText,
@@ -228,12 +229,38 @@ export function bridgeHandlers(
       // A tool that reported failure gets its words, not its picture: a failed
       // screenshot is noise, and an answer must not claim a picture the tool did
       // not deliver.
+      /** Pictures the answer carries whole because no preview could be built for them. */
+      const unpreviewed: string[] = [];
       const pictures = result.isError
         ? []
-        : (result.images ?? []).map((image, index) => ({
-            b64: image.base64,
-            path: picturePath(found.server.name, found.tool, image.mimeType, index),
-          }));
+        : await Promise.all(
+            (result.images ?? []).map(async (image, index) => {
+              // The rule `generate_image` follows, applied here too (LET-29): the file the agent
+              // keeps is the full picture, and the conversation carries a preview of it. A tool
+              // screenshot left at full size is a megabytes-per-call weight on the conversation's
+              // history, and past a few megabytes the app-server stops answering that history at
+              // all — the picture is what costs the conversation.
+              const raw = Buffer.from(image.base64, "base64");
+              // One path per picture, named once: `picturePath` stamps and salts itself so two calls
+              // for the same picture disagree, and the answer would then name a file that does not
+              // exist while the bytes are written under the one the entry carries.
+              const path = picturePath(found.server.name, found.tool, image.mimeType, index);
+              const needed = previewIsNeeded(raw.length);
+              const preview = needed ? await makePreview(raw).catch(() => null) : null;
+              if (needed && preview === null) unpreviewed.push(path);
+              return {
+                b64: image.base64,
+                path,
+                ...(preview
+                  ? { preview_b64: preview.b64, preview_media_type: preview.mediaType }
+                  : {}),
+              };
+            }),
+          );
+      // The same rule as `generate_image`: a picture travelling whole is the one answer that has to
+      // explain itself, because it costs the next reload and nobody can guess why from looking. A
+      // picture over the bound that came back without a preview is exactly that case.
+      // Filled inside the map above, where the size that matters is already decoded.
       const body =
         result.text ||
         (result.isError
@@ -241,6 +268,12 @@ export function bridgeHandlers(
           : pictures.length > 0
             ? "The tool returned a picture."
             : "(no output)");
+      // Outside the cap below, for the reason the Saved-to line is: this is the sentence that explains
+      // why the answer carries a whole picture, and a tool that talks a lot must not be able to eat it.
+      const wholeNote =
+        unpreviewed.length && !result.isError
+          ? ` (No preview could be made for ${unpreviewed.join(", ")}; the full picture travels in its place.)`
+          : "";
       if (result.isError && google && found.server.url === google.url) {
         const lost = await googleErrorAnswer(google.lostAccess, body);
         if (lost) return lost;
@@ -248,7 +281,7 @@ export function bridgeHandlers(
       // Cap what the server said BEFORE naming the files, so the sentence that
       // names them can never be the part that gets cut — the mod writes the
       // picture where the path says, and the agent quotes that sentence.
-      const text = capText(body, "ask the tool for less, e.g. a smaller page");
+      const text = capText(body, "ask the tool for less, e.g. a smaller page") + wholeNote;
       return {
         text:
           pictures.length > 0

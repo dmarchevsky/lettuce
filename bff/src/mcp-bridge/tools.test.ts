@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+// A picture big enough that the conversation gets a preview of it rather than the whole thing.
+import { noisyPngBase64 } from "../images/sample.ts";
 import type { McpServer } from "../mcp/settings.ts";
 import { McpCatalog } from "./catalog.ts";
 import type { CallOptions, CallResult, ListedTool, McpClientPort } from "./client.ts";
 import { BRIDGE_TOOL_SPECS, bridgeHandlers, picturePath } from "./tools.ts";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUg==";
+const BIG_PNG = await noisyPngBase64(600, 600, 7);
 const SERVER: McpServer = {
   name: "shots",
   transport: "http",
@@ -53,6 +56,20 @@ describe("mcp_call with a picture", () => {
     const bridge = harness(picture());
     await bridge.call("screenshot");
     expect(bridge.asked[0]).toEqual({ signal: undefined, images: true });
+  });
+
+  test("a big picture goes to the conversation as a preview, whole bytes to the file", async () => {
+    const bridge = harness({
+      text: "the page",
+      isError: false,
+      images: [{ base64: BIG_PNG, mimeType: "image/png" }],
+    });
+    const answer = await bridge.call("screenshot");
+    const [picture] = answer.images ?? [];
+    expect(picture?.b64).toBe(BIG_PNG);
+    expect((picture?.preview_b64 ?? "").length).toBeGreaterThan(0);
+    expect((picture?.preview_b64 ?? "").length).toBeLessThan(BIG_PNG.length / 2);
+    expect(picture?.preview_media_type).toBe("image/jpeg");
   });
 
   test("hands the bytes over as a workspace file and names it in the text", async () => {
@@ -159,4 +176,26 @@ describe("picturePath", () => {
     expect(file.length).toBeLessThan(120);
     expect(file).toContain(`${"a".repeat(40)}-${"b".repeat(40)}-`);
   });
+});
+
+test("a picture that could not be shrunk says so in the answer", async () => {
+  // Bytes over the bound that nothing can decode: no preview is possible, so the whole picture
+  // travels — the one case the answer has to explain rather than let someone wonder why it is huge.
+  const huge = Buffer.from("not an image but large".repeat(10_000)).toString("base64");
+  const bridge = harness({
+    text: "",
+    isError: false,
+    images: [{ base64: huge, mimeType: "image/png" }],
+  });
+  const answer = await bridge.call("screenshot");
+  expect(answer.text).toContain("No preview could be made for");
+  expect(answer.text).toContain("the full picture travels in its place");
+  // The path it names has to be the one the picture actually travels under: `picturePath` salts and
+  // stamps itself, so a second call for the same picture is a different, non-existent file.
+  const named = answer.text.match(/No preview could be made for (\S+?);/)?.[1] ?? "";
+  const carried = (answer.images ?? []).map((image) => String(image.path));
+  expect(carried).toHaveLength(1);
+  expect(named).not.toBe("");
+  expect(carried).toContain(named);
+  expect(answer.text).toContain(`Saved to ${named}.`);
 });

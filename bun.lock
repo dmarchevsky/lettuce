@@ -22,6 +22,7 @@
         "@modelcontextprotocol/sdk": "1.32.2",
         "hono": "^4.13.18",
         "jose": "^6.2.12",
+        "sharp": "^0.35.5",
         "web-push": "^3.6.7",
         "ws": "^8.19.0",
       },

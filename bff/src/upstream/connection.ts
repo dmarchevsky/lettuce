@@ -587,6 +587,16 @@ export class UpstreamConnection {
   }
 
   /**
+   * Claim a request id that was forwarded on a browser's behalf as one the BFF has finished dealing
+   * with, so a response that turns up afterwards is dropped by the router rather than relayed to the
+   * browser that was already answered or buffered to every other session. Used by the paged history
+   * rescue (`session/history-pages.ts`), whose whole premise is that this response never comes.
+   */
+  markInternal(requestId: string): void {
+    this.rememberInternalRequest(requestId);
+  }
+
+  /**
    * Stop re-subscribing one scope after a reconnect. A deleted conversation has to leave this set:
    * `resubscribe()` owner-syncs every scope still in it with `resume_interrupted_turn: true`, so
    * one left behind would keep a conversation the user deleted — its queue resumed, its approvals

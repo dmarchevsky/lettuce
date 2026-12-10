@@ -84,6 +84,12 @@ fire-and-forget commands with no top-level `request_id` such as approval answers
 
 ## Live-only data the BFF keeps
 
+- **A history reply is bounded on the way out** (`bff/src/session/history-images.ts`, wired in the registry's
+  correlated-reply path next to the `get_tree` size merge): oversized inline base64 pictures in a
+  `conversation_messages_list_response` are replaced with a preview of themselves from a hot LRU cache, and
+  an undecodable one is dropped. The store is never touched — an old conversation with 55 MB of stored PNGs
+  opens because of this, not a migration — and what the model is given is unchanged, so *what the browser is
+  handed is not what the store holds*. `sendText` also logs a >1 MB frame Bun dropped or backpressured.
 - **Turn errors** (`loop_error`, `turn_finished.error`) are never stored upstream. `bff/src/session/turn-errors.ts`
   keeps the last few per scope in memory (`GET /api/turn-errors`); `mergeTurnErrors` slots them into the
   rebuilt transcript by date. The failure push carries the error's first line.

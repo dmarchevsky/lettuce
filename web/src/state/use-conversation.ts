@@ -6,7 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { approvalRequestFromScript } from "../lib/approval-origin.ts";
 import { buildMessageContent, type PreparedImage } from "../lib/attachments.ts";
 import { historyShowsLoadingRow, openConversation } from "../lib/conversation-open.ts";
-import { clearDelivery, deliveryCode, deliveryForCode, markDelivery } from "../lib/delivery.ts";
+import {
+  clearDelivery,
+  deliveryCode,
+  deliveryForCode,
+  isOwnBoundRefusal,
+  markDelivery,
+} from "../lib/delivery.ts";
 import { errorMessage, friendlyServerError } from "../lib/errors.ts";
 import { consumeFreshConversation } from "../lib/fresh-conversations.ts";
 import {
@@ -1236,6 +1242,19 @@ export function useConversation(
           if (clearDelivery(transcriptRef.current, clientMessageId)) flushSync();
         },
         (cause: unknown) => {
+          // A refusal is a verdict with two things to say: the message never became a turn, and the
+          // BFF's own sentence says what to do about it. That sentence is the useful half, so it is
+          // shown as itself rather than folded into the generic not-sent wording. The resend the note
+          // still offers is left in as it is for any refusal: it costs nothing and the refusal answers
+          // again with the same reason.
+          if (isOwnBoundRefusal(cause)) {
+            setError(errorMessage(cause));
+            if (markDelivery(transcriptRef.current, clientMessageId, "refused")) flushSync();
+            else resendableRef.current.delete(clientMessageId);
+            // Nothing is running because of a refusal: it was turned down before it left the BFF.
+            setProcessing(false);
+            return;
+          }
           const code = deliveryCode(cause);
           if (!code) {
             // No code, no verdict — so nothing is marked, and the payload goes with the verdict: there is

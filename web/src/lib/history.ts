@@ -17,8 +17,17 @@
  * ("Load older messages") rather than an invisible loss.
  */
 
-/** How many messages one request asks for. */
-export const HISTORY_PAGE_SIZE = 200;
+/**
+ * How many messages one request asks for.
+ *
+ * 100, not 200 (LET-29). The page size is the size of the frame a phone waits
+ * for, and a conversation's weight is its pictures, not its count of short
+ * messages: at 200 a first page of an image-heavy conversation measured 6.5 MB
+ * on the wire and did not arrive through the tunnel inside the request timeout.
+ * Halving it halves the worst case, and the first paint of a long conversation is
+ * faster for everybody, with "Load older messages" one tap away for the rest.
+ */
+export const HISTORY_PAGE_SIZE = 100;
 
 /** How many messages a cold start loads on its own before the wall appears. */
 export const HISTORY_MESSAGE_FLOOR = 1000;

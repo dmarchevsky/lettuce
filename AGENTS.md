@@ -157,6 +157,11 @@ files and traps.
 - **No agent-to-agent isolation**: `permissions/cross-agent-guard.ts` covers file tools only; shells are
   unconfined.
 - **Provider connection state is `connected.is_connected`**, not `connected.connected`.
+- **A `generate_image` result in a transcript is a preview**, not the picture (`bff/src/images/preview.ts`);
+  the full file is on disk under `generated/` and named in the tool's own "Saved to …" sentence, which
+  `web/src/lib/generated-images.ts` reads back for the full-size view. Old conversations are bounded at read
+  time (`bff/src/session/history-images.ts`), never rewritten: what the browser is handed is not what the
+  store holds.
 - **Settings are split by scope, and the split is the UI's only statement of it.** Keyed by `agent_id` →
   the **Agent** tab (`web/src/tabs/AgentTab.tsx`); a BFF file or an app-server-wide command → **Settings**
   (providers, web search, MCP, Google, coding workers, global skills, plus this device's notifications and

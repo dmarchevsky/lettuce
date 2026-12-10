@@ -29,6 +29,7 @@ function setup(ready = true) {
     },
     getGeneration: () => 1,
     isInternalRequest: () => false,
+    markInternal: () => {},
     onReconnect: (listener: () => void) => {
       reconnectListeners.push(listener);
     },

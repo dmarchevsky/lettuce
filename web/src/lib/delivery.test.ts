@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { clearDelivery, deliveryCode, deliveryForCode, markDelivery } from "./delivery.ts";
+import {
+  clearDelivery,
+  deliveryCode,
+  deliveryForCode,
+  isOwnBoundRefusal,
+  markDelivery,
+} from "./delivery.ts";
 import { addLocalUserMessage, createStreamIndex, type Transcript } from "./messages.ts";
 import { BffRequestError } from "./session-client.ts";
 
@@ -68,4 +74,13 @@ describe("delivery state on the transcript entry", () => {
     // Clearing twice does not claim a second change, so the caller skips the repaint.
     expect(clearDelivery(transcript, id)).toBe(false);
   });
+});
+
+test("a refusal is its own verdict: never a turn, and not the same as not sent", () => {
+  // A refusal of our own bound is not a delivery verdict; it is refused, and says its own reason.
+  expect(isOwnBoundRefusal({ code: "attachment_too_large" })).toBe(true);
+  expect(deliveryCode({ code: "attachment_too_large" })).toBeNull();
+  expect(deliveryForCode("not_sent")).toBe("unsent");
+  // Something unrecognised still means "no verdict", not a free resend.
+  expect(deliveryCode({ code: "weird" })).toBeNull();
 });

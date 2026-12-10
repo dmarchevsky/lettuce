@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AppServerRequestTimeoutError } from "@letta-ai/letta-code/app-server-client";
 import type { UpstreamConnection } from "../upstream/connection.ts";
 import { type RegistryOptions, SessionRegistry, type SessionSocket } from "./registry.ts";
 
@@ -17,6 +18,7 @@ const fakeUpstream = {
   isReady: () => true,
   send: () => {},
   isInternalRequest: () => false,
+  markInternal: () => {},
   getGeneration: () => 1,
   onReconnect: () => {},
 } as unknown as UpstreamConnection;
@@ -172,6 +174,7 @@ describe("internal upstream responses", () => {
       isReady: () => true,
       send: () => {},
       isInternalRequest: (id: string) => ids.includes(id),
+      markInternal: () => {},
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
     const registry = new SessionRegistry(upstream, 100, () => {});
@@ -213,6 +216,7 @@ describe("symlink escape", () => {
       isReady: () => true,
       send: () => {},
       isInternalRequest: () => false,
+      markInternal: () => {},
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
     const sent: Record<string, unknown>[] = [];
@@ -248,6 +252,7 @@ describe("symlink escape", () => {
       isReady: () => true,
       send: () => {},
       isInternalRequest: () => false,
+      markInternal: () => {},
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
     const sent: Record<string, unknown>[] = [];
@@ -362,6 +367,7 @@ describe("repeat runtime_start", () => {
       isReady: () => true,
       send: (frame: Record<string, unknown>) => forwarded.push(frame),
       isInternalRequest: () => false,
+      markInternal: () => {},
       getGeneration: () => clock.generation,
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
@@ -581,6 +587,7 @@ describe("memory listing chunks", () => {
       isReady: () => true,
       send: (frame: Record<string, unknown>) => forwarded.push(frame),
       isInternalRequest: () => false,
+      markInternal: () => {},
       getGeneration: () => 1,
       onReconnect: () => {},
     } as unknown as UpstreamConnection;
@@ -847,5 +854,436 @@ describe("closing browser sockets", () => {
       { email: "someone@example.com", exp: 5 },
     );
     expect(JSON.parse(sent[0] ?? "{}").user).toEqual({ email: "someone@example.com" });
+  });
+});
+
+/**
+ * LET-29: an old conversation can carry tens of megabytes of inline pictures,
+ * and a frame that size is what stops a transcript arriving at all. The BFF
+ * owns the reply to `conversation_messages_list`, so it is where the browser's
+ * copy gets bounded — and where a send that did not go out has to say so.
+ */
+describe("history replies and oversized sends", () => {
+  function wired() {
+    const upstreamSends: Record<string, unknown>[] = [];
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: Record<string, unknown>) => {
+        upstreamSends.push(frame);
+      },
+      isInternalRequest: () => false,
+      markInternal: () => {},
+      getGeneration: () => 1,
+      onReconnect: () => {},
+    } as unknown as UpstreamConnection;
+
+    const logs: string[] = [];
+    const registry = new SessionRegistry(upstream, 100, (message) => logs.push(message));
+    const toBrowser: string[] = [];
+    const sessionId = registry.add(
+      { send: (data) => void toBrowser.push(data), close: () => {} },
+      { email: "someone@example.com" },
+    );
+    return { registry, sessionId, upstreamSends, logs, toBrowser };
+  }
+
+  /** The sentence that marks a row as one the image tool wrote (see `session/history-images.ts`). */
+  function savedTo(count: number): { type: "text"; text: string } {
+    const names = Array.from({ length: count }, (_, i) => `generated/a-fox-${i + 1}.png`).join(
+      ", ",
+    );
+    return { type: "text", text: `Drew ${count} pictures at 1024x1024. Saved to ${names}.` };
+  }
+
+  async function replyFrames(have: string[]): Promise<Record<string, unknown>[]> {
+    for (let i = 0; i < 200 && have.length < 2; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    // The first frame is the hello every session is sent when it opens.
+    return have.slice(1).map((raw) => JSON.parse(raw) as Record<string, unknown>);
+  }
+
+  test("an oversized picture in a history reply is bounded before the browser sees it", async () => {
+    const { registry, sessionId, upstreamSends, logs, toBrowser } = wired();
+    registry.handleSessionMessage(
+      sessionId,
+      JSON.stringify({
+        type: "conversation_messages_list",
+        request_id: "web-9",
+        runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+      }),
+    );
+    const forwarded = upstreamSends[0] as { type: string; request_id: string };
+    expect(forwarded.type).toBe("conversation_messages_list");
+
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          content: [
+            savedTo(1),
+            {
+              type: "image",
+              mimeType: "image/png",
+              data: Buffer.alloc(200_000, 9).toString("base64"),
+            },
+          ],
+        },
+      ],
+    } as never);
+
+    const [reply] = await replyFrames(toBrowser);
+    expect(reply?.request_id).toBe("web-9");
+    const messages = (reply?.messages ?? []) as { content: { type: string }[] }[];
+    expect(messages[0]?.content.map((part) => part.type)).toEqual(["text"]);
+    expect(logs.some((line) => line.includes("undecodable dropped"))).toBe(true);
+  });
+
+  test("a normal history reply is forwarded as it arrived", async () => {
+    const { registry, sessionId, upstreamSends, logs, toBrowser } = wired();
+    registry.handleSessionMessage(
+      sessionId,
+      JSON.stringify({ type: "conversation_messages_list", request_id: "web-10" }),
+    );
+    const forwarded = upstreamSends[0] as { request_id: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [{ id: "m1", content: [{ type: "text", text: "just text" }] }],
+    } as never);
+
+    const [reply] = await replyFrames(toBrowser);
+    expect(reply?.request_id).toBe("web-10");
+    const messages = (reply?.messages ?? []) as { content: unknown[] }[];
+    expect(messages[0]?.content).toEqual([{ type: "text", text: "just text" }]);
+    expect(logs.filter((line) => line.includes("History reply"))).toEqual([]);
+  });
+
+  test("a history reply over four megabytes of pictures says how big it was", async () => {
+    // Nothing is previewed here — an attachment has no file behind it — so this is
+    // the case where the only thing the log can offer is the size, which is
+    // exactly what the ticket's silent failure was missing.
+    const { registry, sessionId, upstreamSends, logs, toBrowser } = wired();
+    registry.handleSessionMessage(
+      sessionId,
+      JSON.stringify({ type: "conversation_messages_list", request_id: "web-11" }),
+    );
+    const forwarded = upstreamSends[0] as { request_id: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [
+        {
+          id: "m1",
+          content: [
+            { type: "text", text: "a photo, whole" },
+            {
+              type: "image",
+              mimeType: "image/png",
+              data: Buffer.alloc(6_000_000, 7).toString("base64"),
+            },
+          ],
+        },
+      ],
+    } as never);
+
+    const [reply] = await replyFrames(toBrowser);
+    // Forwarded whole: an attachment is not ours to shrink.
+    const messages = (reply?.messages ?? []) as { content: { data?: string }[] }[];
+    expect(messages[0]?.content).toHaveLength(2);
+    expect(logs.some((line) => line.includes("5.7 MiB of inline images became"))).toBe(true);
+  });
+
+  test("an oversized frame whose send was not accepted is logged with its size", () => {
+    const logs: string[] = [];
+    const registry = new SessionRegistry(fakeUpstream, 100, (message) => logs.push(message));
+    const results: number[] = [];
+    for (const result of [0, -1, 1]) {
+      registry.add(
+        {
+          send: () => {
+            results.push(result);
+            return result;
+          },
+          close: () => {},
+        },
+        { email: `someone${results.length}@example.com` },
+      );
+    }
+    const frameLines = (lines: string[]): string[] =>
+      lines.filter((line) => line.includes("frame to a browser"));
+    expect(frameLines(logs)).toEqual([]);
+
+    // A big unsolicited frame reaches every session; the hello frames were small.
+    registry.handleUpstreamFrame({
+      type: "tool_return_message",
+      otid: "o1",
+      tool_return: "x".repeat(1_500_000),
+    } as never);
+
+    const lines = frameLines(logs);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("dropped");
+    expect(lines[1]).toContain("backpressure");
+  });
+});
+
+describe("a message too big for a history reply to carry", () => {
+  function wire() {
+    const toBrowser: string[] = [];
+    const toUpstream: string[] = [];
+    const socket: SessionSocket = { send: (raw: string) => toBrowser.push(raw), close: () => {} };
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: { type: string }) => toUpstream.push(JSON.stringify(frame)),
+      isInternalRequest: () => false,
+      markInternal: () => {},
+      getGeneration: () => 1,
+      onReconnect: () => {},
+    } as unknown as UpstreamConnection;
+    const registry = new SessionRegistry(upstream, 100, () => {});
+    const id = registry.add(socket, { email: "someone@example.com" });
+    return { registry, id, toBrowser, toUpstream };
+  }
+
+  const inputWith = (chars: number) => ({
+    type: "input",
+    request_id: "req-1",
+    runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+    payload: {
+      kind: "create_message",
+      messages: [
+        {
+          role: "user",
+          client_message_id: "c1",
+          content: [
+            { type: "text", text: "four photos" },
+            {
+              type: "image",
+              source: { type: "base64", media_type: "image/png", data: "A".repeat(chars) },
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  /** Everything the BFF told the browser that was not the hello it sends on open. */
+  const answers = (toBrowser: string[]) =>
+    toBrowser
+      .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+      .filter((frame) => frame.type !== "__bff_hello");
+
+  test("it is answered where it came from and never written", () => {
+    const { registry, id, toBrowser, toUpstream } = wire();
+    registry.handleSessionMessage(id, JSON.stringify(inputWith(3_000_000)));
+    expect(toUpstream).toEqual([]);
+    const [reply] = answers(toBrowser);
+    expect(reply?.type).toBe("__bff_error");
+    expect(reply?.request_id).toBe("req-1");
+    expect(reply?.code).toBe("attachment_too_large");
+    expect(String(reply?.message)).toContain("stops opening");
+  });
+
+  test("an ordinary message is forwarded as it always was", () => {
+    const { registry, id, toBrowser, toUpstream } = wire();
+    registry.handleSessionMessage(id, JSON.stringify(inputWith(50_000)));
+    expect(toUpstream.length).toBe(1);
+    expect(answers(toBrowser)).toEqual([]);
+  });
+});
+
+describe("a history page that never comes", () => {
+  const { lstatSync } = require("node:fs");
+
+  function wired(
+    pages: { messages: unknown[]; has_more?: boolean; next_before?: string | null }[],
+    /** When set, every rescue page fails this way instead of answering. */
+    rejectPage?: () => Error,
+  ) {
+    const toBrowser: string[] = [];
+    const toUpstream: string[] = [];
+    const socket: SessionSocket = {
+      send: (raw: string) => toBrowser.push(String(raw)),
+      close: () => {},
+    };
+    let internal = 0;
+    let onReconnectFn: (() => void) | null = null;
+    const markedInternal: string[] = [];
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: { type: string }) => toUpstream.push(JSON.stringify(frame)),
+      isInternalRequest: (id: string) => markedInternal.includes(id),
+      markInternal: (id: string) => markedInternal.push(id),
+      getGeneration: () => 1,
+      onReconnect: (fn: () => void) => {
+        onReconnectFn = fn;
+      },
+      reconnect: () => onReconnectFn?.(),
+      markedInternal,
+      request: async (command: { request_id: string }) => {
+        internal += 1;
+        if (rejectPage) throw rejectPage();
+        const page = pages.shift() ?? { messages: [], has_more: false, next_before: null };
+        return {
+          type: "conversation_messages_list_response",
+          request_id: command.request_id,
+          success: true,
+          ...page,
+        };
+      },
+    } as unknown as UpstreamConnection;
+    const registry = new SessionRegistry(upstream, 100, () => {}, "/tmp", lstatSync, {
+      historyRescueMs: 5,
+    });
+    const id = registry.add(socket, { email: "someone@example.com" });
+    const answers = () =>
+      toBrowser
+        .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+        .filter((f) => f.type !== "__bff_hello");
+    return {
+      registry,
+      id,
+      toUpstream,
+      answers,
+      internals: () => internal,
+      markedInternal,
+      reconnect: () => onReconnectFn?.(),
+    };
+  }
+
+  const listCommand = {
+    type: "conversation_messages_list",
+    request_id: "req-1",
+    conversation_id: "conv-1",
+    query: { limit: 4 },
+  };
+
+  const wait = async (fn: () => boolean) => {
+    for (let i = 0; i < 100; i += 1) {
+      if (fn()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    return false;
+  };
+
+  test("it is answered from pages instead, under the id the browser asked with", async () => {
+    const { registry, id, answers, internals } = wired([
+      { messages: [{ id: "m4" }, { id: "m3" }], has_more: true, next_before: "m3" },
+      { messages: [{ id: "m2" }, { id: "m1" }], has_more: false, next_before: null },
+    ]);
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    const [reply] = answers();
+    expect(reply?.type).toBe("conversation_messages_list_response");
+    expect(reply?.request_id).toBe("req-1");
+    expect((reply?.messages as unknown[]) ?? []).toHaveLength(4);
+    expect(reply?.has_more).toBe(false);
+    expect(internals()).toBe(2);
+  });
+
+  test("the answer that arrives afterwards goes nowhere", async () => {
+    const { registry, id, toUpstream, answers } = wired([
+      { messages: [{ id: "m1" }], has_more: false, next_before: null },
+    ]);
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    // The id the browser's request was forwarded under — upstream may still deliver on it.
+    const forwarded = JSON.parse(toUpstream[0] ?? "{}") as { request_id?: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [{ id: "late" }],
+    } as never);
+    expect(answers()).toHaveLength(1);
+  });
+
+  test("a rescued request is finished, so a reconnect does not re-read the doomed page", async () => {
+    const pages = [{ messages: [{ id: "m1" }], has_more: false, next_before: null }];
+    const harness = wired(pages);
+    const { registry, id, toUpstream, answers } = harness;
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    const forwarded = JSON.parse(toUpstream[0] ?? "{}") as { request_id?: string };
+    const before = toUpstream.length;
+    // The fake kept the reconnect callback the registry subscribed with; fire it now.
+    (harness as unknown as { reconnect: () => void }).reconnect();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toUpstream).toHaveLength(before);
+    // And the id it can no longer answer for is claimed internal, so its late response goes nowhere.
+    expect(String(forwarded.request_id)).toMatch(/^bff-/);
+    expect(harness.markedInternal).toContain(String(forwarded.request_id));
+  });
+
+  test("a page that runs out its own clock ends the wait with the reason, not a silent timeout", async () => {
+    // The size cliff's signature: the rescue's own clock expires, one message at a time. The request
+    // must be closed (journal settled, id internal) and the browser told what it cannot get.
+    const harness = wired([], () => new AppServerRequestTimeoutError("bff-rescue-1"));
+    const { registry, id, toUpstream, answers, markedInternal } = harness;
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => answers().some((f) => f.type === "__bff_error"))).toBe(true);
+    const refusal = answers().find((f) => f.type === "__bff_error") as Record<string, unknown>;
+    expect(refusal.request_id).toBe("req-1");
+    expect(String(refusal.message)).toContain("too big to be read");
+    const forwarded = String(JSON.parse(toUpstream[0] ?? "{}").request_id);
+    expect(markedInternal).toContain(forwarded);
+    // The doomed original, if it ever turns up, reaches nobody — not this tab, not another's replay.
+    const before = answers().length;
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded,
+      success: true,
+      messages: [{ id: "late" }],
+    } as never);
+    expect(answers()).toHaveLength(before);
+  });
+
+  test("a connection that cannot be asked is not reported as the conversation being unreadable", async () => {
+    // A socket down fails every page instantly, and that says nothing about size: the journaled read
+    // has to survive for the reconnect that would actually answer it, and no verdict may be shown.
+    const harness = wired([], () => new Error("App-server connection is not ready"));
+    const { registry, id, toUpstream, answers, markedInternal } = harness;
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    expect(await wait(() => harness.internals() >= 3)).toBe(true);
+    expect(answers().some((f) => f.type === "__bff_error")).toBe(false);
+    expect(markedInternal).toEqual([]);
+    const before = toUpstream.length;
+    harness.reconnect();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Still journaled, so the reconnect re-sends the read — the recovery this path must not cancel.
+    expect(toUpstream.length).toBeGreaterThan(before);
+  });
+
+  test("a healthy conversation is left alone: the answer that comes is the answer", async () => {
+    const { registry, id, toUpstream, answers, internals } = wired([]);
+    registry.handleSessionMessage(id, JSON.stringify(listCommand));
+    const forwarded = JSON.parse(toUpstream[0] ?? "{}") as { request_id?: string };
+    registry.handleUpstreamFrame({
+      type: "conversation_messages_list_response",
+      request_id: forwarded.request_id,
+      success: true,
+      messages: [{ id: "m1" }],
+      has_more: false,
+      next_before: null,
+    } as never);
+    // Bounding a page for the browser is async, so the answer lands a tick later.
+    expect(await wait(() => answers().length > 0)).toBe(true);
+    // The rescue never fires for a conversation that answers: nothing was paged.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(internals()).toBe(0);
+    expect(answers()).toHaveLength(1);
   });
 });
