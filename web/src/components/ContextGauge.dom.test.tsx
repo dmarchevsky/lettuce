@@ -193,6 +193,9 @@ describe("ContextSheet", () => {
     expect(inherited.find('[aria-pressed="true"]')?.textContent).toContain(
       "All of this agent's conversations",
     );
+    // Half the scenario is naming, not selecting: the sheet has to say whose number
+    // this is, or the two scope rows are a coin flip.
+    expect(inherited.text(".ctx-hint")).toContain("the agent's size");
   });
 
   test("a size stored without its window is a failure, not a green line", async () => {

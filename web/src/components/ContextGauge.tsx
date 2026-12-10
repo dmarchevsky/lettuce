@@ -171,7 +171,11 @@ export function ContextSheet({
         ? "conversation"
         : (accounting.typedScope ?? "agent");
 
-  /** One write of the displayed size, for either verb on either mismatch line. */
+  /** One write of the displayed size, for either verb on either mismatch line.
+   *
+   * When the size is the model's declaration this records that same number as
+   * yours — the label changes, the value does not, and **Use automatic** puts it
+   * back — because the only write this sheet has is the one that stores a size. */
   const refixWindow = () => {
     if (!accounting) return;
     setBusy(true);

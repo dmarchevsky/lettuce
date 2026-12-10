@@ -696,16 +696,26 @@ export class ContextSizer {
    *
    * Two windows are rewritten, and only two. One **smaller** than the window the
    * size now in force implies — provably only leaving room on the table, which is
-   * what the stale previous model's window always is. And one **equal to the new
-   * model's raw declaration**: that is what upstream itself just wrote, it is a size
-   * sitting where a window belongs, and it arms compaction past the last prompt
-   * that fits. A window bigger than anything here implies is left alone — it may be
-   * a measured slot size, and overwriting one of those is how a working agent
-   * starts having every request refused. Same conservatism `handSetWindow` and
-   * `sizeConversation` were built for.
+   * what a stale previous model's window always is. And one **equal to a raw
+   * declaration**: that is what upstream itself writes on a switch, a size sitting
+   * where a window belongs, armed to compact past the last prompt that fits. Both
+   * have to name themselves as a value this app or upstream created — see
+   * `retunableOnSwitch` — and a window bigger than anything here implies is never
+   * touched: that shape is a measured slot, and overwriting one is how a working
+   * agent starts having every request refused.
    *
-   * A conversation with no window of its own is left to the agent scope, which is
-   * what `sizeConversation` does too: writing here would pin it to today's answer.
+   * Which means the automatic re-tune is honest and partial. A window that predates
+   * this record and matches no model still declared cannot be told from a measured
+   * slot from here, so it is reported, not rewritten, and the Context sheet now says
+   * that disagreement out loud in **both** directions with the verb beside it. The
+   * conversation in the ticket is fixed either by its next switch (if its old model
+   * is still declared) or by one press of that verb — which is itself the fix for
+   * what made "no matter what I set" feel hopeless: the verb did not exist for the
+   * direction its numbers were wrong in.
+   *
+   * A conversation with no window of its own is left to the agent scope: it inherits,
+   * and on a conversation switch the agent's model has not changed, so the window it
+   * inherits is still the right one. Writing here would pin it to today's answer.
    */
   async retuneAfterModelSwitch(agentId: string, conversationId: string | null): Promise<boolean> {
     if (!this.deps.upstream.isReady()) return false;
@@ -721,13 +731,12 @@ export class ContextSizer {
         )
         .then((r) => (r.success ? recordOf(r.agent) : null))
         .catch(() => null);
-      // The agent scope of a conversation switch, and the whole job of an agent
-      // switch: `default` is the agent itself. `adopt = false`: the previous model
-      // fully explains a window that matches nothing new, and adopting it would
-      // freeze the very value this switch just invalidated and call it the
-      // operator's — which is the opposite of what a switch means.
+      // An **agent** switch only. A conversation switch leaves the agent alone: the
+      // agent's model did not change, so the window it owns (and that a conversation
+      // without one inherits) is still the window its model implies, and re-tuning it
+      // from a conversation's switch is how you would clobber a measured slot.
       if (!conversationId || conversationId === "default") {
-        return agent ? await this.sizeAgent(agent as { id: string }, false) : false;
+        return agent ? await this.switchAgent(agent as { id: string }) : false;
       }
       const conversation = await this.deps.upstream
         .request<ConversationRetrieveResponseMessage>(
@@ -743,6 +752,31 @@ export class ContextSizer {
       if (!conversation) return false;
       return this.switchConversation((agent ?? { id: agentId }) as { id: string }, conversation);
     });
+  }
+
+  /** The agent half of `retuneAfterModelSwitch`, under the same attribution rule. */
+  private async switchAgent(agent: { id: string }): Promise<boolean> {
+    const scope: SizeScope = { kind: "agent", agentId: agent.id };
+    const key = scopeKey(scope);
+    const handle = agentModelHandle(agent);
+    const caps = this.capsFor(handle);
+    const size = this.sizeFor(scope, handle);
+    if (!size) return false;
+    const inForce = effectiveContextLimit(agent, null);
+    const want = harnessWindow(size.context, caps?.maxTokens);
+    this.compactPoints.set(key, firstBadPoint(inForce, size.context, caps?.maxTokens ?? null));
+    // Deliberately not `sizeAgent`: that path may write in either direction because
+    // a caps save owns the value it is moving. A switch owns nothing it cannot name,
+    // so it gets the conversation rule — and no adoption either, which would freeze
+    // the very number this switch just invalidated and call it the operator's.
+    if (!this.retunableOnSwitch(key, inForce, want, caps)) return false;
+    this.deps.log(
+      `context sizing: ${key} switched to ${handle ?? "an unnamed model"} carrying a` +
+        ` ${inForce.toLocaleString()}-token window; the size now in force` +
+        ` (${size.context.toLocaleString()}) implies ${want.toLocaleString()}, which compacts at` +
+        ` ${upstreamThreshold(want).toLocaleString()}`,
+    );
+    return (await this.write(scope, want)) !== null;
   }
 
   /** The conversation half of `retuneAfterModelSwitch`, on records already in hand. */
@@ -774,9 +808,13 @@ export class ContextSizer {
     }
     const want = harnessWindow(size.context, caps?.maxTokens);
     this.compactPoints.set(key, firstBadPoint(own, size.context, caps?.maxTokens ?? null));
-    // Two shapes justify the write; see the rule on `retuneAfterModelSwitch`.
-    const upstreamJustWroteItsRawSize = caps !== null && own === caps.contextWindow;
-    if (own === want || !(own < want || upstreamJustWroteItsRawSize)) {
+    if (!this.retunableOnSwitch(key, own, want, caps)) {
+      if (own !== want) {
+        this.deps.log(
+          `context sizing: ${key} switched with a ${own.toLocaleString()}-token window this BFF` +
+            ` cannot claim; left as is — the Context sheet says what the two numbers disagree about`,
+        );
+      }
       return false;
     }
     this.deps.log(
@@ -785,6 +823,65 @@ export class ContextSizer {
         ` implies ${want.toLocaleString()}, which compacts at ${upstreamThreshold(want).toLocaleString()}`,
     );
     return (await this.write(scope, want)) !== null;
+  }
+
+  /**
+   * May this window be rewritten because a model switch just landed on its scope?
+   *
+   * A switch is the one event that explains a window nobody can attribute: the
+   * previous model almost certainly wrote it. That is still not a licence to write
+   * any number that looks too small — the shape of a measured slot ("the server
+   * really gives 100 000") and the shape of a stale window are identical from here,
+   * and guessing wrong on the wrong side is every request refused. So the rewrite
+   * needs the window to name itself as ours or as upstream's, and a window bigger
+   * than anything here implies is never touched:
+   *
+   *  - the window this BFF recorded writing for this scope — ours, outright;
+   *  - the new model's **raw** declared window — which is what upstream itself just
+   *    wrote, a size sitting where a window belongs, armed to compact past the last
+   *    prompt that fits (`letta-code src/agent/modify.ts:486-503`);
+   *  - the window the new model's own declaration implies — ours or upstream's
+   *    derivation under this model, and a stale one only ever under-wides it.
+   *
+   * Anything below what the size implies and matching none of those is left alone
+   * and reported: the Context sheet now says the disagreement out loud in both
+   * directions and offers the verb, so a human decides which it was — which is the
+   * same rule `sizeConversation` runs by on first sight.
+   */
+  private retunableOnSwitch(
+    key: string,
+    own: number,
+    want: number,
+    caps: ModelWindowCaps | null,
+  ): boolean {
+    if (own === want) return false;
+    // Upstream's own write needs no record: the number is a declaration sitting
+    // where a window belongs, and correcting it is a narrowing, which can only
+    // compact a little earlier and can never refuse a request that would have fit.
+    if (caps !== null && own === caps.contextWindow) return true;
+    // Everything else may only be widened, and only on evidence.
+    if (own > want) return false;
+    if (this.sizes.writtenGet(key) === own) return true;
+    if (caps !== null) {
+      if (own === harnessWindow(caps.contextWindow, caps.maxTokens)) return true;
+    }
+    // The one shortcut, and it is the same one `handSetWindow` documents: a window
+    // this BFF wrote under a declaration that has since been edited leaves no other
+    // trace, so any window matching **some** model this BFF prices counts as ours.
+    // Without it the ticket's own conversation — sized when its model declared
+    // 128 000, before this record existed — would never be retuned automatically.
+    // A hand-set window that coincidentally matches another model's window is
+    // therefore widened, which costs compaction headroom and nothing else; the
+    // narrow direction never fires on this shortcut, and `Use automatic` undoes it.
+    for (const other of Object.values(this.deps.caps())) {
+      if (
+        own === other.contextWindow ||
+        own === harnessWindow(other.contextWindow, other.maxTokens)
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** `/context-limit` on the scope: `default` is how an agent-wide setting is applied. */
