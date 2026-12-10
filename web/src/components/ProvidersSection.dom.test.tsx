@@ -24,6 +24,7 @@ const PROVIDER = {
   scope: "local",
   baseUrl: "http://host.docker.internal:8080/v1",
   models: ["qwen3-14b", "qwen2-7b"],
+  heldBack: [] as string[],
   hasKey: false,
   headerNames: [],
 };
@@ -43,6 +44,7 @@ function stubFetch(routes: {
   defaultModelPublished?: boolean;
   defaultModelServed?: boolean;
   refresh?: unknown | Promise<unknown>;
+  providers?: unknown[];
 }): void {
   globalThis.fetch = (async (input: unknown) => {
     const path = String(input);
@@ -53,7 +55,7 @@ function stubFetch(routes: {
     if (path.startsWith("/api/providers")) {
       return Response.json({
         types: [],
-        providers: [PROVIDER],
+        providers: routes.providers ?? [PROVIDER],
         connections: {},
         defaultModel: routes.defaultModel ?? null,
         defaultModelPublished: routes.defaultModelPublished ?? true,
@@ -140,6 +142,42 @@ describe("Refresh models", () => {
     await click(button(h, "Refresh models")!);
     await settle();
     expect(lines(h)).toContain("llama 3b: its endpoint did not answer (ECONNREFUSED)");
+  });
+});
+
+describe("A model left out of a provider", () => {
+  test("is not in the pane's list, though the app-server still reports it", async () => {
+    // The endpoint serves it and the served mirror names it under the prefix; the
+    // operator's untick is the answer to "is this offered", so the pane lists it no more.
+    stubFetch({
+      providers: [{ ...PROVIDER, models: ["qwen3-14b"], heldBack: ["qwen2-7b"] }],
+    });
+    const held = await mount(
+      <>
+        <ProvidersSection
+          session={
+            {
+              ready: true,
+              request: async () => ({
+                entries: [{ id: "qwen2-7b", handle: "llama/qwen2-7b" }],
+                available_handles: [],
+              }),
+              send: () => {},
+            } as unknown as SessionApi
+          }
+        />
+        <ToastLayer />
+      </>,
+    );
+    await settle();
+
+    // The tag is its own line under the row, not part of `.row`.
+    const text = Array.from(held.all("*"))
+      .map((el) => el.textContent ?? "")
+      .join(" ")
+      .replace(/\s+/g, " ");
+    expect(text).toMatch(/Models? \(1\)/); // one model left: the tag says so in the singular
+    expect(text).not.toContain("qwen2-7b");
   });
 });
 

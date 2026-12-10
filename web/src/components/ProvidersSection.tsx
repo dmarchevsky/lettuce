@@ -268,13 +268,15 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     scope: provider.scope,
     // What the provider declares, plus anything already served under its prefix —
     // an endpoint seeded before this screen existed (or gained outside it) still
-    // lists its models here rather than in "Other models".
+    // lists its models here rather than in "Other models". Minus what the operator left
+    // out: the endpoint may still serve one and the app-server may still report it under
+    // this prefix, but it is not offered, and this is the list that says what is.
     models: Array.from(
       new Set([
         ...provider.models.map((id) => `${provider.prefix}/${id}`),
         ...(modelsByPrefix.get(provider.prefix) ?? []).map((entry) => entry.handle),
       ]),
-    ),
+    ).filter((handle) => !provider.heldBack.includes(handle.slice(provider.prefix.length + 1))),
     headerCount: provider.headerNames.length,
     owned: true,
     ...(provider.problem ? { problem: provider.problem } : {}),
