@@ -7,6 +7,18 @@ description: 'lettuce wire shapes the UI depends on (several untyped, so typeche
 
 ## Frame shapes
 
+- **A composer attachment is our own block inside a user message, not a frame.** `lib/attachments.ts`
+  `attachmentsBlock` appends `<lettuce-attachments>` plus one JSON row per file (`path`, `name`, `bytes`, and
+  `image: true` for a picture's workspace copy) to the text part, and `readContentParts(content, fromUser)`
+  lifts it back into `entry.files` — **only for a user turn** (`kind === "user"`), and from the **last** tag
+  (`lastIndexOf`), because a message may quote the tag in its own prose or a model may quote it back: strip
+  either and the row loses half its text and grows pills that are not ours. `groupTranscript` must not fold it;
+  `queue-actions.ts` `displayText` strips it too, since that text is what "edit queued message" refills the box
+  with, and a block left there is re-typed and sent twice. A send whose text is *only* the block shows as
+  `[file]`, never blank. Upstream honours the paths as `file_paths` on `Handoff` / `Agent` /
+  `SendAgentMessage` (`letta-code/src/tools/impl/agent-files.ts`, ≤10 paths and ≤32 MiB per launch), and
+  `tool-summary.ts` names them in the step line — the arguments are opaque JSON to us, so the rendering needs
+  nothing upstream to do.
 - **Stop cannot cancel a local generation, and the app-server says it did.** The abort controller is wired
   to nothing; the turn ends at the model's **next chunk**, so Stop during prefill lets llama.cpp finish. Abort
   must use `request()`, not `send()`: a second press returns no frames and a stale runtime answers

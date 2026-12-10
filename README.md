@@ -98,6 +98,8 @@ before exposing anything.
 - **Turns outlive the tab.** The backend owns the agent connection. Come back and the transcript replays, however long it is.
 - **Honest delivery**: an unconfirmed message says so and offers a safe **Send again**.
 - **Images in** from the camera roll, paste or drag; vision models see them.
+- **Any file in** through the same paperclip: it lands in that agent's workspace, and the agent is told the path,
+  so it can open it itself or hand it to a worker (up to 25 MB, four per message).
 - **Transcript filters** and a **context gauge** that counts the prompt cache.
 
 ### Tools
