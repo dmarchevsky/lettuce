@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { PreparedFile, PreparedImage } from "../lib/attachments.ts";
-import { mount, settle } from "../test/harness.tsx";
+import { click, mount, settle } from "../test/harness.tsx";
 import { Composer, modelDescription, type TurnSnapshot } from "./Composer.tsx";
 
 const TURN: TurnSnapshot = {
@@ -150,6 +150,60 @@ describe("the tray carries files as well as images", () => {
     expect(h.text(".attach-count")).toBe("1 image · 2 files");
   });
 
+  test("taking a picture back takes its workspace copy — and only that one", async () => {
+    // Two pasted screenshots arrive as two `image.png`. Each owns a copy, so
+    // removing one must leave the other's path in the message: the surviving
+    // picture sends with a file behind it, not inline alone.
+    const shot = (name: string): PreparedImage => ({
+      name,
+      mediaType: "image/jpeg",
+      base64: "AAA",
+      previewUrl: "data:image/jpeg;base64,AAA",
+    });
+    const copies = (name: string): PreparedFile[] => [
+      { name, path: `/work/agent-1/attachments/1-${name}`, bytes: 10, image: true },
+      { name, path: `/work/agent-1/attachments/2-${name}`, bytes: 10, image: true },
+    ];
+    let staged: PreparedFile[] | null = null;
+    const h = await composer(null, null, {
+      cwd: "/work/agent-1",
+      attachments: [shot("shot.png"), shot("shot.png")],
+      files: copies("shot.png"),
+      onFilesChange: (next) => {
+        staged = next;
+      },
+    });
+    await settle();
+    await click(h.find(".attach-chip:not(.file) .attach-remove") as HTMLElement);
+    expect(staged).not.toBeNull();
+    expect((staged as unknown as PreparedFile[]).length).toBe(1);
+  });
+
+  test("a picture whose copy never landed does not take another one's with it", async () => {
+    // The refused write leaves one thumbnail with no copy. Taking that one back
+    // must not spend the copy belonging to the picture still in the tray.
+    const shot = (name: string): PreparedImage => ({
+      name,
+      mediaType: "image/jpeg",
+      base64: "AAA",
+      previewUrl: "data:image/jpeg;base64,AAA",
+    });
+    let staged: PreparedFile[] | null = null;
+    const h = await composer(null, null, {
+      cwd: "/work/agent-1",
+      attachments: [shot("shot.png"), shot("shot.png")],
+      files: [
+        { name: "shot.png", path: "/work/agent-1/attachments/1-shot.png", bytes: 10, image: true },
+      ],
+      onFilesChange: (next) => {
+        staged = next;
+      },
+    });
+    await settle();
+    await click(h.find(".attach-chip:not(.file) .attach-remove") as HTMLElement);
+    expect(staged).toBeNull();
+  });
+
   test("a write the route refuses is a line, not a chip", async () => {
     // The scenario that matters is the one nobody can pre-check: the browser is
     // happy with the file and the route is not. Nothing may be staged for a path
@@ -171,8 +225,7 @@ describe("the tray carries files as well as images", () => {
       addEventListener() {}
       onload() {}
     }
-    // biome-ignore lint/suspicious/noExplicitAny: the stub is only what upload.ts touches
-    // Both names: the page reads it off `window`, the module off the global.
+    // The global is what `upload.ts` constructs from, in this harness as in a tab.
     // biome-ignore lint/suspicious/noExplicitAny: the stub is only what upload.ts touches
     globalThis.XMLHttpRequest = Refused as any;
     try {

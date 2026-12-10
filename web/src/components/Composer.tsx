@@ -884,24 +884,22 @@ export function Composer({
                       className="attach-remove"
                       onClick={() => {
                         // Taking the picture back takes the copy of it too: it was
-                        // one pick, and a worker has no use for a lone copy. Two
-                        // pasted screenshots share a name, so only the first copy
-                        // of that name goes, not every copy of it.
+                        // one pick, and a worker has no use for a lone copy. Which
+                        // copy belongs to which thumbnail is only knowable by name,
+                        // and the copy carries the cleaned name the route accepted,
+                        // so compare those — and let go of as many copies as there
+                        // are more of them than thumbnails surviving this removal.
                         onAttachmentsChange(attachments.filter((_, i) => i !== index));
-                        // Which copy belongs to which thumbnail is only knowable by
-                        // name, so count instead: drop one only when there are more
-                        // copies of that name than thumbnails of it surviving.
+                        const plain = plainFileName(image.name);
                         const survivors = attachments.filter(
-                          (item, i) => i !== index && item.name === image.name,
+                          (item, i) => i !== index && plainFileName(item.name) === plain,
                         ).length;
-                        const copies = files.filter(
-                          (item) => item.image === true && item.name === image.name,
-                        ).length;
-                        if (copies > survivors) {
-                          const at = files.findIndex(
-                            (item) => item.image === true && item.name === image.name,
-                          );
-                          if (at >= 0) onFilesChange(files.filter((_, i) => i !== at));
+                        const copies = files
+                          .map((item, i) => (item.image === true && item.name === plain ? i : -1))
+                          .filter((i) => i >= 0);
+                        if (copies.length > survivors) {
+                          const drop = new Set(copies.slice(0, copies.length - survivors));
+                          onFilesChange(files.filter((_, i) => !drop.has(i)));
                         }
                       }}
                       title={`Remove ${image.name}`}
