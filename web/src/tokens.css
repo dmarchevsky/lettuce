@@ -109,6 +109,10 @@
   --text-ui: 14px;
   --text-body: 15px;
   --text-title: 16px;
+  /* The floor an input's text never goes under: iOS Safari zooms the page when a
+     focused field's text is smaller, whatever the pointer is. It happens to share
+     16px with the heading size and means something else, so it is its own name. */
+  --text-input: 16px;
   --leading: 1.5;
   /* Glyph sizes: an emoji or icon set as text (icon buttons, avatar glyphs, the
      context gauge's big number), which is not reading text and does not belong on

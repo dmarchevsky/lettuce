@@ -131,6 +131,10 @@ function normalize(text: string): string {
     .toLowerCase();
   return normalizeColours(noComments)
     .replace(/#([0-9a-f])([0-9a-f])([0-9a-f])(?![0-9a-f])/g, "#$1$1$2$2$3$3")
+    // A token taken back is the same length pulled the other way: the stylesheet now
+    // says which measure it reverses, and that is what the proof must not trip over.
+    // Folded before the space-stripping below, which would glue the shorthand apart.
+    .replace(/calc\((-?\d*\.?\d+px)\s*\*\s*-1\)/g, "-$1")
     .replace(/\s*([{}:;,()])\s*/g, "$1")
     .trim();
 }
@@ -149,8 +153,12 @@ const baseRef =
     ? "tokens-before"
     : execSync("git merge-base HEAD origin/main", { cwd: ROOT }).toString().trim());
 
-const atBase = show(baseRef);
-const atHead = show(headRef);
+// The tokens file is the definition side of the proof, not a consumer of it: a
+// migration adds names to it, and a changed value is where a consumer's expansion
+// would disagree — so it is read for its definitions and left out of the compare.
+const isTokens = (path: string) => path.endsWith("tokens.css");
+const atBase = show(baseRef).filter((f) => !isTokens(f.path));
+const atHead = show(headRef).filter((f) => !isTokens(f.path));
 
 console.log(`css-equiv: ${baseRef} → ${headRef}`);
 console.log(
