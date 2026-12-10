@@ -69,7 +69,7 @@ const isDisabled = (el: Element | undefined) => el?.hasAttribute("disabled") ?? 
 const wait = () => settle();
 
 async function sheet(published: { prefix: string; model: string }[], picks: string[]) {
-  let picked: (string | null)[] = [];
+  const picked: (string | null)[] = [];
   const h = await mount(
     <DefaultModelSheet
       models={api(picks)}
@@ -110,11 +110,39 @@ describe("Choosing the default model", () => {
     await wait();
     const quiet = row(h, "quiet");
     expect(isDisabled(quiet)).toBe(false);
-    expect(desc(quiet)).toContain("an endpoint answers it");
+    // Understated on purpose: the BFF counts a handle a connection still lists, and the
+    // row will not claim an endpoint was probed when it was not.
+    expect(desc(quiet)).toBe("your provider publishes it");
 
     await click(quiet!);
     await settle();
     expect(picked()).toEqual(["proxy/quiet"]);
+  });
+
+  test("nothing can be picked while the answer is on its way", async () => {
+    // The gap this pins: a click that lands before the probe returns would save a
+    // default nothing answers, so the rows start held and the answer only ever opens
+    // them. A test that only stubs an instant answer cannot see this window.
+    let release!: (served: string[]) => void;
+    const answer = new Promise<string[]>((resolve) => {
+      release = resolve;
+    });
+    globalThis.fetch = (async () =>
+      Response.json({ served: await answer })) as unknown as typeof fetch;
+
+    const { h, picked } = await sheet([{ prefix: "proxy", model: "later" }], ["llama/qwen"]);
+    await settle();
+    expect(desc(row(h, "later"))).toContain("checking");
+    await click(row(h, "later")!);
+    await settle();
+    expect(picked()).toEqual([]);
+
+    release(["proxy/later"]);
+    await wait();
+    expect(isDisabled(row(h, "later"))).toBe(false);
+    await click(row(h, "later")!);
+    await settle();
+    expect(picked()).toEqual(["proxy/later"]);
   });
 
   test("a probe that says nothing blocks nothing", async () => {

@@ -4593,12 +4593,17 @@ textarea.mono {
 .main.closable .filters {
   padding-right: 52px;
 }
-/* Settings is the exception: its first row is the section switcher, which *is* a
-   `.pane-bar` (`.section-tabs`) and takes the clearance, so every bar a section
-   renders below it is already clear of the X. Giving them the room again pushed a
-   right-aligned action — Providers' `Refresh models` — a thumb's width off the edge. */
-.settings-pane .pane-bar:not(.section-tabs) {
-  padding-right: var(--space-3);
+/* Settings below the desktop breakpoint is the exception: its first row is the section
+   switcher, which *is* a `.pane-bar` (`.section-tabs`) and takes the clearance, so every
+   bar a section renders below it is already clear of the X. Giving them the room again
+   pushed a right-aligned action — Providers' `Refresh models` — a thumb's width off the
+   edge. At the desktop breakpoint and above the switcher is not rendered beside the
+   section (`SettingsTab.tsx` puts the sections in the side panel), so the section's own
+   bar *is* the row under the X and keeps its clearance. */
+@media (max-width: 899px) {
+  .settings-pane .pane-bar:not(.section-tabs) {
+    padding-right: var(--space-3);
+  }
 }
 
 .auth-warning {

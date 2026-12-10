@@ -660,7 +660,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
    * registered and not yet connected — which is exactly when they are setting a
    * default. What is refused is a handle no provider publishes and nothing serves: a
    * default that answers nothing, forever, is worse than no default, and the refusal
-   * is where that gets said.
+   * is where that gets said. The sheet is stricter than this on its own — it offers
+   * only handles an endpoint answers now (`DefaultModelSheet.tsx`); this door stays
+   * wider because it is not only the sheet that walks through it.
    */
   app.put("/api/providers/default-model", async (c) => {
     if (!isReady()) return c.text("App-server is not connected", 503);

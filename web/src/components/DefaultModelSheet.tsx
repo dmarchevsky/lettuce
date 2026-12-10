@@ -15,12 +15,14 @@ export interface PublishedModel {
  * Choosing the fallback model (`Settings → Providers & models`).
  *
  * One handle for the whole deployment: it is what an agent is moved onto when the
- * model it was given stops being served. Two things qualify a handle — an endpoint
- * serving it now, and a provider publishing it while nothing is connected to it — and
- * the second is what you have when you set a default on the way to wiring a provider
- * up, so both are listed, each saying which it is. A handle neither says is refused
- * by the BFF (`bff/src/providers/routes.ts`): a fallback that answers nothing is
- * worse than no fallback.
+ * model it was given stops being served. What makes a handle pickable here is that an
+ * endpoint answers it *now* — a provider publishing it is not enough, because the
+ * fallback has to be alive at the moment it is needed, which is the whole reason it was
+ * chosen. A handle no endpoint answers is still listed, saying that nothing is serving
+ * it and that it cannot be picked yet: greyed out without a reason reads as a bug, and
+ * the reason has to be seen before the choice, not after. (The BFF's own save rule is
+ * looser on purpose — `bff/src/providers/routes.ts` accepts a published handle too,
+ * because the API is not the only door and a handle can be named from a script.)
  *
  * It picks; it never saves. The caller owns the write and its answer, because the
  * answer is about agents that moved, not about this handle.
@@ -66,49 +68,58 @@ export function DefaultModelSheet({
   }, [models, published]);
 
   /**
-   * Of those extras, the ones no endpoint answers — which is the whole reason a
-   * fallback exists, so a handle that is merely published is not enough to pick. The
-   * BFF says, in one request for the list, because the browser's served list cannot
-   * tell an unpublished model from one a connection merely left out of its picks. While
-   * the answer is out, or after one fails, every row stays pickable: refusing a live
-   * model on a missing answer is the worse error, and the pane says so when a default
-   * that is set later turns out dead.
+   * Of those extras, the ones no endpoint answers. The BFF says, in one request for the
+   * whole list, because the browser's served list cannot tell an unpublished model from
+   * one a connection merely left out of its picks — and the answer is only allowed to
+   * *open* rows, never close them: while it is out every added row is held back, or a
+   * click in that gap would set a default nothing answers, which is the thing this sheet
+   * exists to prevent. A request that fails opens everything instead: claiming a live
+   * model is dead on a missing answer is the worse error, and the pane says so when a
+   * default set later turns out dead.
    */
-  const [dead, setDead] = useState<Set<string> | null>(null);
+  const [probe, setProbe] = useState<{ answered: boolean; dead: Set<string> }>({
+    answered: false,
+    dead: new Set(),
+  });
   const keys = extras.map((entry) => entry.handle).join("\n");
   useEffect(() => {
     const handles = keys === "" ? [] : keys.split("\n");
     if (handles.length === 0) {
-      setDead(new Set());
+      setProbe({ answered: true, dead: new Set() });
       return;
     }
     let live = true;
-    setDead(null);
+    setProbe({ answered: false, dead: new Set(handles) });
     fetchServedHandles(handles)
       .then((served) => {
-        if (live) setDead(new Set(handles.filter((handle) => !served.has(handle))));
+        if (live)
+          setProbe({ answered: true, dead: new Set(handles.filter((h) => !served.has(h))) });
       })
       .catch(() => {
-        // No answer claims nothing.
-        if (live) setDead(new Set());
+        if (live) setProbe({ answered: true, dead: new Set() });
       });
     return () => {
       live = false;
     };
   }, [keys]);
 
+  /**
+   * What an added row says, understated on purpose when the news is good: "an endpoint
+   * answers it" would be a claim about an endpoint nothing probed, because the BFF also
+   * counts a handle a connection still lists among its picks. Bad news it can state, and
+   * acts on.
+   */
   const notes = useMemo(() => {
     const notes: Record<string, string> = {};
     for (const entry of extras) {
-      notes[entry.handle] =
-        dead === null
-          ? "your provider publishes it"
-          : dead.has(entry.handle)
-            ? "nothing is serving it right now, so it cannot be the fallback yet"
-            : "your provider publishes it and an endpoint answers it";
+      notes[entry.handle] = !probe.answered
+        ? "checking whether an endpoint answers it\u2026"
+        : probe.dead.has(entry.handle)
+          ? "nothing is serving it right now, so it cannot be the fallback yet"
+          : "your provider publishes it";
     }
     return notes;
-  }, [extras, dead]);
+  }, [extras, probe]);
 
   const list = extras.length === 0 ? models : { ...models, models: [...models.models, ...extras] };
 
@@ -121,7 +132,7 @@ export function DefaultModelSheet({
       <ModelChoices
         models={list}
         notes={notes}
-        unavailable={dead ?? undefined}
+        unavailable={probe.dead}
         currentHandle={current}
         emptyLabel={current === null ? undefined : "No fallback"}
         onPick={onPick}
