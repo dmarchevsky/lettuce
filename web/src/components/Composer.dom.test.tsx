@@ -219,7 +219,10 @@ describe("the tray carries files as well as images", () => {
       upload: Record<string, unknown> = {};
       open() {}
       send() {
-        setTimeout(() => this.onload(), 0);
+        // Synchronously: an answer arriving after this test unmounts lands its
+        // state update inside whichever test runs next, which is a cross-file
+        // failure nobody reading the red file would trace back here.
+        this.onload();
       }
       abort() {}
       addEventListener() {}
@@ -242,12 +245,18 @@ describe("the tray carries files as well as images", () => {
       const file = new File([new Uint8Array(16)], "notes.md", { type: "text/markdown" });
       Object.defineProperty(input, "files", { value: [file], configurable: true });
       await settle(() => input?.dispatchEvent(new window.Event("change", { bubbles: true })));
-      await settle();
+      // Wait inside act for the add to finish rather than assuming one flush is
+      // enough: the rejection lands over several microtasks, and a state update
+      // that arrives after this test unmounts corrupts React for the next file.
+      for (let i = 0; i < 40 && !h.find(".attach-error"); i++) await settle();
       expect(h.all(".attach-chip.file").length).toBe(0);
       // The route's own sentence, not a generic failure.
       expect(h.find(".attach-error")?.textContent).toContain("outside the workspace");
       expect(staged).toBe(-1);
       expect(h.all(".attach-count").length).toBe(0);
+      // The in-flight row goes with it, so nothing keeps the composer busy.
+      await settle();
+      expect(h.all(".attach-chip").length).toBe(0);
     } finally {
       globalThis.XMLHttpRequest = real;
     }
