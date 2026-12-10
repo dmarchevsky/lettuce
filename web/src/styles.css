@@ -3305,7 +3305,7 @@ p.warning code,
   .composer-row .icon-button.flat {
     min-width: 44px;
     height: 44px;
-    font-size: var(--control-font);
+    font-size: var(--text-input);
   }
   /* The round action button stays a fingertip target, just lighter than the
      squares it replaced. */

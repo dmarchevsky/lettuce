@@ -57,14 +57,67 @@ const read = (ref: string | undefined, path: string): string => {
   }
 };
 
-/** The token definitions one revision declares, across every stylesheet it has. */
-function tokensAt(ref: string | undefined): Map<string, string> {
-  const map = new Map<string, string>();
-  const list = cssFiles(ref);
-  for (const path of list)
-    for (const m of read(ref, path).matchAll(/(--[a-z0-9_-]+)\s*:\s*([^;]+);/g))
-      map.set(m[1] as string, (m[2] as string).trim());
-  return map;
+const definition = /(--[a-z0-9_-]+)\s*:\s*([^;]+);/g;
+
+/**
+ * The `@media` blocks of a stylesheet, each with its body, outermost first: a block
+ * found inside one of these belongs to it and is not returned again on its own.
+ */
+function mediaBlocks(text: string): { query: string; body: string }[] {
+  const out: { query: string; body: string }[] = [];
+  const opener = /@media([^{]*){/g;
+  let match: RegExpExecArray | null;
+  while ((match = opener.exec(text))) {
+    let i = opener.lastIndex;
+    let depth = 1;
+    while (i < text.length && depth > 0) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}") depth--;
+      i++;
+    }
+    out.push({ query: match[1].trim(), body: text.slice(opener.lastIndex, i - 1) });
+    opener.lastIndex = i;
+  }
+  return out;
+}
+
+/**
+ * The token definitions one revision declares, as one map per condition they hold under.
+ *
+ * A name redefined inside `@media (pointer: coarse)` means one stylesheet paints two
+ * different values, so a comparison against a single flat map is blind to a swap that
+ * changes only one of them: the 390px composer rule read 16px under a mouse and 14px
+ * under a finger, and a flat map (last definition wins) showed 16px everywhere. The
+ * proof therefore expands every stylesheet once per condition and requires all of them
+ * to match.
+ */
+function tokenVariants(ref: string | undefined): { name: string; tokens: Map<string, string> }[] {
+  const bare = new Map<string, string>();
+  const conditional = new Map<string, Map<string, string>>();
+  for (const path of cssFiles(ref)) {
+    const text = read(ref, path).replace(/\/\*[\s\S]*?\*\//g, " ");
+    const nested = mediaBlocks(text);
+    let outside = text;
+    for (const block of nested) {
+      const defs = [...block.body.matchAll(definition)];
+      // A block that defines no token is not a variant: the stylesheet is full of media
+      // rules that only read the tokens, and comparing them twice proves nothing.
+      if (defs.length) {
+        const within = conditional.get(block.query) ?? new Map<string, string>();
+        for (const m of defs) within.set(m[1] as string, (m[2] as string).trim());
+        conditional.set(block.query, within);
+      }
+      outside = outside.replace(block.body, " ");
+    }
+    for (const m of outside.matchAll(definition)) bare.set(m[1] as string, (m[2] as string).trim());
+  }
+  const variants = [{ name: "default", tokens: bare }];
+  for (const [query, within] of conditional) {
+    const merged = new Map(bare);
+    for (const [name, value] of within) merged.set(name, value);
+    variants.push({ name: `@media ${query}`, tokens: merged });
+  }
+  return variants;
 }
 
 function cssFiles(ref: string | undefined): string[] {
@@ -141,12 +194,17 @@ function normalize(text: string): string {
   );
 }
 
-function show(side: string | undefined): { path: string; css: string }[] {
-  const tokens = tokensAt(side);
-  return cssFiles(side).map((path) => ({
-    path,
-    css: normalize(expand(read(side, path), tokens)),
-  }));
+function show(side: string | undefined): { path: string; by: string; css: string }[] {
+  const variants = tokenVariants(side);
+  const out: { path: string; by: string; css: string }[] = [];
+  for (const variant of variants)
+    for (const path of cssFiles(side))
+      out.push({
+        path,
+        by: variant.name,
+        css: normalize(expand(read(side, path), variant.tokens)),
+      });
+  return out;
 }
 
 const baseRef =
@@ -164,33 +222,70 @@ const atHead = show(headRef).filter((f) => !isTokens(f.path));
 
 console.log(`css-equiv: ${baseRef} → ${headRef}`);
 console.log(
-  `  tokens defined: ${tokensAt(baseRef).size} at base · ${tokensAt(headRef).size} at head`,
+  `  tokens defined: ${tokenVariants(baseRef)[0]?.tokens.size} at base · ${tokenVariants(headRef)[0]?.tokens.size} at head`,
 );
 
 let diffs = 0;
+let fileDiffs = 0;
+const identical: string[] = [];
+
+/** The declaration a difference sits in, so the report points at a rule, not an offset. */
+function ruleAround(css: string, at: number): string {
+  const open = css.lastIndexOf("{", at);
+  const close = css.indexOf(";", at);
+  if (open < 0 || close < 0) return "";
+  const selector =
+    css.slice(Math.max(0, css.lastIndexOf("}", open) + 1), open).split(/[{>]/)[0] ?? "";
+  return `${selector.trim() || "?"} { ${css.slice(open + 1, close + 1)} }`;
+}
 for (const before of atBase) {
-  const after = atHead.find((f) => f.path === before.path);
+  const after = atHead.find((f) => f.path === before.path && f.by === before.by);
   if (!after) {
     console.log(`  − ${before.path}: removed`);
     diffs++;
     continue;
   }
   if (before.css === after.css) {
-    console.log(`  = ${before.path}: identical once every token is expanded`);
+    if (before.by === "default") identical.push(before.path);
     continue;
   }
-  let at = 0;
-  while (at < before.css.length && before.css[at] === after.css[at]) at++;
-  console.log(`  ≠ ${before.path}: differs from character ${at}`);
-  console.log(`      base: …${before.css.slice(Math.max(0, at - 60), at + 60)}…`);
-  console.log(`      head: …${after.css.slice(Math.max(0, at - 60), at + 60)}…`);
-  diffs++;
-  if (diffs >= 8) break;
+  // Every declaration that paints something different, not just the first place the two
+  // sides part: once a value changes length, every later character "differs", so the
+  // scan re-syncs at the next declaration boundary and keeps going. Each difference names
+  // the rule it sits in, because a character offset is not something a reviewer can read.
+  let i = 0;
+  let j = 0;
+  let shown = 0;
+  for (;;) {
+    while (i < before.css.length && j < after.css.length && before.css[i] === after.css[j]) {
+      i++;
+      j++;
+    }
+    if (i >= before.css.length || j >= after.css.length) break;
+    if (shown < 8) {
+      const rule = ruleAround(after.css, j);
+      console.log(
+        `  ≠ ${before.path}${before.by === "default" ? "" : ` [${before.by}]`}: ${rule || "differs"}`,
+      );
+      console.log(`      base: …${before.css.slice(Math.max(0, i - 50), i + 60)}…`);
+      console.log(`      head: …${after.css.slice(Math.max(0, j - 50), j + 60)}…`);
+    }
+    shown++;
+    diffs++;
+    const nextI = before.css.indexOf(";", i);
+    const nextJ = after.css.indexOf(";", j);
+    if (nextI < 0 || nextJ < 0) break;
+    i = nextI + 1;
+    j = nextJ + 1;
+  }
+  if (shown > 8) console.log(`      … and ${shown - 8} more in this file under this condition`);
+  if (shown) fileDiffs++;
 }
+for (const path of identical) console.log(`  = ${path}: identical once every token is expanded`);
 
 if (diffs) {
   console.error(
-    `\n✗ ${diffs} stylesheet(s) changed what they paint — expand the tokens and compare.`,
+    `\n✗ ${diffs} difference(s) across ${fileDiffs} stylesheet/condition pair(s) — expand the tokens and compare.`,
   );
   process.exit(1);
 }
