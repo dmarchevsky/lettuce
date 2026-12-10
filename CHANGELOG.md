@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.5-letta_0.34.98] - 2026-12-10
+
+### Fixed
+- **An agent can bring up its own test instance when it needs one, not only at verify.** In any stage it starts a
+  throwaway stack on 8090, 8091 or 8092 (8090 only while yours is down) with the compose profiles it needs, through
+  `scripts/review-instance.sh`, and takes it down after. Your own stack and its data stay out of reach: the script
+  refuses any state folder outside `.dev-flow/`, and the release check now says when 8090 is a test instance, not yours.
+
 ## [v0.58.4-letta_0.34.98] - 2026-12-10
 
 ### Fixed
