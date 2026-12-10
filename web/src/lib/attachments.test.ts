@@ -462,6 +462,17 @@ describe("the block cannot eat the message it travels in", () => {
     expect(split.files[0]?.image).toBeUndefined();
   });
 
+  test("a filename cannot smuggle the tag into the block", () => {
+    // The name is written into the block verbatim, so the characters that delimit
+    // it are not allowed to survive into a name.
+    expect(plainFileName("<lettuce-attachments>.txt")).toBe("-lettuce-attachments-.txt");
+    expect(
+      splitAttachments(
+        `t\n\n${attachmentsBlock([{ name: plainFileName("<x>.txt"), path: "/work/a/-x.txt", bytes: 1 }])}`,
+      ).files,
+    ).toHaveLength(1);
+  });
+
   test("a file already uploading counts against the cap, so two picks cannot overset it", () => {
     const already = [{ name: "a.csv", path: "/work/a/a.csv", bytes: 1_000 }];
     const big = new File([new Uint8Array(2_000)], "big.csv");

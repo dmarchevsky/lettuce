@@ -433,8 +433,13 @@ export function workspaceAttachmentPath(cwd: string, name: string, stamp: string
  */
 export function plainFileName(name: string): string {
   const base = (name.split(/[\\/]/).pop() || "file").trim() || "file";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: a control character in a filename truncates the path at the syscall
-  const clean = base.replace(/[\u0000-\u001f\u007f]/g, "-").replace(/^\.+/, "-");
+  // Angle brackets go too: a name holding the block's tag would put a second open
+  // tag inside it, and the reader could not tell where the block begins.
+  const clean = base
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: a control character in a filename truncates the path at the syscall
+    .replace(/[\u0000-\u001f\u007f]/g, "-")
+    .replace(/[<>]/g, "-")
+    .replace(/^\.+/, "-");
   if (clean.length <= 80) return clean || "file";
   const dot = clean.lastIndexOf(".");
   const ext = dot > 0 ? clean.slice(dot) : "";

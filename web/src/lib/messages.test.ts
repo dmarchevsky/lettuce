@@ -2476,6 +2476,13 @@ describe("only the sender's turn carries an attachment block", () => {
     expect(entry?.text).toContain("<lettuce-attachments>");
   });
 
+  test("a file-only send still gives its queue chip something to say", () => {
+    // No typed text at all: the block is the whole message, and a blank chip reads
+    // as a message that lost its words.
+    const queued = readQueue([{ id: "q1", content: withBlock("") }]);
+    expect(queued[0]?.content).toBe("[file]");
+  });
+
   test("a queue chip shows the typed text, never the path list", () => {
     // The chip is also what "edit queued message" puts back in the box, so a block
     // left in it would be re-typed and sent twice.

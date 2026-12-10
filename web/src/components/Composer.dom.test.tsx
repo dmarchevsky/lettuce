@@ -6,7 +6,7 @@
  * because a phone reaches one and a screen reader the other.
  */
 import { describe, expect, test } from "bun:test";
-import type { PreparedFile } from "../lib/attachments.ts";
+import type { PreparedFile, PreparedImage } from "../lib/attachments.ts";
 import { mount, settle } from "../test/harness.tsx";
 import { Composer, modelDescription, type TurnSnapshot } from "./Composer.tsx";
 
@@ -24,7 +24,7 @@ const TURN: TurnSnapshot = {
 function composer(
   modelLabel: string | null,
   modelLevel: string | null,
-  extra: { cwd?: string; files?: PreparedFile[] } = {},
+  extra: { cwd?: string; files?: PreparedFile[]; attachments?: PreparedImage[] } = {},
 ) {
   return mount(
     <Composer
@@ -32,7 +32,7 @@ function composer(
       processing={false}
       draftKey="agent-1::conv-1"
       onSend={() => {}}
-      attachments={[]}
+      attachments={extra.attachments ?? []}
       onAttachmentsChange={() => {}}
       files={extra.files ?? []}
       onFilesChange={() => {}}
@@ -120,6 +120,29 @@ describe("the tray carries files as well as images", () => {
     // The tooltip is the workspace path — what the agent will be told.
     expect(chips[0]?.getAttribute("title") ?? "").toContain(FILES[0]?.path ?? "");
     expect(h.text(".attach-count")).toBe("2 files");
+  });
+
+  test("a picture and its workspace copy are one row, not two", async () => {
+    // The pick is one thing the user did; the copy exists so a worker can open it,
+    // and the tray would otherwise show the same file twice.
+    const shot: PreparedImage = {
+      name: "shot.png",
+      mediaType: "image/jpeg",
+      base64: "AAA",
+      previewUrl: "data:image/jpeg;base64,AAA",
+    };
+    const h = await composer(null, null, {
+      cwd: "/work/agent-1",
+      attachments: [shot],
+      files: [
+        ...FILES,
+        { name: "shot.png", path: "/work/agent-1/attachments/shot.png", bytes: 4096, image: true },
+      ],
+    });
+    await settle();
+    expect(h.all(".attach-chip:not(.file)").length).toBe(1);
+    expect(h.all(".attach-chip.file").length).toBe(2);
+    expect(h.text(".attach-count")).toBe("1 image · 2 files");
   });
 
   test("the picker is no longer image-only, so a phone offers Files", async () => {

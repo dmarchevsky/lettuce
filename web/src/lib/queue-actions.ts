@@ -31,11 +31,22 @@ export interface ResendItem {
   content: string;
 }
 
+/** What a chip says when the message was all attachment and no words. */
+function orPlaceholder(stripped: { text: string; files: { length: number } }, images: number) {
+  const text = stripped.text.trim();
+  if (text) return stripped.text;
+  if (stripped.files.length === 1) return "[file]";
+  if (stripped.files.length > 1) return `[${stripped.files.length} files]`;
+  if (images === 1) return "[image]";
+  if (images > 1) return `[${images} images]`;
+  return stripped.text;
+}
+
 /** Best-effort display text for a `QueueMessage.content` of either shape. */
 function displayText(content: unknown): string {
   // The chip shows what the person typed; the block rides on `raw`, which is what
   // a resend or an edit-start works from.
-  if (typeof content === "string") return splitAttachments(content).text;
+  if (typeof content === "string") return orPlaceholder(splitAttachments(content), 0);
   if (Array.isArray(content)) {
     let images = 0;
     const parts = content.flatMap((part) => {
@@ -47,7 +58,7 @@ function displayText(content: unknown): string {
       }
       return p.type === "text" && typeof p.text === "string" ? [p.text] : [];
     });
-    if (parts.length > 0) return splitAttachments(parts.join("\n")).text;
+    if (parts.length > 0) return orPlaceholder(splitAttachments(parts.join("\n")), images);
     // An image-only queue chip must not show forty characters of base64.
     if (images > 0) return images === 1 ? "[image]" : `[${images} images]`;
   }

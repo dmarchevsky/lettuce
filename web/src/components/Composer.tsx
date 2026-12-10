@@ -7,6 +7,7 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   type PreparedFile,
   type PreparedImage,
+  plainFileName,
   prepareImages,
   selectFiles,
   workspaceAttachmentPath,
@@ -338,7 +339,7 @@ export function Composer({
     /** Files counted against the caps: a picture's copy counts as its image. */
     const countedFiles = (list: readonly PreparedFile[]) => list.filter((file) => !file.image);
     /** Write one file into the workspace and stage it, or say why it could not. */
-    const stageFile = async (file: File, asImage: boolean) => {
+    const stageFile = async (file: File, asImage: boolean, owner?: string) => {
       const cwd = turn.cwd;
       if (!cwd) return;
       uploadIdRef.current += 1;
@@ -358,10 +359,15 @@ export function Composer({
           new AbortController().signal,
         );
         if (!stillHere()) return;
+        // The picture this copy belongs to may have been taken back while the bytes
+        // were on the wire; a lone copy of a photo nobody attached is not a file.
+        if (owner && !attachmentsRef.current.some((item) => item.name === owner)) return;
         onFilesChange([
           ...filesRef.current,
           {
-            name: file.name,
+            // The plain name, not the raw one: a filename holding the block's tag
+            // would put a second open tag inside it.
+            name: plainFileName(file.name),
             path: answer.path || workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
             bytes: answer.bytes || file.size,
             // A picture's copy is the same pick as its thumbnail, and the tray
@@ -403,10 +409,16 @@ export function Composer({
         if (batch.images.length > 0 && stillHere()) {
           onAttachmentsChange([...attachmentsRef.current, ...batch.images]);
           // The copy is best effort: a picture that cannot be written still rides
-          // inline, so the message is sendable and only the worker loses it.
+          // inline, so the message is sendable and only the worker loses it. Two
+          // pasted screenshots share a name, so each prepared image takes its own
+          // source out of the pool rather than matching on the name.
+          const pool = [...offered];
           for (const image of batch.images) {
-            const source = offered.find((file) => file.name === image.name);
-            if (source) await stageFile(source, true);
+            const at = pool.findIndex((file) => file.name === image.name);
+            const source = at < 0 ? undefined : pool[at];
+            if (!source) continue;
+            pool.splice(at, 1);
+            await stageFile(source, true, image.name);
           }
         }
       }
@@ -448,6 +460,9 @@ export function Composer({
   // conversation here. (Also runs on mount, harmlessly setting the same value.)
   useEffect(() => {
     setValue(draftKey ? readDraft(draftKey) : "");
+    // A copy still on the wire belongs to the conversation it was picked in; the
+    // write-back is guarded, so the row goes with it rather than hanging there.
+    setUploads([]);
     cursorRef.current = AT_DRAFT;
     setHighlight(0);
     setDismissed(false);
@@ -685,10 +700,9 @@ export function Composer({
    * thumbnail, so it belongs to the image half; an upload still running is
    * already part of the message.
    */
-  const pendingImages = uploads.filter((item) => item.asImage).length;
   const fileCount = files.filter((file) => file.image !== true).length;
-  const trayImages = attachments.length + pendingImages;
-  const trayFiles = fileCount + (uploads.length - pendingImages);
+  const trayImages = attachments.length;
+  const trayFiles = fileCount + uploads.filter((item) => !item.asImage).length;
   const hasContent =
     value.trim().length > 0 || attachments.length > 0 || files.length > 0 || uploads.length > 0;
 
