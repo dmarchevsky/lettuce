@@ -117,8 +117,8 @@ describe("the tray carries files as well as images", () => {
     expect(chips.length).toBe(2);
     expect(chips[0]?.textContent).toContain("q4-report.csv");
     expect(chips[0]?.textContent).toContain("82 KB");
-    // The tooltip is the workspace path: that is what the agent will be told.
-    expect(chips[0]?.getAttribute("title")).toBe(FILES[0]?.path);
+    // The tooltip is the workspace path — what the agent will be told.
+    expect(chips[0]?.getAttribute("title") ?? "").toContain(FILES[0]?.path ?? "");
     expect(h.text(".attach-count")).toBe("2 files");
   });
 

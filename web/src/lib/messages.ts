@@ -1256,8 +1256,9 @@ function readImagePart(part: Record<string, unknown>): TranscriptImage | null {
 }
 
 /** Letta content fields are either a plain string or an array of content parts. */
-export function readContentParts(content: unknown): ContentParts {
+export function readContentParts(content: unknown, fromUser = false): ContentParts {
   if (typeof content === "string") {
+    if (!fromUser) return { text: content, images: [] };
     const stripped = splitAttachments(content);
     return {
       text: stripped.text,
@@ -1282,6 +1283,7 @@ export function readContentParts(content: unknown): ContentParts {
     }
     if (typeof record.text === "string") text += record.text;
   }
+  if (!fromUser) return { text, images };
   // The composer's file block rides inside the text part, so it comes out here
   // and reaches the row as pills — the same place the image parts are lifted, so
   // a streamed delta, a queued echo and a stored message converge on one shape.
@@ -1541,7 +1543,10 @@ function applyMessage(
   switch (kind) {
     case "user":
     case "assistant": {
-      const parts = readContentParts(message.content);
+      // Only a user turn carries the attachment block, and only a user turn may be
+      // stripped of it: a model that quotes the tag back keeps its text whole and
+      // grows no pills of ours.
+      const parts = readContentParts(message.content, kind === "user");
       const chunk = parts.text;
       // History replaces; streaming appends. A replayed history record for a
       // message we streamed must not double the text.

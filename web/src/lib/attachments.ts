@@ -337,8 +337,16 @@ export async function prepareImages(
  */
 export interface PreparedFile {
   name: string;
+  /** Absolute in the container, e.g. `/work/my-agent/attachments/…-report.csv`. */
   path: string;
   bytes: number;
+  /**
+   * True when this copy came from an image pick. The picture still rides inline —
+   * the model sees it without opening anything — and this row is the same file on
+   * disk for a worker to open, so the tray folds it into the thumbnail instead of
+   * showing the one pick twice.
+   */
+  image?: boolean;
 }
 
 export interface FileSelection {
@@ -363,11 +371,16 @@ export function isImageFile(file: File): boolean {
 export function selectFiles(
   picked: readonly File[],
   already: readonly PreparedFile[] = [],
+  inFlight: { count: number; bytes: number } = { count: 0, bytes: 0 },
 ): FileSelection {
   const errors: string[] = [];
   const files: File[] = [];
-  const room = MAX_FILES_PER_MESSAGE - already.length;
-  let total = already.reduce((sum, file) => sum + file.bytes, 0);
+  // An upload still running is a file the message will carry, so it counts: two
+  // picks in a row must not stage eight files or past the total.
+  const room = MAX_FILES_PER_MESSAGE - already.length - inFlight.count;
+  let total =
+    already.reduce((sum, file) => sum + file.bytes, 0) +
+    (Number.isFinite(inFlight.bytes) ? inFlight.bytes : 0);
 
   for (const file of picked) {
     if (file.size > MAX_FILE_BYTES) {
@@ -474,7 +487,10 @@ export interface SplitAttachments {
  */
 export function splitAttachments(text: string): SplitAttachments {
   if (!text.includes(ATTACHMENTS_OPEN)) return { text, files: [] };
-  const start = text.indexOf(ATTACHMENTS_OPEN);
+  // The block is the last thing appended, so the *last* occurrence is ours. Scanning
+  // from the front would find a person's own message that quotes the tag and cut
+  // their prose in half.
+  const start = text.lastIndexOf(ATTACHMENTS_OPEN);
   const end = text.indexOf(ATTACHMENTS_CLOSE, start);
   if (end < 0) return { text, files: [] };
   const body = text.slice(start + ATTACHMENTS_OPEN.length, end).trim();
@@ -497,6 +513,7 @@ export function splitAttachments(text: string): SplitAttachments {
       name: typeof record.name === "string" && record.name ? record.name : record.path,
       path: record.path,
       bytes: typeof record.bytes === "number" ? record.bytes : 0,
+      ...(record.image === true ? { image: true } : {}),
     });
   }
   if (files.length === 0) return { text, files: [] };

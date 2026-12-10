@@ -7,6 +7,8 @@
  * command — `planForceSend` composes one client-side out of remove + resend.
  */
 
+import { splitAttachments } from "./attachments.ts";
+
 export interface QueuedItem {
   id: string;
   /** Display text: the content string, or the text parts of a content array. */
@@ -31,7 +33,9 @@ export interface ResendItem {
 
 /** Best-effort display text for a `QueueMessage.content` of either shape. */
 function displayText(content: unknown): string {
-  if (typeof content === "string") return content;
+  // The chip shows what the person typed; the block rides on `raw`, which is what
+  // a resend or an edit-start works from.
+  if (typeof content === "string") return splitAttachments(content).text;
   if (Array.isArray(content)) {
     let images = 0;
     const parts = content.flatMap((part) => {
@@ -43,7 +47,7 @@ function displayText(content: unknown): string {
       }
       return p.type === "text" && typeof p.text === "string" ? [p.text] : [];
     });
-    if (parts.length > 0) return parts.join("\n");
+    if (parts.length > 0) return splitAttachments(parts.join("\n")).text;
     // An image-only queue chip must not show forty characters of base64.
     if (images > 0) return images === 1 ? "[image]" : `[${images} images]`;
   }

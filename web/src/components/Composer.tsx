@@ -73,6 +73,7 @@ function countLine(images: number, files: number): string {
 }
 
 /** Neither kind has room left (and a file needs a conversation to live in). */
+/** Both halves full (or no workspace to write into): the picker can do nothing. */
 function trayFull(images: number, files: number, hasWorkspace: boolean): boolean {
   const imagesFull = images >= MAX_IMAGES_PER_MESSAGE;
   const filesFull = files >= MAX_FILES_PER_MESSAGE || !hasWorkspace;
@@ -285,6 +286,13 @@ export function Composer({
   /** The same mirror for the uploaded files, for two picks in one breath. */
   const filesRef = useRef(files);
   filesRef.current = files;
+  /**
+   * The conversation this tray belongs to, as of the current render. An upload
+   * finishing after a conversation switch must not stage a path into the wrong
+   * agent's message, so every awaited step checks this before writing back.
+   */
+  const stageRef = useRef(draftKey);
+  stageRef.current = draftKey;
   /** `prepareImages` is decode + encode on the main thread; say so while it runs. */
   const [preparing, setPreparing] = useState(false);
   /**
@@ -293,8 +301,10 @@ export function Composer({
    * reads as broken, and `uploadWorkspaceFile` reports progress.
    */
   const [uploads, setUploads] = useState<
-    { id: number; name: string; bytes: number; percent: number }[]
+    { id: number; name: string; bytes: number; percent: number; asImage: boolean }[]
   >([]);
+  const uploadsRef = useRef(uploads);
+  uploadsRef.current = uploads;
   const uploadIdRef = useRef(0);
   /** One line per rejected file from the last add attempt; cleared by the next one. */
   const [attachErrors, setAttachErrors] = useState<string[]>([]);
@@ -312,9 +322,64 @@ export function Composer({
   const addFiles = async (picked: readonly File[]): Promise<void> => {
     if (picked.length === 0) return;
     const errors: string[] = [];
+    const stage = stageRef.current;
+    /** False once the conversation moved on: nothing this call stages is hers. */
+    const stillHere = () => stageRef.current === stage;
 
-    // One affordance, two branches: what the image pipeline can take is resized
-    // and sent inline; everything else becomes a real file in the workspace.
+    // An upload already running is part of the message, so it counts against every
+    // cap below; otherwise two picks in one breath stage twice the limit.
+    const inFlight = () => {
+      const pending = uploadsRef.current.filter((item) => !item.asImage);
+      return {
+        count: pending.length,
+        bytes: pending.reduce((sum, item) => sum + item.bytes, 0),
+      };
+    };
+    /** Files counted against the caps: a picture's copy counts as its image. */
+    const countedFiles = (list: readonly PreparedFile[]) => list.filter((file) => !file.image);
+    /** Write one file into the workspace and stage it, or say why it could not. */
+    const stageFile = async (file: File, asImage: boolean) => {
+      const cwd = turn.cwd;
+      if (!cwd) return;
+      uploadIdRef.current += 1;
+      const id = uploadIdRef.current;
+      setUploads((current) => [
+        ...current,
+        { id, name: file.name, bytes: file.size, percent: 0, asImage },
+      ]);
+      try {
+        const answer = await uploadWorkspaceFile(
+          workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
+          file,
+          (percent) =>
+            setUploads((current) =>
+              current.map((item) => (item.id === id ? { ...item, percent } : item)),
+            ),
+          new AbortController().signal,
+        );
+        if (!stillHere()) return;
+        onFilesChange([
+          ...filesRef.current,
+          {
+            name: file.name,
+            path: answer.path || workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
+            bytes: answer.bytes || file.size,
+            // A picture's copy is the same pick as its thumbnail, and the tray
+            // shows it as one row.
+            ...(asImage ? { image: true } : {}),
+          },
+        ]);
+      } catch (cause) {
+        if (stillHere()) {
+          errors.push(`"${file.name}": ${cause instanceof Error ? cause.message : String(cause)}`);
+        }
+      } finally {
+        setUploads((current) => current.filter((item) => item.id !== id));
+      }
+    };
+
+    // One affordance, two branches: what the image pipeline can take rides inline,
+    // and still gets a copy on disk for a worker to open.
     const offered = picked.filter(isImageFile);
     const documents = picked.filter((file) => !isImageFile(file));
 
@@ -335,55 +400,29 @@ export function Composer({
             `Only ${room} more image${room === 1 ? "" : "s"} fit — the limit is ${MAX_IMAGES_PER_MESSAGE} per message.`,
           );
         }
-        if (batch.images.length > 0) {
+        if (batch.images.length > 0 && stillHere()) {
           onAttachmentsChange([...attachmentsRef.current, ...batch.images]);
-        }
-      }
-    }
-
-    if (documents.length > 0) {
-      const cwd = turn.cwd;
-      if (!cwd) {
-        errors.push("Open a conversation to attach a file — it goes into that agent's workspace.");
-      } else {
-        const selection = selectFiles(documents, filesRef.current);
-        errors.push(...selection.errors);
-        for (const file of selection.files) {
-          uploadIdRef.current += 1;
-          const id = uploadIdRef.current;
-          setUploads((current) => [
-            ...current,
-            { id, name: file.name, bytes: file.size, percent: 0 },
-          ]);
-          const label = (percent: number) =>
-            setUploads((current) =>
-              current.map((item) => (item.id === id ? { ...item, percent } : item)),
-            );
-          try {
-            const answer = await uploadWorkspaceFile(
-              workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
-              file,
-              label,
-              new AbortController().signal,
-            );
-            const prepared: PreparedFile = {
-              name: file.name,
-              path: answer.path || workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
-              bytes: answer.bytes || file.size,
-            };
-            onFilesChange([...filesRef.current, prepared]);
-          } catch (cause) {
-            errors.push(
-              `"${file.name}": ${cause instanceof Error ? cause.message : String(cause)}`,
-            );
-          } finally {
-            setUploads((current) => current.filter((item) => item.id !== id));
+          // The copy is best effort: a picture that cannot be written still rides
+          // inline, so the message is sendable and only the worker loses it.
+          for (const image of batch.images) {
+            const source = offered.find((file) => file.name === image.name);
+            if (source) await stageFile(source, true);
           }
         }
       }
     }
 
-    setAttachErrors(errors);
+    if (documents.length > 0) {
+      if (!turn.cwd) {
+        errors.push("Open a conversation to attach a file — it goes into that agent's workspace.");
+      } else {
+        const selection = selectFiles(documents, countedFiles(filesRef.current), inFlight());
+        errors.push(...selection.errors);
+        for (const file of selection.files) await stageFile(file, false);
+      }
+    }
+
+    if (stillHere()) setAttachErrors(errors);
   };
 
   /** True while a file is still being written; sending waits for it. */
@@ -641,6 +680,15 @@ export function Composer({
    * the whole button decision: empty box → the button stops the turn; text →
    * the button sends it, and upstream queues whatever arrives mid-turn.
    */
+  /**
+   * What the caps count. A picture's workspace copy is the same pick as its
+   * thumbnail, so it belongs to the image half; an upload still running is
+   * already part of the message.
+   */
+  const pendingImages = uploads.filter((item) => item.asImage).length;
+  const fileCount = files.filter((file) => file.image !== true).length;
+  const trayImages = attachments.length + pendingImages;
+  const trayFiles = fileCount + (uploads.length - pendingImages);
   const hasContent =
     value.trim().length > 0 || attachments.length > 0 || files.length > 0 || uploads.length > 0;
 
@@ -820,7 +868,14 @@ export function Composer({
                     <button
                       type="button"
                       className="attach-remove"
-                      onClick={() => onAttachmentsChange(attachments.filter((_, i) => i !== index))}
+                      onClick={() => {
+                        // Taking the picture back takes the copy of it too: it was
+                        // one pick, and a worker has no use for a lone copy.
+                        onAttachmentsChange(attachments.filter((_, i) => i !== index));
+                        onFilesChange(
+                          files.filter((item) => item.image !== true || item.name !== image.name),
+                        );
+                      }}
                       title={`Remove ${image.name}`}
                       aria-label={`Remove ${image.name}`}
                     >
@@ -828,27 +883,30 @@ export function Composer({
                     </button>
                   </span>
                 ))}
-                {files.map((file, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the same file can be attached twice
-                  <span
-                    className="attach-chip file"
-                    key={`${index}:${file.path}`}
-                    title={file.path}
-                  >
-                    <Icon name="file" />
-                    <span className="name">{file.name}</span>
-                    <span className="bytes">{formatBytes(file.bytes)}</span>
-                    <button
-                      type="button"
-                      className="attach-remove"
-                      onClick={() => onFilesChange(files.filter((_, i) => i !== index))}
-                      title={`Remove ${file.name}`}
-                      aria-label={`Remove ${file.name}`}
+                {files
+                  .filter((file) => file.image !== true)
+                  .map((file) => (
+                    <span
+                      className="attach-chip file"
+                      key={file.path}
+                      title={`${file.path} — the agent can open this or hand it to a worker`}
                     >
-                      <Icon name="close" />
-                    </button>
-                  </span>
-                ))}
+                      <Icon name="file" />
+                      <span className="name">{file.name}</span>
+                      <span className="bytes">{formatBytes(file.bytes)}</span>
+                      <button
+                        type="button"
+                        className="attach-remove"
+                        onClick={() =>
+                          onFilesChange(files.filter((item) => item.path !== file.path))
+                        }
+                        title={`Remove ${file.name}`}
+                        aria-label={`Remove ${file.name}`}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </span>
+                  ))}
                 {uploads.map((item) => (
                   <span
                     className="attach-chip file uploading"
@@ -861,12 +919,12 @@ export function Composer({
                   </span>
                 ))}
                 {preparing ? <span className="attach-note">Adding…</span> : null}
-                {attachments.length > 0 || files.length > 0 ? (
+                {attachments.length > 0 || fileCount > 0 ? (
                   <span
                     className="attach-count"
-                    title={`${attachments.length} of ${MAX_IMAGES_PER_MESSAGE} images · ${files.length} of ${MAX_FILES_PER_MESSAGE} files`}
+                    title={`${attachments.length} of ${MAX_IMAGES_PER_MESSAGE} images · ${fileCount} of ${MAX_FILES_PER_MESSAGE} files`}
                   >
-                    {countLine(attachments.length, files.length)}
+                    {countLine(attachments.length, fileCount)}
                   </span>
                 ) : null}
                 {attachErrors.map((line) => (
@@ -1022,10 +1080,10 @@ export function Composer({
             <button
               type="button"
               className="icon-button flat"
-              disabled={disabled || trayFull(attachments.length, files.length, Boolean(turn.cwd))}
+              disabled={disabled || trayFull(trayImages, trayFiles, Boolean(turn.cwd))}
               onClick={() => fileInputRef.current?.click()}
-              title={attachTitle(attachments.length, files.length, Boolean(turn.cwd))}
-              aria-label={attachTitle(attachments.length, files.length, Boolean(turn.cwd))}
+              title={attachTitle(trayImages, trayFiles, Boolean(turn.cwd))}
+              aria-label={attachTitle(trayImages, trayFiles, Boolean(turn.cwd))}
             >
               <Icon name="attach" />
             </button>

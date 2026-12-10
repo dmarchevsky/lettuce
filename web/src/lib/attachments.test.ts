@@ -430,3 +430,44 @@ describe("the machine block that carries the paths", () => {
     expect(formatBytes(0)).toBe("0 KB");
   });
 });
+
+describe("the block cannot eat the message it travels in", () => {
+  const files = [
+    { name: "q4.csv", path: "/work/a/attachments/2026-12-09-143022-q4.csv", bytes: 12 },
+  ];
+
+  test("a message that quotes the tag keeps every word of its own prose", () => {
+    // The block goes on the end, so the last tag is ours. Scanning from the front
+    // would find this sentence and cut the message in half.
+    const typed = "the message format is <lettuce-attachments> per line, right?";
+    const withBlock = `${typed}\n\n${attachmentsBlock(files)}`;
+    const split = splitAttachments(withBlock);
+    expect(split.text).toBe(typed);
+    expect(split.files).toHaveLength(1);
+  });
+
+  test("an image copy rides as a row of its own and says so", () => {
+    const withImage = [
+      ...files,
+      {
+        name: "shot.png",
+        path: "/work/a/attachments/2026-12-09-143023-shot.png",
+        bytes: 40,
+        image: true,
+      },
+    ];
+    const split = splitAttachments(`look at these\n\n${attachmentsBlock(withImage)}`);
+    expect(split.files.map((file) => file.name)).toEqual(["q4.csv", "shot.png"]);
+    expect(split.files[1]?.image).toBe(true);
+    expect(split.files[0]?.image).toBeUndefined();
+  });
+
+  test("a file already uploading counts against the cap, so two picks cannot overset it", () => {
+    const already = [{ name: "a.csv", path: "/work/a/a.csv", bytes: 1_000 }];
+    const big = new File([new Uint8Array(2_000)], "big.csv");
+    // Three slots free, but four uploads are pending: nothing new fits.
+    const selection = selectFiles([big], already, { count: 3, bytes: 5_000 });
+    expect(selection.files).toHaveLength(0);
+    expect(selection.errors[0]).toContain("the limit is 4 per message");
+  });
+});
