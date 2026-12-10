@@ -1,0 +1,172 @@
+/* lettuce design tokens: every value the UI is built from, in one place.
+   styles.css imports this first. The catalog at web/design-system/catalog.html
+   shows each one, and web/design-system/README.md says where each scale came from
+   and what is still hand-picked. The rules of the look (square everywhere, --agent
+   for the agent and --accent for you, the touch floor) are in the
+   lettuce-ui-conventions skill. */
+:root {
+  --bg: #0f1116;
+  --surface: #171a21;
+  --surface-2: #1e222b;
+  --border: #262b36;
+  --text: #e7eaf0;
+  --muted: #939cad;
+  --accent: #7aa2f7;
+  /* The agent's answer rail and name; the user's are --accent. */
+  --agent: #9ece6a;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  /* The ink that sits on a saturated fill (accent or bad): dark navy rather than
+     black, so a filled control keeps a little of its own hue underneath. */
+  --on-accent: #0b1020;
+  /* Square everywhere. Kept as a token so the few call sites stay expressive —
+     and the two shapes that are not square are tokens too, so an exception is a
+     name, not a number. */
+  --radius: 0;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+  /* The desktop composer's send/stop: a rounded square is the one shape that
+     reads as “press me” inside the flat input line, so it too is a name. */
+  --radius-send: 10px;
+  /* One dimming for a control that cannot be used, wherever it lives. */
+  --disabled: 0.45;
+  /* Density. These are the DESKTOP numbers — the touch restore at the end of this
+     file (and its rule half at the end of styles.css) brings every one back for
+     touch, where the fingertip floor is not a style choice (see `ui-check`:
+     composer controls must stay ≥44px).
+     One height for every form control and button: an .icon-button's, so a form,
+     the sidebar and the composer line up. */
+  --control-h: 34px;
+  /* A menu row's floor (it was a literal 44px on .menu-row). */
+  --menu-row-h: 36px;
+  /* The desktop header band (grid row 1). */
+  --topbar-h: 52px;
+  /* The phone's bar, not counting the safe area. A token because the conversation
+     list has to stop exactly where the bar starts, so the bar stays pressable while
+     the list is up — and both sides of that meeting add the inset the same way. */
+  --bar-h: 68px;
+  /* The rail is ONE column of rows: a pane, the New-agent verb, the foot verb and —
+     while Settings is the pane — a section are all the same row: a glyph then a word,
+     left-aligned, `--rail-row` tall. The AGENT row is the one exception, 2px taller,
+     because a 28px face with its two corner marks needs the air (see `.rail-agent-row
+     > .rail-agent`). It used to be a column of squares with the agent's name a row in
+     the panel beside it, which is why the column was 56px wide and every word in it an
+     abbreviation ("Pi", "Push"). A word needs a column that can hold one; 184px holds
+     every label and section name we ship. */
+  --rail-w: 184px;
+  /* Unpinned, the MAIN rail collapses to a glyph strip this wide. The Settings
+     rail never collapses — a list of words needs a column that can hold one —
+     so the number only ever describes the agent/pane column. */
+  --rail-w-collapsed: 56px;
+  --rail-row: 30px;
+  /* The agent's IDENTITY FACE: one size everywhere a face marks who you are talking
+     to — the rail in both states, the desktop band, the phone header, the switcher's
+     cards, and the picker's small twin that advertises itself as "what the header
+     will show". It used to be five literals (22 / 28 / 22 / 32 / 32), which is how the
+     rail ended up drawing an agent smaller folded-out than folded-up. The picker's
+     40px preview is NOT this: it exists to judge a face, not to mark one. */
+  --avatar-face: 28px;
+  /* The conversation drawer, pinned or peeking — the same box either way. */
+  --drawer-w: 270px;
+  /* The one padding every list row, task row and .pad shares. */
+  --pad-row-y: 6px;
+  --pad-row-x: 10px;
+  /* A You/Agent panel: rails only, so no vertical padding — the gap between
+     panels carries the separation, and the rail hugs the text instead of
+     overshooting it by the panel's padding. */
+  --bubble-y: 0px;
+  --bubble-x: 10px;
+  --entry-gap: 10px;
+  /* A .button's text size. Touch keeps 16px: iOS Safari zooms the page when a
+     focused input's text is smaller. */
+  --control-font: 14px;
+  color-scheme: dark;
+}
+@media (pointer: coarse) {
+  :root {
+    --control-font: 16px;
+  }
+}
+
+/* ── Scales extracted from the stylesheet (web/design-system/README.md) ─────────
+   The values below are what styles.css already hand-picks, clustered by
+   `bun scripts/design-audit.ts`: each token is a value the app uses many times,
+   named by its job. Adding them moved nothing (no rule reads them yet); moving the
+   rules onto them is the migration the README lists, one surface at a time.
+   New CSS uses them from today. */
+:root {
+  /* Type. Text runs 10–16px; the body is 15px (the `font` shorthand on body). Two
+     steps are not round on purpose: 12.5px is the rail-row scale the conventions
+     name (rail cells, switcher menus at the mouse), and 16px is the touch floor
+     iOS Safari needs before it zooms a focused field. 9.5px and 21px were one-offs
+     and fold into 10px and the 20px glyph. */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-row: 12.5px;
+  --text-md: 13px;
+  --text-ui: 14px;
+  --text-body: 15px;
+  --text-title: 16px;
+  --leading: 1.5;
+  /* Glyph sizes: an emoji or icon set as text (icon buttons, avatar glyphs, the
+     context gauge's big number), which is not reading text and does not belong on
+     the scale above. */
+  --glyph: 17px;
+  --glyph-lg: 20px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Eight rules spelled this stack out by hand; one name keeps code, paths and
+     tool arguments in one face. */
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing: a 2px step from 2 to 16 (every value the stylesheet uses more than
+     fifteen times), plus the 24px page gutter. The odd ones (1, 3, 5, 7, 9px) are
+     optical nudges listed per rule in the README; the migration decides each one.
+     Row padding keeps its own density tokens above (--pad-row-*, --bubble-*), which
+     touch overrides: these steps do not change with the pointer. */
+  --space-0_5: 2px;
+  --space-1: 4px;
+  --space-1_5: 6px;
+  --space-2: 8px;
+  --space-2_5: 10px;
+  --space-3: 12px;
+  --space-3_5: 14px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  /* Elevation and scrims. Square and dark, so depth is a shadow and a dimmed
+     backdrop, never a radius or a lighter card. */
+  /* Behind a sheet: the page stays legible enough to say where you are. */
+  --scrim: rgba(6, 8, 12, 0.72);
+  /* Behind the image lightbox: the picture is the whole screen. */
+  --scrim-strong: rgba(6, 8, 12, 0.92);
+  /* A code chip inside a light-ink paragraph (section copy, a key-value row). */
+  --inset-shade: rgba(0, 0, 0, 0.28);
+  /* Menus, toasts, the jump-to-latest pill: small things that float. */
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45);
+  /* A desktop sheet panel over the scrim. */
+  --shadow-sheet: 0 18px 60px rgb(0 0 0 / 0.55);
+  /* The conversation drawer peeking over the transcript, cast to the right. */
+  --shadow-drawer: 10px 0 26px rgb(0 0 0 / 0.6);
+  /* Focus inside a composite field (the composer box): a soft accent ring, since
+     the field already has a border and an outline would double it. */
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Touch restore, the token half. The density at the top is the desktop's; every
+   number a fingertip depends on comes back here. The condition is the app's own
+   phone breakpoint OR a coarse pointer, so a touch tablet at desktop width keeps the
+   roomy scale too. The rule half (menu rows, the switcher menu) stays at the end of
+   styles.css, after the rules it overrides. `ui-check` asserts the composer controls
+   stay ≥44px at 390px. */
+@media (max-width: 899px), (pointer: coarse) {
+  :root {
+    --control-h: 40px;
+    --menu-row-h: 44px;
+    --pad-row-y: 12px;
+    --pad-row-x: 12px;
+    --bubble-x: 12px;
+    --entry-gap: 14px;
+  }
+}

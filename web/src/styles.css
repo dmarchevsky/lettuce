@@ -1,86 +1,8 @@
-:root {
-  --bg: #0f1116;
-  --surface: #171a21;
-  --surface-2: #1e222b;
-  --border: #262b36;
-  --text: #e7eaf0;
-  --muted: #939cad;
-  --accent: #7aa2f7;
-  /* The agent's answer rail and name; the user's are --accent. */
-  --agent: #9ece6a;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --bad: #f87171;
-  /* The ink that sits on a saturated fill (accent or bad): dark navy rather than
-     black, so a filled control keeps a little of its own hue underneath. */
-  --on-accent: #0b1020;
-  /* Square everywhere. Kept as a token so the few call sites stay expressive —
-     and the two shapes that are not square are tokens too, so an exception is a
-     name, not a number. */
-  --radius: 0;
-  --radius-pill: 999px;
-  --radius-round: 50%;
-  /* The desktop composer's send/stop: a rounded square is the one shape that
-     reads as “press me” inside the flat input line, so it too is a name. */
-  --radius-send: 10px;
-  /* One dimming for a control that cannot be used, wherever it lives. */
-  --disabled: 0.45;
-  /* Density. These are the DESKTOP numbers — the block at the bottom of this
-     file restores every one of them for touch, where the fingertip floor is not
-     a style choice (see `ui-check`: composer controls must stay ≥44px).
-     One height for every form control and button: an .icon-button's, so a form,
-     the sidebar and the composer line up. */
-  --control-h: 34px;
-  /* A menu row's floor (it was a literal 44px on .menu-row). */
-  --menu-row-h: 36px;
-  /* The desktop header band (grid row 1). */
-  --topbar-h: 52px;
-  /* The phone's bar, not counting the safe area. A token because the conversation
-     list has to stop exactly where the bar starts, so the bar stays pressable while
-     the list is up — and both sides of that meeting add the inset the same way. */
-  --bar-h: 68px;
-  /* The rail is ONE column of rows: a pane, the New-agent verb, the foot verb and —
-     while Settings is the pane — a section are all the same row: a glyph then a word,
-     left-aligned, `--rail-row` tall. The AGENT row is the one exception, 2px taller,
-     because a 28px face with its two corner marks needs the air (see `.rail-agent-row
-     > .rail-agent`). It used to be a column of squares with the agent's name a row in
-     the panel beside it, which is why the column was 56px wide and every word in it an
-     abbreviation ("Pi", "Push"). A word needs a column that can hold one; 184px holds
-     every label and section name we ship. */
-  --rail-w: 184px;
-  /* Unpinned, the MAIN rail collapses to a glyph strip this wide. The Settings
-     rail never collapses — a list of words needs a column that can hold one —
-     so the number only ever describes the agent/pane column. */
-  --rail-w-collapsed: 56px;
-  --rail-row: 30px;
-  /* The agent's IDENTITY FACE: one size everywhere a face marks who you are talking
-     to — the rail in both states, the desktop band, the phone header, the switcher's
-     cards, and the picker's small twin that advertises itself as "what the header
-     will show". It used to be five literals (22 / 28 / 22 / 32 / 32), which is how the
-     rail ended up drawing an agent smaller folded-out than folded-up. The picker's
-     40px preview is NOT this: it exists to judge a face, not to mark one. */
-  --avatar-face: 28px;
-  /* The conversation drawer, pinned or peeking — the same box either way. */
-  --drawer-w: 270px;
-  /* The one padding every list row, task row and .pad shares. */
-  --pad-row-y: 6px;
-  --pad-row-x: 10px;
-  /* A You/Agent panel: rails only, so no vertical padding — the gap between
-     panels carries the separation, and the rail hugs the text instead of
-     overshooting it by the panel's padding. */
-  --bubble-y: 0px;
-  --bubble-x: 10px;
-  --entry-gap: 10px;
-  /* A .button's text size. Touch keeps 16px: iOS Safari zooms the page when a
-     focused input's text is smaller. */
-  --control-font: 14px;
-  color-scheme: dark;
-}
-@media (pointer: coarse) {
-  :root {
-    --control-font: 16px;
-  }
-}
+/* The design system's values live in tokens.css: colour, density, radius, type,
+   spacing and elevation. This file is the rules that use them. A raw colour, font
+   size or spacing value here is a candidate for a token: `bun scripts/design-audit.ts`
+   lists them, and web/design-system/ shows every token and control. */
+@import "./tokens.css";
 
 * {
   box-sizing: border-box;
@@ -6120,14 +6042,9 @@ textarea.mono {
    coarse pointer, so a touch tablet at desktop width keeps the roomy scale too.
    `ui-check` asserts the composer controls stay ≥44px at 390px. */
 @media (max-width: 899px), (pointer: coarse) {
-  :root {
-    --control-h: 40px;
-    --menu-row-h: 44px;
-    --pad-row-y: 12px;
-    --pad-row-x: 12px;
-    --bubble-x: 12px;
-    --entry-gap: 14px;
-  }
+  /* The token half of this restore (--control-h 40px, --menu-row-h 44px, the row and
+     entry padding) lives in tokens.css beside the desktop values it replaces; custom
+     properties cascade on :root alone, so moving them did not move a pixel. */
   .conversation-name {
     padding: 8px 6px;
   }

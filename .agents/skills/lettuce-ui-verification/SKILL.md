@@ -11,7 +11,8 @@ review cannot see a wrapping row or a control that reads wrong at 390px.
 ## Gate 1 — target state approved before implementing
 
 In the **plan** stage, for anything beyond a trivial fix (`flow start <slug> --ui`; dev-flow refuses a plan
-with no rendered mockups, `mockupGlobs` default `*.png`):
+with no rendered mockups, `mockupGlobs` default `*.png`; the playbook's `designSystem`, `designCatalog` and
+`mockupWidths` hold every mock to the design system in `web/design-system/README.md`):
 
 1. **Capture the live surface; never invent shell markup.** Prove the stack (`/readyz`,
    `assertServedBuild()`), `signInPage(page, origin)` (not `devSignIn`, whose cookie string is a raw header
@@ -21,7 +22,8 @@ with no rendered mockups, `mockupGlobs` default `*.png`):
    capture lives in **`plan/proof/`**, never `plan/mockups/` — dev-flow refuses any `mockups/*.html` without
    an embedded PNG of the same name, blocking `flow approve`.
 2. **One static mock per screen/state** at `.dev-flow/<slug>/plan/mockups/<screen>.html`, reusing the app's
-   classes and tokens and **linking the real stylesheet**: at plan, the main checkout's
+   classes and tokens (start from the controls in `web/design-system/catalog.html`; a control it lacks is a
+   requirement of its own) and **linking the real stylesheet**: at plan, the main checkout's
    (`../../../../web/src/styles.css`, never another feature's worktree); **after approve, re-link and
    re-render** against this feature's (`../../worktree/web/src/styles.css`) — the main checkout lacks every
    class the branch adds. Keep mocks under `plan/mockups/` (never `.dev-flow/<slug>/tmp/`, whose extra level
@@ -30,8 +32,14 @@ with no rendered mockups, `mockupGlobs` default `*.png`):
    plan.md:
 
    ```bash
-   bun scripts/mockup.ts <screen>.html --width 1280 --height 900 --out <screen>-desktop.png
+   bun scripts/mockup.ts <screen>.html --width 1280 --height 900 --out <screen>-1280.png
+   bun scripts/mockup.ts <screen>.html --width 390 --height 844 --touch --out <screen>-390.png
    ```
+
+   Name each shot `<screen>-<width>.png`: Approve? checks every screen has one per `mockupWidths` width.
+   The touch flag makes the 390 shot a phone (coarse pointer, no hover), so the fingertip density applies; without
+   it the phone layout renders at desktop density. A mock's own `<style>` lays things out and sets no colour
+   or `font-family` (Approve? refuses one that does): use the tokens (`var(--…)`) and the app's classes.
 
    It passes `--blink-settings=primaryPointerType=…` so `chrome-headless-shell` reports `(pointer: fine)` /
    `(hover: hover)` — otherwise every fine/hover-gated rule (desktop composer font, hover row actions) and the

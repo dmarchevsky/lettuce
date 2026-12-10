@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { dirname, join, resolve } from "node:path";
 import {
   cookieJarLine,
+  headlessRenderArgs,
   judgeServedBuild,
   judgeServedVersion,
   mockupShell,
@@ -267,5 +268,27 @@ describe("cookieJarLine", () => {
 
   test("an origin without a scheme is refused by name, not silently", () => {
     expect(() => cookieJarLine("127.0.0.1:8090", "a=b")).toThrow("127.0.0.1:8090");
+  });
+});
+
+describe("headlessRenderArgs", () => {
+  const blink = (args: string[]) => args.find((a) => a.startsWith("--blink-settings=")) ?? "";
+
+  test("a render is a mouse-and-hover desktop unless asked otherwise", () => {
+    // Headless shell reports `pointer: none` on its own, so the fine pair has to be
+    // explicit or every (pointer: fine) / (hover: hover) rule silently drops.
+    expect(blink(headlessRenderArgs("file:///x.html", "/x.png", 1280, 900))).toBe(
+      "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2",
+    );
+  });
+
+  test("touch renders the phone people hold: coarse pointer, no hover", () => {
+    // Without it a 390 render is the phone layout at desktop density, with the
+    // (pointer: coarse) fingertip floor switched off.
+    const args = headlessRenderArgs("file:///x.html", "/x.png", 390, 844, true);
+    expect(blink(args)).toBe(
+      "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
+    );
+    expect(args).toContain("--window-size=390,844");
   });
 });

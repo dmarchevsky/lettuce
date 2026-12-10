@@ -1,0 +1,80 @@
+/**
+ * What the UI hand-picks today, by category and surface: the evidence behind the
+ * scales in `web/src/tokens.css` and the table in `web/design-system/README.md`.
+ *
+ * Report only. It reads `web/src` (the stylesheets and TSX inline styles, via
+ * `scripts/lib/css-scan.ts`) and prints, for each category, every raw value with
+ * its count, how the count splits across surfaces, and where it first appears.
+ * Re-run it before proposing a new token: a token is a cluster this report shows,
+ * not a value someone liked.
+ *
+ * Usage: bun scripts/design-audit.ts [--category font-size] [--surface settings] [--md] [--tokens]
+ *   --md       a markdown table per category (what the README carries)
+ *   --tokens   count web/src/tokens.css too (by default its definitions are the system, not raw use)
+ */
+
+import { resolve } from "node:path";
+import {
+  CATEGORIES,
+  type Category,
+  type Hit,
+  SURFACES,
+  type Surface,
+  scanWeb,
+  tally,
+} from "./lib/css-scan.ts";
+
+const ROOT = resolve(new URL("..", import.meta.url).pathname);
+const argv = process.argv.slice(2);
+const flag = (name: string) => argv.includes(name);
+const option = (name: string): string | undefined => {
+  const at = argv.indexOf(name);
+  const value = at >= 0 ? argv[at + 1] : undefined;
+  return value && !value.startsWith("--") ? value : undefined;
+};
+
+const onlyCategory = option("--category") as Category | undefined;
+const onlySurface = option("--surface") as Surface | undefined;
+if (onlyCategory && !CATEGORIES.includes(onlyCategory)) {
+  console.error(`✗ --category wants one of ${CATEGORIES.join(", ")}`);
+  process.exit(2);
+}
+if (onlySurface && !SURFACES.includes(onlySurface)) {
+  console.error(`✗ --surface wants one of ${SURFACES.join(", ")}`);
+  process.exit(2);
+}
+
+const hits = scanWeb(ROOT, { includeTokens: flag("--tokens") }).filter(
+  (h) =>
+    (!onlyCategory || h.category === onlyCategory) && (!onlySurface || h.surface === onlySurface),
+);
+
+const split = (group: Hit[]) =>
+  SURFACES.map((s) => [s, group.filter((h) => h.surface === s).length] as const)
+    .filter(([, n]) => n)
+    .map(([s, n]) => `${s} ${n}`)
+    .join(", ");
+const where = (group: Hit[]) =>
+  group
+    .slice(0, 3)
+    .map((h) => `${h.file}:${h.line}`)
+    .join(", ");
+
+for (const category of CATEGORIES) {
+  if (onlyCategory && category !== onlyCategory) continue;
+  const rows = tally(hits.filter((h) => h.category === category));
+  if (!rows.length) continue;
+  const total = rows.reduce((n, [, g]) => n + g.length, 0);
+  if (flag("--md")) {
+    console.log(`\n**${category}** (${rows.length} distinct, ${total} uses)\n`);
+    console.log("| value | uses | surfaces |\n|---|---|---|");
+    for (const [value, group] of rows)
+      console.log(`| \`${value}\` | ${group.length} | ${split(group)} |`);
+  } else {
+    console.log(`\n${category}: ${rows.length} distinct, ${total} uses`);
+    for (const [value, group] of rows)
+      console.log(
+        `  ${String(group.length).padStart(4)}  ${value.padEnd(28)} ${split(group).padEnd(48)} ${where(group)}`,
+      );
+  }
+}

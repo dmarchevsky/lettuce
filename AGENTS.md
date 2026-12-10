@@ -251,6 +251,8 @@ Biome errors only (`biome.jsonc` names the load-bearing warnings).
 | `bun run check-worktree` | Feature work is not happening in the main checkout |
 | `bun run deploy-check` | The running container serves the merged code, and is healthy |
 | `bun run ui-check` | Layout/interaction assertions in a real browser; screenshots to `.ui-check/` |
+| `bun run check-tokens` | Raw colour/font/spacing values outside `web/src/tokens.css`, per surface (a report; `--strict --surface` for a migrated one) |
+| `bun run design-audit` | Every raw design value with counts and locations: the evidence for a token (`web/design-system/README.md`) |
 | `bun run smoke` | Live acceptance suite against a running stack — mutates state |
 | `bun run build:bff` | Rebuild the bff image (it bakes `web/dist`); for review, `flow verify` runs it |
 | `bun run sync-upstream v<x.y.z>` | Move the upstream checkout to a release, report drift, re-pin |

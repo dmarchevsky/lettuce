@@ -10,7 +10,12 @@
  * not resolve: a mock with a dead href renders unstyled and looks like a styling
  * bug in the app rather than a typo in the mock.
  *
- * Usage: bun scripts/mockup.ts <file.html> [--width 1280] [--height 900] [--out <png>]
+ * Usage: bun scripts/mockup.ts <file.html> [--width 1280] [--height 900] [--out <png>] [--touch]
+ *
+ * `--touch` renders as a phone: a coarse pointer and no hover, so the
+ * `(pointer: coarse)` rules (the fingertip floor, the 16px control font) apply.
+ * Give it with every 390 render; without it the phone layout comes back at desktop
+ * density.
  *
  * The two widths the UI gates care about are 1280 (desktop) and 390 (phone); the
  * stylesheet is linked from the checkout, so a mock in a plan directory points at
@@ -31,10 +36,16 @@ const argv = process.argv.slice(2);
  */
 const options: Record<string, string> = {};
 const positional: string[] = [];
+/** The one switch: it takes no value, so it is read before the value-taking flags. */
+let touch = false;
 for (let i = 0; i < argv.length; i += 1) {
   const arg = argv[i] as string;
   if (!arg.startsWith("--")) {
     positional.push(arg);
+    continue;
+  }
+  if (arg === "--touch") {
+    touch = true;
     continue;
   }
   const value = argv[i + 1];
@@ -64,7 +75,7 @@ function takeSize(name: string, fallback: number): number {
 const source = positional[0];
 if (!source) {
   console.error(
-    "usage: bun scripts/mockup.ts <file.html> [--width 1280] [--height 900] [--out <png>]",
+    "usage: bun scripts/mockup.ts <file.html> [--width 1280] [--height 900] [--out <png>] [--touch]",
   );
   process.exit(2);
 }
@@ -127,7 +138,7 @@ if (!executable) {
 }
 mkdirSync(dirname(out), { recursive: true });
 
-const args = headlessRenderArgs(`file://${html}`, out, width, height);
+const args = headlessRenderArgs(`file://${html}`, out, width, height, touch);
 console.log(`chromium: ${executable}`);
 const result = Bun.spawnSync([executable, ...args], { stdout: "pipe", stderr: "pipe" });
 const log = new TextDecoder().decode(result.stderr);
@@ -141,4 +152,6 @@ if (bytes < 1024) {
   console.error(`✗ ${out} is ${bytes} bytes — that is a blank page, not a mock.\n${log}`);
   process.exit(1);
 }
-console.log(`✓ ${out} (${width}x${height}, ${(bytes / 1024).toFixed(1)} KB)`);
+console.log(
+  `✓ ${out} (${width}x${height}${touch ? ", touch" : ""}, ${(bytes / 1024).toFixed(1)} KB)`,
+);
