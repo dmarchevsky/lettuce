@@ -56,6 +56,16 @@ const PHONE = { width: 390, height: 844 };
 /** Frozen so a page that prints "now", "2s ago" or an elapsed clock cannot fail the second run. */
 const NOW = new Date("2026-09-28T15:20:02Z");
 
+/**
+ * The one reading a captured card cannot freeze: a running run's elapsed clock ticks
+ * with the page clock, and the capture advances that clock however long each wait takes.
+ * The catalog is a rendering, not evidence, so the generated copy pins the tick — the
+ * fixture's own timestamps still decide everything else the card shows.
+ */
+function pinElapsed(markup: string): string {
+  return markup.replace(/running \d+:\d\d/, "running 21:52");
+}
+
 const argv = process.argv.slice(2);
 const DRY = argv.includes("--dry");
 
@@ -312,6 +322,51 @@ const FIXTURE = {
         },
       ],
     },
+    // The two runs the transcript started, answering their own status poll. Every field
+    // `PiRunFacts` requires is here on purpose: the card reads them all, and a run whose
+    // status arrives half-shaped is a blank transcript, not a quiet card.
+    [`/api/pi/runs/${RUN_OK}/status`]: {
+      status: {
+        runId: RUN_OK,
+        state: "running",
+        exitCode: null,
+        error: null,
+        session: "sess-01",
+        prompt: "Pull the Sintra train times and save them to the trip note",
+        target: "studio",
+        startedAt: "2026-09-28T14:58:10Z",
+        endedAt: null,
+        eventCount: 42,
+        bytesCaptured: 18_432,
+        lastEventAt: "2026-09-28T15:00:02Z",
+        quietSeconds: 4,
+        nowTool: "web_fetch",
+        nowInput: "https://www.cp.pt/passageiros/trens",
+        lastSaid: "The 09:30 from Rossio has seats; the 10:00 is full.",
+        model: "gpt-5-codex",
+      },
+    },
+    [`/api/pi/runs/${RUN_FAIL}/status`]: {
+      status: {
+        runId: RUN_FAIL,
+        state: "failed",
+        exitCode: 1,
+        error: "ssh: Could not resolve hostname studio",
+        session: null,
+        prompt: "Rebase the branch and force-push",
+        target: "studio",
+        startedAt: "2026-09-28T14:40:00Z",
+        endedAt: "2026-09-28T14:40:06Z",
+        eventCount: 3,
+        bytesCaptured: 512,
+        lastEventAt: "2026-09-28T14:40:06Z",
+        quietSeconds: 1_194,
+      },
+    },
+    // Wrapped, because the client reads `.files` off the body: hand it a bare array and
+    // the run card's artifact list is `undefined`, which blanks the whole transcript.
+    [`/api/pi/runs/${RUN_OK}/files`]: { files: [{ name: "sintra-trains.md", size: 1_024 }] },
+    [`/api/pi/runs/${RUN_FAIL}/files`]: { files: [] },
     "/api/context-size": {
       context: 262144,
       compactAt: 225280,
@@ -468,12 +523,13 @@ const scenes: Scene[] = [
     },
     specimens: [
       {
-        title: "Remote Pi runs, waiting for their first status",
+        title: "Remote Pi runs: one working, one failed",
         from: "web/src/components/PiRunCard.tsx",
         note:
-          "the two dispatches' cards as a fixture can show them: the run's facts are pushed on the socket " +
-          "by the BFF's progress frames, which no static fixture holds, so both read “starting”. " +
-          "The card's own parts (`pi-card-head`, `pi-card-now`, `pi-facts`) need a live run.",
+          "the status each card polls is answered by the fixture, so the working card shows its state tag, " +
+          "what it is doing right now, the last thing it said and the file it pulled back; the failed one " +
+          "shows the error line and no artifacts. Progress *frames* are pushed on the socket and no static " +
+          "fixture holds them, so the elapsed clock on the foot reads what the frozen page clock says.",
         wide: true,
         run: async (page) =>
           [await outerHtml(page, ".pi-card", 0), await outerHtml(page, ".pi-card", 1)].join(""),
@@ -819,7 +875,7 @@ try {
     try {
       await scene.prepare(page, origin);
       for (const specimen of scene.specimens) {
-        const markup = await specimen.run(page);
+        const markup = pinElapsed(await specimen.run(page));
         captured.set(specimen.title, markup);
         console.log(`  ✓ ${specimen.title}`);
       }
