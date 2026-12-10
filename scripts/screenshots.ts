@@ -62,6 +62,12 @@
  * The shots marked *(opt-in)* render only when named with `--shot`, so a plain
  * `bun run screenshots` still writes exactly the README's PNGs.
  *
+ * ## Serving the fixture without rendering (--serve)
+ *
+ * `--serve` starts the same server and stops there: it prints `fixture: <origin>` on stdout
+ * and waits to be killed. That is how `scripts/design-catalog.ts` captures specimens from
+ * this fixture — one fixture, one answer set, no fork of it in the catalog generator.
+ *
  * ## The demo GIF (--shot demo)
  *
  * `docs/images/demo.gif`, the README's hero, is the same mock with one addition:
@@ -80,6 +86,7 @@ import { GifRecorder } from "./lib/gif.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const WEB_DIST = join(ROOT, "web", "dist");
+const SERVE_ONLY = process.argv.slice(2).includes("--serve");
 const {
   positional,
   shots: SHOT_FILTER,
@@ -1650,6 +1657,17 @@ const makeServer = (port: number) =>
   });
 
 const { server } = serveOnFreePort(makeServer, 8200, 40);
+
+if (SERVE_ONLY) {
+  if (!existsSync(join(WEB_DIST, "index.html"))) {
+    console.error(`No build at ${WEB_DIST}. Run \`bun run build\` first.`);
+    process.exit(1);
+  }
+  // The contract `scripts/design-catalog.ts` reads: the origin on stdout, then nothing.
+  // Nothing else prints, so a caller can wait for this line and nothing else.
+  console.log(`fixture: ${server.url.origin}`);
+  await new Promise<never>(() => {});
+}
 
 // ── Capture ────────────────────────────────────────────────────────────────
 
