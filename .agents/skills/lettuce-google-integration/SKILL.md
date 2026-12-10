@@ -93,7 +93,13 @@ workspace-mcp tool (upstream's are large: `manage_event` has 32 parameters ridin
   every mapping, argument and read/write mark, that no tool requires the account, and that none offers a
   server-side `file_path`.
 - **Diff `auth/permissions.py` (levels, `SERVICE_DENIED_ACTIONS`), `auth/credential_store.py` and the CLI
-  flags** between images to know if a reconnect is needed (unchanged 2.1.0 → 2.9.0).
+  flags** between images to know if a reconnect is needed. Measured on the wheels: the gmail/calendar/tasks
+  rows, `SERVICE_DENIED_ACTIONS` and `credential_store.py` are identical 2.1.0 → 2.10.0, and 2.9.0 → 2.10.0
+  moved no part of `auth/` (2.7.0's contacts-row widening below is the row that does differ across that
+  span). 2.10.0's only change inside our recorded listing is optional parameters on `draft_gmail_message`
+  (`action` defaults to `create`; its `priority` default became null and its `destructiveHint` true) and
+  `send_gmail_message`'s `draft_id`; its draft calls are endpoints the guard already classifies —
+  `PUT`/`DELETE drafts/*` quiet, `POST drafts/send` refused.
 - **Re-read which mutating calls `gmail/` and `gcalendar/` make** for the guard, and send one real message
   through it (Gmail builds sends like Gmail web, so a send tests the address parser).
 - **Known narrowing**: `auth/scopes.py` adds `contacts.other.readonly` to `contacts:readonly` (since 2.7.0, for

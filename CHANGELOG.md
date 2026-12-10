@@ -5,6 +5,18 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.4-letta_0.34.98] - 2026-12-10
+
+### Fixed
+- **Google's sidecar runs newer.** workspace-mcp 2.9.0 → 2.10.0. An existing Google connection survives it
+  untouched — the level → scope table, the denied-action list and the credential file are unchanged across this
+  release, so nothing is revoked and nobody is asked to reconnect — and its tool list was re-recorded, which is
+  what Settings → Google Workspace and the Gmail, Calendar, Tasks and Contacts tools are checked against.
+  Through the general Google tools an agent can now list its drafts, revise one in place, delete one for good,
+  and send a draft that already exists; what it may *send* is unchanged, and while an allowed-recipients list is
+  set sending a stored draft stays refused, because a draft that mails someone is still a send the guard has to
+  read. The curated draft tool keeps making plain new drafts and behaves exactly as before.
+
 ### Added
 - **A design system for the Settings pane and the conversation window, on phone and desktop.** Nothing on
   screen changes: the built CSS has the same rules in the same order. `web/src/tokens.css` now holds every

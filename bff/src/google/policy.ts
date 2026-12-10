@@ -20,13 +20,16 @@ export type GoogleService = (typeof GOOGLE_SERVICES)[number];
 const G = "https://www.googleapis.com/auth/";
 
 /**
- * workspace-mcp 2.9.0 `SERVICE_PERMISSION_LEVELS`, restricted to the four
+ * workspace-mcp 2.10.0 `SERVICE_PERMISSION_LEVELS`, restricted to the four
  * services exposed here. Each entry lists the scopes that level ADDS. Re-check
  * on every WORKSPACE_MCP_VERSION bump: a drifted table means the sidecar hides
  * tools the token could use, or — worse — offers tools the token cannot. The
- * gmail, calendar and tasks rows and `SERVICE_DENIED_ACTIONS` are byte-identical
- * from 2.1.0 through 2.9.0 (2.5.0 only adds a `+` level-union syntax we do not
- * use), so a connection survives those bumps.
+ * gmail, calendar and tasks rows and `SERVICE_DENIED_ACTIONS` are identical from
+ * 2.1.0 through 2.10.0 (2.5.0 adds a `+` level-union syntax we do not use, and the
+ * one row that does differ across that span is `contacts:readonly`, two paragraphs
+ * below), and `credential_store.py` — the file a live grant lives in — is
+ * byte-identical across that span, so a connection survives those bumps with no
+ * reconnect. 2.9.0 → 2.10.0 moved no part of upstream's `auth/` at all.
  *
  * One row differs from upstream on purpose. From 2.7.0 workspace-mcp adds
  * `contacts.other.readonly` at `contacts:readonly`, for `search_contacts`
