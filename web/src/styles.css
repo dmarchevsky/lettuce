@@ -4305,6 +4305,55 @@ p.warning code,
   font-weight: 600;
   color: var(--muted);
 }
+/* One group grammar for a settings pane that has several groups of different
+   shapes (Settings → Providers & models is the one that grew them): a title, its
+   rows directly under it, one hairline between groups. Without it a pane of
+   alternating bordered and borderless blocks, a heading lighter than its own
+   prose, and a full-width band for a status line reads as clutter — which is what
+   the operator called it. */
+.pane-section {
+  border-top: 1px solid var(--border);
+  padding: 10px 0 12px;
+}
+.pane-section:first-of-type {
+  border-top: 0;
+}
+.pane-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 12px 6px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+/* The count belongs to the group, not to the toolbar: "Providers 1" says what the
+   rows below are, where "1 provider" between two verbs said nothing about which
+   list it counted. */
+.pane-section-title .count {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.pane-section-note {
+  margin: 2px 12px 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+/* A line the pane reports — what a refresh found, what it is doing about it. A bare
+   sentence in the gap under the toolbar floated on its own and read as another
+   heading; a left rule and a faint field make it the toolbar's answer. */
+.pane-status {
+  margin: 6px 12px 0;
+  padding: 6px 9px;
+  font-size: 13px;
+  background: rgba(120, 160, 220, 0.08);
+  border-left: 2px solid rgba(120, 160, 220, 0.5);
+}
 /* The prose that explains a settings section, as opposed to the heading
    `.section-note` is. The rows and the banners are inset 12px and this was
    neither its size nor its inset, which is what made a section read as clutter. */

@@ -491,10 +491,6 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           <Icon name="plus" /> Add provider
         </button>
         <span className="spacer" />
-        <span className="muted small">
-          {providers.length + connectionRows.length}{" "}
-          {providers.length + connectionRows.length === 1 ? "provider" : "providers"}
-        </span>
         <button
           type="button"
           className="link"
@@ -508,13 +504,13 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       </div>
 
       {refreshing ? (
-        <p className="muted small pad" role="status">
+        <p className="pane-status" role="status">
           Asking {providers.length} {providers.length === 1 ? "endpoint" : "endpoints"} and the
           app-server what they serve…
         </p>
       ) : null}
       {report && !refreshing ? (
-        <p className="small pad" role="status">
+        <p className="pane-status" role="status">
           {report}
         </p>
       ) : null}
@@ -541,65 +537,74 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       ) : null}
       {/* The fallback handle, above the list because it is about every provider at
           once: what an agent runs when the model it was given stops existing. */}
-      <p className="section-note">Default model</p>
-      <ul className="list">
-        <li>
-          <div className="row static">
-            <span className="grow-text">
-              {defaultModel ? (
-                defaultModel.replace("/", " / ")
-              ) : (
-                <span className="muted">None</span>
-              )}
-            </span>
-            <button
-              type="button"
-              className="link"
-              onClick={() => setChoosingDefault(true)}
-              disabled={!session.ready}
-            >
-              {defaultModel ? "Change" : "Set"}
-            </button>
-          </div>
-        </li>
-      </ul>
-      {defaultModel && !defaultModelPublished ? (
-        // Said here because nowhere else can it be said: no provider publishes this
-        // handle any more, so every fallback from now on is a no-op that will answer
-        // success, and the handle on this row is the only sign of it.
-        <p className="warning small" role="alert">
-          No provider publishes this model any more, so nothing would be moved onto it.
+      <section className="pane-section">
+        <p className="pane-section-title">Default model</p>
+        <ul className="list">
+          <li>
+            <div className="row static">
+              <span className="grow-text">
+                {defaultModel ? (
+                  defaultModel.replace("/", " / ")
+                ) : (
+                  <span className="muted">None</span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="link"
+                onClick={() => setChoosingDefault(true)}
+                disabled={!session.ready}
+              >
+                {defaultModel ? "Change" : "Set"}
+              </button>
+            </div>
+          </li>
+        </ul>
+        {defaultModel && !defaultModelPublished ? (
+          // Said here because nowhere else can it be said: no provider publishes this
+          // handle any more, so every fallback from now on is a no-op that will answer
+          // success, and the handle on this row is the only sign of it.
+          <p className="warning small" role="alert">
+            No provider publishes this model any more, so nothing would be moved onto it.
+          </p>
+        ) : defaultModel && !defaultModelServed ? (
+          // The other half: a model a provider publishes while its endpoint is not answering.
+          // The default stands and will work when it does; saying nothing would leave the
+          // operator trusting a fallback that is currently inert.
+          <p className="warning small" role="status">
+            Its provider is not serving it right now, so nothing can be moved onto it until it
+            answers.
+          </p>
+        ) : null}
+        <p className="pane-section-note">
+          The fallback for a model that is no longer served. An agent that loses its model is moved
+          onto it.
         </p>
-      ) : defaultModel && !defaultModelServed ? (
-        // The other half: a model a provider publishes while its endpoint is not answering.
-        // The default stands and will work when it does; saying nothing would leave the
-        // operator trusting a fallback that is currently inert.
-        <p className="warning small" role="status">
-          Its provider is not serving it right now, so nothing can be moved onto it until it
-          answers.
-        </p>
-      ) : null}
-      <p className="pad-x muted small">
-        The fallback for a model that is no longer served. An agent that loses its model is moved
-        onto it.
-      </p>
+      </section>
 
       {local.length > 0 ? (
-        <>
-          <p className="section-note">Local</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            {cloud.length > 0 ? "Local providers" : "Providers"}
+            <span className="count">{local.length}</span>
+          </p>
           <ul className="list">{local.map(renderRow)}</ul>
-        </>
+        </section>
       ) : null}
       {cloud.length > 0 ? (
-        <>
-          <p className="section-note">Cloud</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Cloud providers<span className="count">{cloud.length}</span>
+          </p>
           <ul className="list">{cloud.map(renderRow)}</ul>
-        </>
+        </section>
       ) : null}
 
       {other.length > 0 ? (
-        <>
-          <p className="section-note">Other models ({other.length})</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Other models<span className="count">{other.length}</span>
+          </p>
           <ul className="list">
             {other.map((entry) => (
               <li key={entry.id}>
@@ -625,10 +630,10 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
               </li>
             ))}
           </ul>
-          <p className="pad-x muted small">
+          <p className="pane-section-note">
             Served by a connection the app-server holds or an endpoint seeded on its host.
           </p>
-        </>
+        </section>
       ) : null}
 
       {choosingDefault ? (

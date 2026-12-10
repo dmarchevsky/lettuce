@@ -4494,14 +4494,26 @@ try {
         (await refresh.first().isEnabled()) === true,
       );
       // The fallback handle, with what it is for: an invisible default is one nobody
-      // would trust an agent with.
-      const notes = (await pane.locator(".section-note").allInnerTexts()).map((t) => t.trim());
-      check(`the pane has a Default model section (${label})`, notes.includes("Default model"), {
-        notes,
-      });
+      // would trust an agent with. And the grammar the whole pane is now built on:
+      // a titled group, its rows under it, one hairline between groups.
+      const titles = (await pane.locator(".pane-section-title").allInnerTexts()).map((t) =>
+        t.replace(/\s+/g, " ").trim(),
+      );
+      check(
+        `the pane has a Default model section (${label})`,
+        titles.some((t) => t === "Default model"),
+        {
+          titles,
+        },
+      );
+      check(
+        `the providers are a group of their own, with the count on its title (${label})`,
+        titles.some((t) => /^(Local providers|Providers|Cloud providers) \d+$/.test(t)),
+        { titles },
+      );
       check(
         `it says what the default is for (${label})`,
-        (await pane.locator("p", { hasText: "no longer served" }).count()) > 0,
+        (await pane.locator(".pane-section-note", { hasText: "no longer served" }).count()) > 0,
       );
       check(
         `it offers a way to set it (${label})`,
