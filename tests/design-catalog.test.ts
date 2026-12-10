@@ -11,7 +11,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tokenNames } from "../scripts/lib/design-catalog.ts";
+import { markupClasses, stylesheetClasses, webSourceFiles } from "../scripts/lib/css-scan.ts";
+import { parseTokens, tokenNames } from "../scripts/lib/design-catalog.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const CATALOG = readFileSync(join(ROOT, "web/design-system/catalog.html"), "utf8");
@@ -50,10 +51,61 @@ describe("the generated half", () => {
     expect(end).toBeGreaterThan(start);
   });
 
-  test("every token tokens.css defines is shown, with the value the file gives it", () => {
+  test("every token tokens.css defines is shown with the value the file gives it", () => {
+    // The table copies the value out of `tokens.css`, so the copy is the thing to check:
+    // a token whose row still prints an old value is the catalog lying about a scale, and
+    // a test that only greps the name would stay green forever.
     const region = CATALOG.slice(start, end);
-    const missing = tokenNames(TOKENS).filter((name) => !region.includes(`--${name}`));
-    expect(missing).toEqual([]);
+    const wrong: string[] = [];
+    for (const token of parseTokens(TOKENS)) {
+      const at = region.indexOf(`>--${token.name}<`);
+      if (at < 0) {
+        wrong.push(`${token.name}: not shown`);
+        continue;
+      }
+      const row = region.slice(at, at + 400);
+      if (!row.includes(token.value)) wrong.push(`${token.name}: row does not read ${token.value}`);
+      if (token.touch && !row.includes(token.touch))
+        wrong.push(`${token.name}: the touch override ${token.touch} is not shown`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("the catalog is the app the version says it is", () => {
+    // One specimen, the About section, carries a fact that is not markup: the running
+    // version, read from `VERSION` by the fixture. A release that forgets to re-run the
+    // generator leaves the catalog describing the previous release, and nothing else
+    // about it looks wrong.
+    const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
+    expect(CATALOG).toContain(version);
+  });
+
+  test("no class survives in the catalog that no rule defines", () => {
+    // The other direction of the same silence: a specimen that keeps a class the
+    // stylesheet stopped defining renders unstyled, and looks like the app is
+    // unstyled. `deny-reason` sat here after the rename that removed it.
+    const styled = stylesheetClasses(readFileSync(join(ROOT, "web/src/styles.css"), "utf8"));
+    // A class only a component writes is still a class the page can carry (`state-thinking`
+    // is set from a status), so the components count as its definition.
+    const components = webSourceFiles(ROOT)
+      .map((f) => f.text)
+      .join("\n");
+    // A class assembled at runtime (`state-${snap.state}`, `mode-${permissionMode ?? "unknown"}`)
+    // has no literal to grep for, so the prefix a template builds counts as its definition.
+    const dynamic = [...components.matchAll(/([a-z][a-z0-9-]*)-\$\{/g)].map((m) => `${m[1]}-`);
+    const shown = markupClasses(CATALOG);
+    const own = new Set(
+      [...CATALOG.matchAll(/\.([a-z][\w-]*)\s*[{,:]/g)].map((m) => m[1] as string),
+    );
+    const orphans = [...shown].filter(
+      (name) =>
+        !styled.has(name) &&
+        !own.has(name) &&
+        !name.startsWith("ds-") &&
+        !dynamic.some((prefix) => name.startsWith(prefix)) &&
+        !components.includes(name),
+    );
+    expect(orphans).toEqual([]);
   });
 
   test("no undefined token survives in the generated markup", () => {

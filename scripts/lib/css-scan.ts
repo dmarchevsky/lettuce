@@ -222,14 +222,30 @@ export function normalizeValue(raw: string): string {
 const SPACING_PROPS =
   /^(?:padding|margin|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?$/;
 
+/**
+ * `var(--name, fallback)` paints the fallback when the name is missing, so the fallback is
+ * a hand-picked value like any other: unwrapped, `var(--pad, 13px)` is a 13px with a
+ * token-shaped excuse. Nested `var()` inside a fallback stays a `var()`, which is the
+ * system and is not counted.
+ */
+function unwrapFallbacks(value: string): string {
+  let out = value;
+  for (let guard = 0; guard < 6; guard++) {
+    const next = out.replace(/var\(\s*--[a-z0-9_-]+\s*,\s*([^()]*|var\([^()]*\)[^()]*)\)/gi, "$1");
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 /** The raw values one declaration hand-picks. `var(--…)` and `calc()` built from tokens are the system. */
 export function declarationHits(
   prop: string,
-  value: string,
+  rawValue: string,
 ): { category: Category; value: string }[] {
   const p = prop.trim().toLowerCase();
   if (p.startsWith("--")) return []; // a token's own definition is not a raw use
-  const v = value.replace(/!important/i, "").trim();
+  const v = unwrapFallbacks(rawValue.replace(/!important/i, "").trim());
   const out: { category: Category; value: string }[] = [];
   if (p === "font-family") {
     if (!/^(?:var\(|inherit\b|initial\b|unset\b)/i.test(v))
@@ -435,7 +451,10 @@ export function undefinedTokens(
     for (const m of text.matchAll(/var\(\s*(--[a-z0-9_-]+)\s*(,|\))/gi)) {
       const name = m[1] as string;
       if (defined.has(name)) continue;
-      // `,` means a fallback followed: the rule said what it would do anyway.
+      // `,` means a fallback followed: the rule said what it would do anyway. A name set
+      // only at runtime is legitimate (`--d` on a memory row's style) and only ever reaches
+      // this path with a fallback, so the fallback keeps its exemption — the value inside
+      // it is counted as a raw value by `declarationHits` instead.
       if (m[2] === ",") continue;
       missing.push({ name, file: f.file, line: text.slice(0, m.index).split("\n").length });
     }

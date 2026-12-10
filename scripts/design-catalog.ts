@@ -268,8 +268,8 @@ const FIXTURE = {
         context_window_limit: 131072,
       },
     },
-    // One memory row with no `size`, which is what the MemoryTab guard is for: the row
-    // reads "— · edited" rather than "NaNk chars".
+    // The memory tree the pane renders. One entry here carries no `size` — upstream always
+    // sends one, so that is the shape only a test can reach; see the specimen's note.
     list_memory: {
       memfs_enabled: true,
       entries: [
@@ -658,9 +658,13 @@ const scenes: Scene[] = [
     prepare: (page, origin) => agentSection(page, origin, "Memory"),
     specimens: [
       {
-        title: "The Memory pane, with a row that carries no size",
+        title: "The Memory pane: a tree with folders, counts and sizes",
         from: "web/src/tabs/MemoryTab.tsx",
-        note: "the third row has no `size` in its frame: the row reads `— · edited`, not `NaNk chars`",
+        note:
+          "the tree the agent's own memory builds: folders carry a count and stay open, a file carries " +
+          "its size. A file whose frame carries no `size` at all renders no size rather than `NaNk` — " +
+          "upstream always sends one, so that shape is proved by a test " +
+          "(`MemoryTab.dom.test.tsx`), not by this picture.",
         wide: true,
         run: (page) => outerHtml(page, ".pane"),
       },

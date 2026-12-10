@@ -66,8 +66,7 @@ const definition = /(--[a-z0-9_-]+)\s*:\s*([^;]+);/g;
 function mediaBlocks(text: string): { query: string; body: string }[] {
   const out: { query: string; body: string }[] = [];
   const opener = /@media([^{]*){/g;
-  let match: RegExpExecArray | null;
-  while ((match = opener.exec(text))) {
+  for (let match = opener.exec(text); match; match = opener.exec(text)) {
     let i = opener.lastIndex;
     let depth = 1;
     while (i < text.length && depth > 0) {

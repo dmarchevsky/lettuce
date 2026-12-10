@@ -91,8 +91,9 @@ first class (`scripts/lib/css-scan.ts`), so a rule belongs to one surface and on
 
 A raw value is either **debt** (a token exists and the rule ignored it) or a **declared
 exception** (the system keeps it, and `scripts/lib/css-scan.ts` says why). Debt is zero
-everywhere; `check-tokens --strict --surface <name>` holds each surface there, and the
-playbook's `flow-check tokens` carries the flag for all six. `bun run design-audit` prints
+everywhere, and `check-tokens --strict --surface <name>` proves it per surface — the playbook's
+`flow-check tokens` still runs the scanner as a report, so holding a surface at zero across flows is
+the one line the operator has to add. `bun run design-audit` prints
 the 84 declared uses with their reasons:
 
 | Category | Declared | Why |
@@ -103,6 +104,11 @@ the 84 declared uses with their reasons:
 | spacing | 72 | optical nudges (3/5/7/9px) chosen against a 2px scale, and layout sizes that were never rhythm |
 | border-radius | 0 | the exceptions to "square everywhere" are named — `--radius-control`, `--radius-bar`, `--radius-bar-large`, `--radius-pop` — each with its reason beside it in `tokens.css` |
 | box-shadow | declared 5, reported 9 | focus rings and inset rules that paint a border rather than depth, the send button's bevel, and elevations that stay their own until a flow that can approve a visible change folds them into `--shadow-*` |
+
+One limit is worth saying out loud: an exception is declared by **category and value**, not by the
+selector that uses it, so a *new* `padding: 9px` in a migrated surface passes as the same decision
+rather than as a new one. It is the difference between "this nudge exists" and "this nudge belongs
+here", and the scanner does not yet know the second.
 
 Radii, shadows and font weights stay **advisory** in the gate (counted by the audit, not
 fatal): a focus ring is one-of-a-kind on purpose. Two rules are fatal wherever they appear:
@@ -182,6 +188,9 @@ left to `ui-check`.
   be added and left unshown, which is how `--danger` could sit in a catalog nothing defined.
 - A new control goes into the catalog in the flow that adds it (the playbook's `(ui)` checklist item).
   `design-audit --coverage` shows whether it did: a class the stylesheet gains and the catalog does not.
+- The generated half copies the About specimen's version string out of `VERSION`, so a release re-runs
+  `bun scripts/design-catalog.ts` before it tags (the test suite checks every token's value, so a
+  stale table fails; the version row is the one specimen that changes without a component changing).
 - A new token is a cluster the audit shows, not a value someone liked, and moving a rule
   onto one is proved by `bun scripts/css-equiv.ts --base <ref>`: same pixels, or a design
   change that says so.

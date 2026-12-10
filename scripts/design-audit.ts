@@ -90,7 +90,14 @@ const where = (group: Hit[]) =>
 for (const category of CATEGORIES) {
   if (onlyCategory && category !== onlyCategory) continue;
   const rows = tally(hits.filter((h) => h.category === category));
-  if (!rows.length) continue;
+  if (!rows.length) {
+    // "nothing hand-picked in this category" is the answer a flow wants to grep for, so a
+    // named category says it out loud instead of printing nothing at all.
+    if (onlyCategory)
+      console.log(`
+${category}: 0 distinct, 0 uses`);
+    continue;
+  }
   const total = rows.reduce((n, [, g]) => n + g.length, 0);
   if (flag("--md")) {
     console.log(`\n**${category}** (${rows.length} distinct, ${total} uses)\n`);
