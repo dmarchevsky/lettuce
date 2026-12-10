@@ -4480,7 +4480,9 @@ try {
       check(
         `the pane opens on Providers & models (${label})`,
         label === "phone"
-          ? (await pane.locator(".section-tabs button.active").innerText()).includes("Providers")
+          ? // The tab bar carries the short label on a phone — "Models", not the
+            // section's full name — so this asks for what the tab actually says.
+            (await pane.locator(".section-tabs button.active").innerText()).includes("Models")
           : (await page.locator(".settings-content-title").innerText()).includes("Providers"),
       );
       // A labelled verb, not an icon nobody would press twice: the whole point of
