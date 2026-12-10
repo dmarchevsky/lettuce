@@ -22,11 +22,13 @@ import { join, resolve } from "node:path";
 import {
   CATEGORIES,
   type Category,
+  declaredReason,
   type Hit,
   markupClasses,
   SURFACES,
   type Surface,
   scanWeb,
+  splitDeclared,
   stylesheetClasses,
   tally,
 } from "./lib/css-scan.ts";
@@ -101,5 +103,36 @@ for (const category of CATEGORIES) {
       console.log(
         `  ${String(group.length).padStart(4)}  ${value.padEnd(28)} ${split(group).padEnd(48)} ${where(group)}`,
       );
+  }
+}
+
+/**
+ * The other half of an honest total: values the system keeps on purpose, each with the
+ * reason that makes it a decision rather than debt. `check-tokens --strict` counts
+ * these apart, so a migrated surface reads zero without the hairlines being pretend.
+ */
+const declared = splitDeclared(hits).declared;
+if (declared.length) {
+  const rows = new Map<string, { category: Category; value: string; why: string; group: Hit[] }>();
+  for (const h of declared) {
+    const key = `${h.category}:${h.value}`;
+    const row = rows.get(key) ?? {
+      category: h.category,
+      value: h.value,
+      why: declaredReason(h) ?? "",
+      group: [],
+    };
+    row.group.push(h);
+    rows.set(key, row);
+  }
+  const ordered = [...rows.values()].sort((a, b) => b.group.length - a.group.length);
+  console.log(`\ndeclared exceptions: ${declared.length} uses the system keeps on purpose\n`);
+  for (const row of ordered) {
+    const line = `${String(row.group.length).padStart(4)}  ${row.category} ${row.value.padEnd(24)} ${row.why}`;
+    console.log(
+      flag("--md")
+        ? `- \`${row.value}\` (${row.category}) ×${row.group.length} — ${row.why}`
+        : line,
+    );
   }
 }
