@@ -841,14 +841,24 @@ export class ContextSizer {
    *  - the window this BFF recorded writing for this scope — ours, outright;
    *  - the new model's **raw** declared window — which is what upstream itself just
    *    wrote, a size sitting where a window belongs, armed to compact past the last
-   *    prompt that fits (`letta-code src/agent/modify.ts:486-503`);
-   *  - the window the new model's own declaration implies — ours or upstream's
-   *    derivation under this model, and a stale one only ever under-wides it.
+   *    prompt that fits (`letta-code src/agent/modify.ts:486-503`).
    *
-   * Anything below what the size implies and matching none of those is left alone
-   * and reported: the Context sheet now says the disagreement out loud in both
-   * directions and offers the verb, so a human decides which it was — which is the
-   * same rule `sizeConversation` runs by on first sight.
+   * Both of those are evidence, and the second is why a switch fixes the ticket's
+   * complaint by itself: whatever made the old window, the switch overwrites it with
+   * the new model's declaration, and that number we may correct.
+   *
+   * Anything else is left and reported — including a window **smaller** than the size
+   * implies that we have no record of, which is the one case tempting enough to
+   * deserve saying no to out loud. It looks recoverable by a shortcut (the number is
+   * another declared model's window, so it is probably ours from before the record
+   * existed) and that shortcut was written and taken out again: the mismatch only
+   * exists at all when the typed size is bigger than the window it implies, which is
+   * exactly the shape of an overstated size over a smaller real slot — so the widen
+   * can only ever fire where we cannot know the slot is big enough, and a widen there
+   * turns a conversation that compacts early into one whose requests are refused.
+   * A human decides that one, and the Context sheet now offers the verb in both
+   * directions: the automatic path is small and provable, the human path is complete.
+   * The same rule `sizeConversation` runs by on first sight.
    */
   private retunableOnSwitch(
     key: string,
@@ -861,34 +871,9 @@ export class ContextSizer {
     // where a window belongs, and correcting it is a narrowing, which can only
     // compact a little earlier and can never refuse a request that would have fit.
     if (caps !== null && own === caps.contextWindow) return true;
-    // Everything else may only be widened, and only on evidence.
+    // A widen needs our own record of writing that window, and nothing less will do.
     if (own > want) return false;
-    if (this.sizes.writtenGet(key) === own) return true;
-    // The one shortcut, and it is only for the world before the record existed: a
-    // window this BFF wrote under a declaration that has since been edited leaves
-    // no other trace — that is how the ticket's conversation got its 108 288, sized
-    // while its model declared 128 000 and then re-declared at 262 144, which
-    // retunes agents and never conversations. So once this BFF has recorded writing
-    // a window for a scope and the number in force is not it, **someone else typed
-    // that number after us**, and no coincidence entitles a switch to overwrite it.
-    // With no record, any window matching some model this BFF prices, raw or derived,
-    // counts as ours.
-    if (this.sizes.writtenGet(key) !== null) return false;
-    for (const other of Object.values(this.deps.caps())) {
-      if (
-        own === other.contextWindow ||
-        own === harnessWindow(other.contextWindow, other.maxTokens)
-      ) {
-        return true;
-      }
-    }
-    // What the shortcut cannot cover stays true: a hand-set window that happens to be
-    // another model's window gets widened to what the size now in force implies, so
-    // the scope compaction-tight instead of leaving room on the table. That is only
-    // safe because a switch may not narrow on this evidence — the one case where a
-    // widen really does cost an operator is an overstated typed size over a smaller
-    // real slot, and typing the smaller size is what keeps the window where it was.
-    return false;
+    return this.sizes.writtenGet(key) === own;
   }
 
   /** `/context-limit` on the scope: `default` is how an agent-wide setting is applied. */

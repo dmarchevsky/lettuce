@@ -153,6 +153,40 @@ describe("ContextSheet", () => {
     expect(sizes).toEqual([{ tokens: 262_144, scope: "conversation" }]);
   });
 
+  test("fixing a declared size records it as yours, and says so by its own label", async () => {
+    // **Fix the window** has one write available — the one that stores a size — so on
+    // a size that came from the declaration it stores that same number as the
+    // operator's. The value does not move; what changes is that the sheet now offers
+    // **Use automatic** to hand it back, which is only honest if the label changed
+    // with it. Pinned because it is a write, not a re-render.
+    const sizes: Array<{ tokens: number | null; scope: "agent" | "conversation" }> = [];
+    const h = await mount(
+      <ContextSheet
+        usage={usage(100_000)}
+        limit={{ tokens: 107_520, source: "conversation" }}
+        accounting={accounting({
+          window: 107_520,
+          compactAt: 91_136,
+          source: "declared",
+          typed: { agent: null, conversation: null },
+          typedScope: "conversation",
+          mismatch: { window: 107_520, refusedAt: 229_376, engineAt: 91_136, armedLate: false },
+        })}
+        processing={false}
+        onSetSize={async (tokens, scope) => {
+          sizes.push({ tokens, scope });
+          return saved();
+        }}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(h.text(".ctx-hint:not(.warn)")).toContain("gives up context sooner");
+    await settle(() => click(h.button("Fix the window") as HTMLButtonElement));
+    // The declared number, at the scope that owns the window — not the agent's.
+    expect(sizes).toEqual([{ tokens: 262_144, scope: "conversation" }]);
+  });
+
   test("a size editor opens on the scope that owns the number shown", async () => {
     // A conversation carrying its own window ignores the agent's size entirely, so
     // opening the editor on the agent is a save that cannot change anything it sees.

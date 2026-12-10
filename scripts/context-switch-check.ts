@@ -190,14 +190,18 @@ async function main(): Promise<void> {
       before,
     );
 
-    // 2. Switch. The hand-set size stands, so the room is still the size's own —
-    // and the two numbers must agree, which is the whole complaint.
+    // 2. Switch. The hand-set size is the operator's statement about the slot and a
+    // switch may not raise it, so the compaction point stays where the size puts it —
+    // whether upstream preserved the old window or wrote the new declaration and the
+    // BFF narrowed it back to the size's own. If upstream wrote some third number the
+    // rule here will not guess at, this is the case the sheet reports and the verb
+    // fixes, and the next check would say so by name.
     const switched = await switchTo(NEW_MODEL);
     check("the app-server took the switch", switched.success === true, switched);
     const held = await until(OLD_COMPACTS_AT);
     check(
-      "with a hand-set size the window stays the size's own and nothing disagrees",
-      held.compactAt === OLD_COMPACTS_AT && held.mismatch === null,
+      "a hand-set size is not raised by the switch that follows it",
+      held.compactAt === OLD_COMPACTS_AT && held.source === "typed" && held.mismatch === null,
       held,
     );
 

@@ -576,8 +576,9 @@ describe("ContextSizer, model switch", () => {
       conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
       agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
     });
-    // Attributable the way the ticket's conversation is: the window is the old
-    // model's derived one, and that model is still declared here.
+    // Ours because the record says it is: the sizing that put 108 288 here went
+    // through this BFF, and it wrote down the number it wrote.
+    h.store.rememberWindow("conv:c1", 108_288);
     expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(true);
     expect(h.written).toEqual([{ scope: "c1", args: "242432 --override" }]);
     expect(h.store.writtenGet("conv:c1")).toBe(242_432);
@@ -618,18 +619,22 @@ describe("ContextSizer, model switch", () => {
     expect(h.logs.join(" ")).toContain("cannot claim");
   });
 
-  test("a window typed after ours is not mistaken for our own legacy write", async () => {
-    // The shortcut reads a window matching some declared model as ours **only** when
-    // no record exists. Once this BFF has recorded writing 242 432 and something else
-    // has since put the old model's 108 288 in its place, that number was typed on
-    // purpose, and a switch may not overwrite a decision made after its own write.
+  test("an overstated size over a window that is not ours stays where it is", async () => {
+    // The case the widen shortcut was written for and taken out over: the operator
+    // typed 262 144 — which may be a fact about a big slot, or a mistake over a slot
+    // that gives 128 000 — and the window in force is the old model's. Widening here
+    // is only right in the first reading, and refusing requests is not a safe thing
+    // to guess about, so the switch leaves it and the sheet says what disagrees.
     const h = switchHarness({
       conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
       agent: { id: "a1", model: "model/new" },
     });
-    h.store.rememberWindow("conv:c1", 242_432);
+    // The typed size with no window record beside it — the world before this feature
+    // existed, and the only world where a coincidence could be mistaken for ours.
+    h.store.set("conv:c1", 262_144);
     expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
     expect(h.written).toEqual([]);
+    expect(h.store.get("conv:c1")).toBe(262_144);
   });
 
   test("a hand-set size survives the switch that follows it", async () => {
@@ -698,10 +703,41 @@ describe("ContextSizer, model switch", () => {
   test("an agent-scoped switch retunes the agent", async () => {
     const h = switchHarness({
       conversation: null,
-      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 262_144 } },
     });
+    // The raw case, which is what a switch actually leaves behind: upstream wrote the
+    // new model's declaration itself, and a declaration is a size in a window's place.
     expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(true);
     expect(h.written).toEqual([{ scope: "default", args: "242432 --override" }]);
+  });
+
+  test("an agent switch widens only from its own record too", async () => {
+    const h = switchHarness({
+      conversation: null,
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
+    });
+    // The same window as above, but unrecorded: nothing says this number is ours.
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(false);
+    expect(h.written).toEqual([]);
+    h.store.rememberWindow("agent:a1", 108_288);
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(true);
+    expect(h.written).toEqual([{ scope: "default", args: "242432 --override" }]);
+  });
+
+  test("a window that matches another model's window is not taken for ours", async () => {
+    // The shortcut this rule refuses: 108 288 is `model/old`'s window, so it *looks*
+    // like our own write from before the record existed. But the mismatch only exists
+    // because the size now in force is bigger than that window — which is also the
+    // shape of an overstated size over a smaller real slot, and from here the two are
+    // the same number. Widening that turns a conversation that compacts early into one
+    // whose requests are refused, so it waits for the verb a human presses.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+    expect(h.logs.join(" ")).toContain("cannot claim");
   });
 
   test("an agent switch leaves a hand-set agent window alone", async () => {
