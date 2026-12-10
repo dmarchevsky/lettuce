@@ -292,6 +292,12 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const claimed = new Set<string>();
   for (const row of [...registryRows, ...connectionRows])
     for (const handle of row.models) claimed.add(handle);
+  // A held-back handle is claimed too. "Other models" is the answer to "nobody owns
+  // this", and an untick says the opposite: it is this provider's model, one they chose
+  // not to offer. Out of the row above *and* out of here is the whole point — leaving it
+  // here would also hand back the per-model Edit affordance for a model not published.
+  for (const provider of providers)
+    for (const id of provider.heldBack) claimed.add(`${provider.prefix}/${id}`);
   for (const entry of models.models) {
     if (!claimed.has(entry.handle)) other.push(entry);
   }

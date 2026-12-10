@@ -159,8 +159,14 @@ describe("A model left out of a provider", () => {
             {
               ready: true,
               request: async () => ({
-                entries: [{ id: "qwen2-7b", handle: "llama/qwen2-7b" }],
-                available_handles: [],
+                // Both ids come back as served, `available_handles` included: with an
+                // empty one the list this pane reads collapses to nothing, the union has
+                // nothing to re-add, and the test would pass with the filter deleted.
+                entries: [
+                  { id: "qwen3-14b", handle: "llama/qwen3-14b" },
+                  { id: "qwen2-7b", handle: "llama/qwen2-7b" },
+                ],
+                available_handles: ["llama/qwen3-14b", "llama/qwen2-7b"],
               }),
               send: () => {},
             } as unknown as SessionApi
@@ -176,8 +182,13 @@ describe("A model left out of a provider", () => {
       .map((el) => el.textContent ?? "")
       .join(" ")
       .replace(/\s+/g, " ");
-    expect(text).toMatch(/Models? \(1\)/); // one model left: the tag says so in the singular
+    expect(text).toMatch(/Models? \(1\)/); // one offered: the tag says so in the singular
+    // Neither in the provider's list nor under "Other models" — that section answers
+    // "nobody owns this", and an unticked model belongs to this provider, it is simply
+    // not offered. Showing it there would also hand back the Edit affordance for a model
+    // the provider deliberately does not publish.
     expect(text).not.toContain("qwen2-7b");
+    expect(text).not.toContain("Other models");
   });
 });
 
