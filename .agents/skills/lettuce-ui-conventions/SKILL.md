@@ -151,3 +151,14 @@ glyph in the band — the door is a rail row.
 - In a section body `.section-note` is a **heading** (12px bold) and explanatory prose is `.section-copy`; a
   `p.warning` carrying `.section-note` renders banner text at heading weight. A section is rows, one
   statement, one provenance line.
+
+## Design system
+
+- **Values live in `web/src/tokens.css`** (imported first by `web/src/styles.css`): colour, radius, density
+  with its touch values, and the type (`--text-*`, `--glyph*`, `--font-mono`), spacing (`--space-*`) and
+  elevation (`--shadow-*`, `--scrim*`, `--ring`) scales. New CSS uses them; a raw colour, font size or px
+  spacing is a value the audit will flag (`bun run check-tokens`, `bun run design-audit`).
+- **`web/design-system/catalog.html`** renders every token and the controls of every pane from the app's own
+  markup; a new control is added there in the flow that adds it (`bun run design-audit --coverage` shows
+  what it still lacks). The avatar palette (`web/src/lib/agent-tint.ts`) is data, not tokens.
+  `web/design-system/README.md` has the audit, the one-offs and the migration order.

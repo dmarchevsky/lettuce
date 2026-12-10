@@ -11,6 +11,9 @@
 defaultBranch = main
 branchPattern = feat/{slug}
 worktreeDir = .dev-flow/{slug}/worktree
+designSystem = web/src/styles.css
+designCatalog = web/design-system/catalog.html
+mockupWidths = 390, 1280
 ```
 
 ```flow-guard
@@ -140,7 +143,7 @@ specs = openspec
 - `profiles = google` adds a compose profile to the flow's own instance. `cloudflared` and `telegram` never
   run on one (they would take the machine's tunnel or bot): `defer` them.
 
-- [ ] (ui) mockups of every changed surface, rendered at 390 and 1280 by `bun scripts/mockup.ts` and embedded in plan.md
+- [ ] (ui) mockups of every changed surface, rendered at 390 (`--touch`) and 1280 by `bun scripts/mockup.ts` as `<screen>-<width>.png` and embedded in plan.md
 
 Mockups: render with `scripts/mockup.ts`, never a hand-typed chromium call; at plan, link the **main
 checkout's** stylesheet, after approve re-link to **this worktree's** — recipe and traps in
@@ -217,6 +220,14 @@ servedBuild = scripts/review-instance.sh compose exec -T bff cat BUILD_INFO
 fullDeployPaths = docker/codex/** docker/compose.yml docker/searxng/** docker/ddg-mcp/** docker/google-mcp/** docker/channel-gateway-supervise.sh
 noDeployPaths = docs/** *.md !docker/agent-skills/** .agents/** .pi/** scripts/** tests/** CHANGELOG.md
 ```
+
+```flow-check tokens
+bun scripts/check-tokens.ts --top 1
+```
+
+`tokens` is a report today (it exits 0): raw colour, font and spacing values left outside `web/src/tokens.css`,
+per surface. A UI change should not raise its surface's total. When a surface's migration
+(`web/design-system/README.md`) reaches zero, add `--strict --surface <name>` here so it stays there.
 
 **Every flow verifies on its own instance; the machine's own stack is never a review stack.** Project
 `lettuce` on 8090 with `$LETTA_STATE_DIR` is the operator's app and data. `flow verify` reserves a free
@@ -339,6 +350,7 @@ identity — "topmost row found" answers from rows scrolled past.
       the `look` steps and the operator said it works (a no is `flow verify --failed="R<n>: …"`)
 - [ ] (ui) `bun run ui-check` screenshots plus a live look at 390 and 1280, reviewed as a whole screen
       — or `LETTUCE_TEST_PASSWORD` is not held: record the container probes and the owed human pass above
+- [ ] (ui) a control the change adds is in `web/design-system/catalog.html`, built from the tokens
 - [ ] the instance was **proven** up before Verified? was asked (`docker ps --filter name=lettuce-<slug>` all
       running, `health` green, and signed in with the standard review password, `LETTUCE_TEST_PASSWORD`)
 - [ ] the branch is on current `origin/main` before any review: if a parallel flow landed since, `git merge

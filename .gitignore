@@ -12,6 +12,8 @@ docker/secrets/
 .DS_Store
 .ui-check/
 .mockups/
+# Catalog renders are for looking; web/design-system/catalog.html is the catalog.
+web/design-system/renders/
 .kilo/
 .pendant/
 

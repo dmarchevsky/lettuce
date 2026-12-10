@@ -675,12 +675,20 @@ export function cookieJarLine(origin: string, cookie: string): string {
  * `scripts/mockup.ts` because writing mockups means rendering them, and the
  * incantation is five flags long: without the pointer flags the CSS media queries
  * resolve for a coarse pointer and the mock shows the phone layout at 1280px.
+ *
+ * `touch` asks for the other device: a coarse pointer with no hover, which is what a
+ * phone reports. Without it a 390px render shows the phone *layout* (the width
+ * queries) at desktop *density*, because every `(pointer: coarse)` rule (the ≥44px
+ * fingertip floor, the 16px control font) stays off. That is not the phone anyone
+ * holds. Pointer type 2 is coarse and hover type 1 is none (Blink's enums; 4 and 2
+ * are the fine/hover pair below).
  */
 export function headlessRenderArgs(
   htmlPath: string,
   pngPath: string,
   width: number,
   height: number,
+  touch = false,
 ) {
   return [
     "--headless",
@@ -695,7 +703,9 @@ export function headlessRenderArgs(
     // with the phone composer and looks like a styling bug in the app. The
     // plausible-looking `--primaryPointerType=4` form is ignored by the shell:
     // verified against a `matchMedia` probe with this very binary.
-    "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2",
+    touch
+      ? "--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1"
+      : "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2",
     `--screenshot=${pngPath}`,
     htmlPath,
   ];
