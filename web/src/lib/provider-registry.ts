@@ -337,6 +337,21 @@ export interface ModelStatus {
   defaultServed: boolean;
 }
 
+/**
+ * Which of these handles an endpoint answers now — or a connection deliberately left
+ * out of its picks, which answers too. One request for the whole list: the sheet that
+ * asks has a list of rows to judge before it can offer any of them.
+ */
+export async function fetchServedHandles(handles: string[]): Promise<Set<string>> {
+  if (handles.length === 0) return new Set();
+  const params = new URLSearchParams();
+  for (const handle of handles) params.append("handle", handle);
+  const body = (await (
+    await ok(await fetch(`/api/providers/model-served?${params.toString()}`))
+  ).json()) as { served?: string[] };
+  return new Set(body.served ?? []);
+}
+
 export async function fetchModelStatus(handle: string): Promise<ModelStatus> {
   const body = (await (
     await ok(await fetch(`/api/providers/model-status?handle=${encodeURIComponent(handle)}`))

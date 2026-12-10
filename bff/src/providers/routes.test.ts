@@ -817,6 +817,39 @@ describe("GET /api/providers/model-status", () => {
   });
 });
 
+describe("GET /api/providers/model-served", () => {
+  test("it answers the whole list at once, counting a model left out of the picks", async () => {
+    const { app } = await setup({
+      served: { openrouter: ["beta", "unticked"] },
+      connected: ["openrouter"],
+    });
+    await send(app, "PUT", "/api/providers/connection-models", {
+      prefix: "openrouter",
+      models: ["beta"],
+    });
+    // `unticked` is absent from the browser's list and still answers; `nothing` is
+    // absent from both, and the default sheet must not offer it.
+    const json = (await (
+      await send(
+        app,
+        "GET",
+        "/api/providers/model-served?handle=openrouter/beta&handle=openrouter/unticked&handle=openrouter/nothing",
+      )
+    ).json()) as { served: string[] };
+    expect(json.served.sort()).toEqual(["openrouter/beta", "openrouter/unticked"]);
+  });
+
+  test("an empty mirror claims nothing, so every handle asked for comes back", async () => {
+    // Before the first model list lands, "nothing serves it" is not knowable, and a
+    // sheet that believed it would grey out every row for a moment after a restart.
+    const { app } = await setup({ served: { llm: ["beta"] }, mirrorLoaded: false });
+    const json = (await (
+      await send(app, "GET", "/api/providers/model-served?handle=llm/beta&handle=llm/gone")
+    ).json()) as { served: string[] };
+    expect(json.served.sort()).toEqual(["llm/beta", "llm/gone"]);
+  });
+});
+
 describe("Nothing is known yet — an empty served mirror", () => {
   test("no route calls a default or a handle gone before the first list lands", async () => {
     // The mirror is primed after connect, so on a BFF restart every handle is absent

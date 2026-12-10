@@ -47,13 +47,15 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-/** What the BFF says about each handle asked about, keyed by handle. */
-function stubStatus(answer: Record<string, { served: boolean; hidden: boolean }>): void {
+/**
+ * The BFF's one batch answer, as a table of what an endpoint answers: a handle missing
+ * from `alive` is one nothing serves, and the route is asked once for the whole list.
+ */
+function stubServed(alive: string[]): void {
   globalThis.fetch = (async (input: unknown) => {
-    // The app fetches a relative path, so there is no origin to resolve against.
-    const handle = new URL(String(input), "http://localhost").searchParams.get("handle") ?? "";
-    const found = answer[handle] ?? { served: true, hidden: false };
-    return Response.json({ ...found, default: null, defaultServed: false });
+    const url = new URL(String(input), "http://localhost");
+    const asked = url.searchParams.getAll("handle");
+    return Response.json({ served: asked.filter((handle) => alive.includes(handle)) });
   }) as unknown as typeof fetch;
 }
 
@@ -85,7 +87,7 @@ async function sheet(published: { prefix: string; model: string }[], picks: stri
 
 describe("Choosing the default model", () => {
   test("a model nothing serves is listed, says so, and cannot be picked", async () => {
-    stubStatus({ "proxy/ghost": { served: false, hidden: false } });
+    stubServed([]);
     const { h, picked } = await sheet([{ prefix: "proxy", model: "ghost" }], ["llama/qwen"]);
     await settle();
 
@@ -101,7 +103,7 @@ describe("Choosing the default model", () => {
 
   test("one an endpoint answers is pickable even when the list has no row for it", async () => {
     // Left out of a connection's picks: absent from the browser's list, and served.
-    stubStatus({ "proxy/quiet": { served: false, hidden: true } });
+    stubServed(["proxy/quiet"]);
     const { h, picked } = await sheet([{ prefix: "proxy", model: "quiet" }], ["llama/qwen"]);
     await settle();
 

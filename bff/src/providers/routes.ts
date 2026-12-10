@@ -632,6 +632,25 @@ export function registerProviderRoutes<Env extends RouteEnv>(
   });
 
   /**
+   * The same question about a list of handles in one request, for the one screen with
+   * a list to ask about: the default-model sheet adds rows from the providers' own
+   * lists and has to judge them before offering them. Per-row requests would be one per
+   * model and would let a row be pickable while its neighbour greys over.
+   */
+  app.get("/api/providers/model-served", (c) => {
+    const asked = (c.req.queries("handle") ?? []).filter((handle) => handle.includes("/"));
+    // An empty mirror excludes nothing, so nothing may be called unserved from one.
+    if (!providerSight.isLoaded()) return c.json({ served: asked });
+    const hidden = modelCaps.hiddenModels();
+    const served = asked.filter((handle) => {
+      if (isHandleServed(providerSight, handle)) return true;
+      const cut = handle.indexOf("/");
+      return hidden.get(handle.slice(0, cut))?.has(handle.slice(cut + 1)) ?? false;
+    });
+    return c.json({ served });
+  });
+
+  /**
    * The fallback handle.
    *
    * Two things make a handle eligible, and the pane cannot tell them apart on its

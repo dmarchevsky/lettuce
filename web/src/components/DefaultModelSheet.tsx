@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchModelStatus } from "../lib/provider-registry.ts";
+import { fetchServedHandles } from "../lib/provider-registry.ts";
 import type { ModelEntry, ModelsApi } from "../state/use-models.ts";
 import { ModelChoices } from "./ModelPicker.tsx";
 import { Sheet } from "./Sheet.tsx";
@@ -68,10 +68,11 @@ export function DefaultModelSheet({
   /**
    * Of those extras, the ones no endpoint answers — which is the whole reason a
    * fallback exists, so a handle that is merely published is not enough to pick. The
-   * BFF is asked per handle (the served list in the browser cannot tell an unpublished
-   * model from one a connection merely left out of its picks). While an answer is out,
-   * or after one fails, the row stays pickable: refusing a model on a failed probe is
-   * worse than letting a dead one through, and the pane says so when the default dies.
+   * BFF says, in one request for the list, because the browser's served list cannot
+   * tell an unpublished model from one a connection merely left out of its picks. While
+   * the answer is out, or after one fails, every row stays pickable: refusing a live
+   * model on a missing answer is the worse error, and the pane says so when a default
+   * that is set later turns out dead.
    */
   const [dead, setDead] = useState<Set<string> | null>(null);
   const keys = extras.map((entry) => entry.handle).join("\n");
@@ -83,18 +84,14 @@ export function DefaultModelSheet({
     }
     let live = true;
     setDead(null);
-    void Promise.all(
-      handles.map(async (handle) => {
-        try {
-          const status = await fetchModelStatus(handle);
-          return status.served || status.hidden ? null : handle;
-        } catch {
-          return null; // no answer is not an answer about this model
-        }
-      }),
-    ).then((answers) => {
-      if (live) setDead(new Set(answers.filter((h): h is string => h !== null)));
-    });
+    fetchServedHandles(handles)
+      .then((served) => {
+        if (live) setDead(new Set(handles.filter((handle) => !served.has(handle))));
+      })
+      .catch(() => {
+        // No answer claims nothing.
+        if (live) setDead(new Set());
+      });
     return () => {
       live = false;
     };
