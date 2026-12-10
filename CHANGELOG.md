@@ -5,6 +5,18 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.2-letta_0.34.98] - 2026-12-10
+
+### Fixed
+- **A model switch moves where a conversation compacts.** Switching a conversation to a bigger model left it
+  compacting at the old model's point — a conversation sized for 128k on a 262k model still stopped at
+  91 904 — and the Context sheet had no verb for that direction, so the number looked immovable. It now
+  follows the model, and where the BFF cannot tell whose window it is, the sheet says so plainly and offers
+  **Fix the window**.
+- **The Context sheet saves where the number you see lives.** A conversation carrying its own window ignores
+  the agent's size entirely, so the default save went where nothing noticed it — the other half of why the
+  compaction point seemed immovable.
+
 ## [v0.58.1-letta_0.34.98] - 2026-12-10
 
 ### Fixed
