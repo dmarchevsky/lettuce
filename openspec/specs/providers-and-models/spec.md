@@ -58,6 +58,15 @@ itself, and the local provider timeout that bounds prefill and nothing else.
   `OPENAI_COMPATIBLE_TIMEOUT_MS` or `LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS`, most specific first, with a
   stored `timeout` on the provider record outranking them); `createLocalProviderFetch` is dead code.
   See `.agents/skills/lettuce-runtime-and-ops` and `docs/upstream-notes.md#llm-timeout-internals`.
+- **`update_model` is also upstream's window arithmetic, and neither of its two outcomes is the window
+  this app derives.** For a switch to a *different* model handle it preserves the scope's current window
+  (`contextWindowToPreserveForModelSelection` returns `undefined` unless the registry handle is
+  unchanged — letta-code `src/agent/model.ts:379-387`); for a switch whose selected model carries a
+  catalog window it writes that **raw** number into `context_window_limit` (`src/agent/modify.ts:486-503`
+  → `:362-396`), which is a size, not a window, and arms compaction past the point where a request still
+  fits. Both leave the scope's compaction point disagreeing with its own numbers, so the BFF re-tunes a
+  scope whose switch **it relayed** — a switch made on another socket (the channel gateway's) never
+  reaches it, and that scope is corrected by the sheet's verb instead. We do not patch upstream.
 
 ## Requirements
 
@@ -335,3 +344,78 @@ the mod tools every agent here depends on.
 
 - **WHEN** a conversation's toolset preference names a toolset that is not featured
 - **THEN** that one is listed, so the user can see and change what is actually in force
+
+### Requirement: A scope's window follows its model through a model switch
+
+When a model switch lands on a scope, the BFF SHALL re-tune that scope's window to the size in force for
+the new model, so the point the conversation compacts at follows the model rather than surviving the
+switch. It SHALL rewrite only a window it can attribute to a size it holds — the one this BFF last wrote,
+or a raw declared window — and never a size the operator typed or a window nobody derived.
+
+#### Scenario: Switching between two models, where upstream wrote the new declaration
+
+- **WHEN** the operator switches a conversation from one 262 144-token model to another and the switch
+  leaves the new model's **declared** number in the window's place (what upstream does when the selected
+  model carries a catalog window)
+- **THEN** the conversation's window is re-derived from the size now in force, and the Context sheet's
+  **Compacts at** shows the new model's point within one read of the switch, without the operator retyping
+  the size
+
+#### Scenario: Switching between two models, where upstream kept the old window
+
+- **WHEN** the same switch instead leaves the previous model's window in place and this BFF has no record
+  of writing it
+- **THEN** the switch does not guess at it, and the Context sheet says plainly that the window disagrees
+  with the size and output above it and offers **Fix the window** — one press, and **Compacts at** follows
+
+#### Scenario: A hand-set size is not overwritten by a switch
+
+- **WHEN** the scope's size was typed in the Context sheet (per conversation or per agent) and the window
+  in force is not one this BFF can account for
+- **THEN** the switch leaves the window alone and the sheet says what its numbers disagree with and
+  offers the verb that changes it
+
+#### Scenario: The agent's own default model changes
+
+- **WHEN** a model switch is applied to an agent (the `default` conversation)
+- **THEN** the agent scope is re-tuned by the same rule, and a switch applied to one conversation leaves
+  the agent's window alone, because that window belongs to the agent's own model
+
+### Requirement: The Context sheet saves the size where the number it shows lives
+
+The Context sheet SHALL default its scope to the one that actually governs the conversation on screen —
+the conversation itself when it carries its own window or its own stored size, the agent otherwise — and
+SHALL say, in the words beside the number, which scope a save will write.
+
+#### Scenario: Fixing one conversation that carries its own window
+
+- **WHEN** the operator opens the Context sheet on a conversation that carries its own window and taps
+  the size
+- **THEN** **This conversation only** is already selected, and saving writes the conversation's window
+
+#### Scenario: A size the agent set is shown on a conversation
+
+- **WHEN** the conversation inherits its window and the size in force is the agent's
+- **THEN** **All of this agent's conversations** is selected and the hint names the agent as the scope
+  the number came from
+
+### Requirement: The Context sheet can fix a window in either direction
+
+When the window in force is not the one the sheet's own numbers imply, the sheet SHALL offer **Fix the
+window** whatever the direction of the disagreement, so an operator who is told the number is wrong has
+the verb that makes it right.
+
+#### Scenario: The window compacts earlier than it has to
+
+- **WHEN** the sheet says the conversation gives up context sooner than it has to
+- **THEN** the same line offers **Fix the window**, and pressing it writes the window the displayed size
+  and output imply and re-reads the sheet, after which **Compacts at** matches them
+- **AND** if the displayed size was the model's declaration, that number is recorded as the operator's
+  own — the value does not change, the label does, and **Use automatic** puts it back — because the only
+  write this sheet has is the one that stores a size
+
+#### Scenario: The write does not land
+
+- **WHEN** the app-server refuses the window write
+- **THEN** the sheet reports the failure as a failure and re-reads, rather than answering with a line
+  that says the size was stored
