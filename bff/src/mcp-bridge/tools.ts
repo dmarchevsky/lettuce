@@ -241,13 +241,16 @@ export function bridgeHandlers(
               // history, and past a few megabytes the app-server stops answering that history at
               // all — the picture is what costs the conversation.
               const raw = Buffer.from(image.base64, "base64");
+              // One path per picture, named once: `picturePath` stamps and salts itself so two calls
+              // for the same picture disagree, and the answer would then name a file that does not
+              // exist while the bytes are written under the one the entry carries.
+              const path = picturePath(found.server.name, found.tool, image.mimeType, index);
               const needed = previewIsNeeded(raw.length);
               const preview = needed ? await makePreview(raw).catch(() => null) : null;
-              if (needed && preview === null)
-                unpreviewed.push(picturePath(found.server.name, found.tool, image.mimeType, index));
+              if (needed && preview === null) unpreviewed.push(path);
               return {
                 b64: image.base64,
-                path: picturePath(found.server.name, found.tool, image.mimeType, index),
+                path,
                 ...(preview
                   ? { preview_b64: preview.b64, preview_media_type: preview.mediaType }
                   : {}),

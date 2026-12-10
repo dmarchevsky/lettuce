@@ -190,4 +190,12 @@ test("a picture that could not be shrunk says so in the answer", async () => {
   const answer = await bridge.call("screenshot");
   expect(answer.text).toContain("No preview could be made for");
   expect(answer.text).toContain("the full picture travels in its place");
+  // The path it names has to be the one the picture actually travels under: `picturePath` salts and
+  // stamps itself, so a second call for the same picture is a different, non-existent file.
+  const named = answer.text.match(/No preview could be made for (\S+?);/)?.[1] ?? "";
+  const carried = (answer.images ?? []).map((image) => String(image.path));
+  expect(carried).toHaveLength(1);
+  expect(named).not.toBe("");
+  expect(carried).toContain(named);
+  expect(answer.text).toContain(`Saved to ${named}.`);
 });
