@@ -2913,7 +2913,10 @@ button {
 .approval-origin .waiting {
   color: var(--warn);
 }
-.deny-reason {
+/* A tall textarea the sheet or form hands its whole width to: the Deny-reason box in
+   the approval sheet and the base system prompt in the agent form. Named for what it
+   is, so neither one's redesign can move the other. */
+.textarea-tall {
   width: 100%;
   margin-top: 12px;
   background: var(--surface-2);
@@ -4315,6 +4318,15 @@ p.warning code,
 }
 .row.static {
   cursor: default;
+}
+/* A row that is really a button opening a picker: it takes the field plate so it
+   reads as the same kind of control next to the fields around it. Built from the
+   tokens, in a rule, because an inline style is invisible to the design system. */
+.row.picker-trigger {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0 var(--space-2_5);
+  height: var(--control-h);
 }
 .ok-tag {
   color: var(--ok);
@@ -5870,7 +5882,10 @@ textarea.mono {
   height: 18px;
   border: none;
   border-radius: var(--radius-round);
-  background: var(--danger);
+  /* `--bad`, not `--danger`: nothing defines the latter, and an invalid custom
+     property drops the declaration — the delete control painted nothing at all.
+     The same mistake is what `.toast.bad` carries its comment for. */
+  background: var(--bad);
   color: var(--on-accent);
   font-size: 11px;
   line-height: 1;
