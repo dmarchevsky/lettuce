@@ -119,7 +119,11 @@ fatal): a focus ring is one-of-a-kind on purpose. Two rules are fatal wherever t
 
 And a token swap that changes what a rule paints is a design change, not a refactor:
 `bun scripts/css-equiv.ts --base <ref> [--head <ref>]` expands every token and compares the
-result, so "this commit moved no pixel" is a fact the machine checks.
+result, once per condition a token is redefined under — a pointer or width override is a second
+rendering, and a swap that only shows up in one of them is a change. So "this commit moved no
+pixel" is a fact the machine checks. `--expect <n>` states the other claim: exactly `n` rules
+paint something new, which is how a flow that was allowed to move two sizes proves it moved
+those two and no others.
 
 ## What the catalog shows
 
