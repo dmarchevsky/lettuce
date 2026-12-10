@@ -2450,6 +2450,43 @@ nav.rail.rail-collapsed {
   width: 11px;
   height: 11px;
 }
+/* A file in the tray: the same bordered box language as an image chip, but a
+   pill, because a CSV and a screenshot are not the same kind of thing and should
+   not look like it. The name truncates mid-string; the tail (the extension) is
+   what you are deciding on, and the × keeps its 20px finger target. */
+.attach-chip.file {
+  width: auto;
+  max-width: 190px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 26px 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  color: var(--text);
+}
+.attach-chip.file .icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.attach-chip.file .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attach-chip.file .bytes {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+/* Still being written: no × to press yet (aborting an upload mid-write is not
+   offered), so it reads as dashed and muted rather than interactive. */
+.attach-chip.file.uploading {
+  border-style: dashed;
+  color: var(--muted);
+}
 .attach-note,
 .attach-count {
   font-size: 12px;
@@ -2485,6 +2522,46 @@ nav.rail.rail-collapsed {
   max-height: 160px;
   object-fit: cover;
   display: block;
+}
+
+/* Files a message carried, beside the image strip. Chips rather than links: the
+   file lives in the agent's workspace, not at a URL this row can open, and the
+   path is in the tooltip where it is worth reading. */
+.msg-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+.msg-files .file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text);
+}
+.msg-files .file-pill .icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.msg-files .file-pill .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg-files .file-pill .bytes {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+/* The user rail already spaces its rows; the pills sit in that rhythm. */
+.entry.user .msg-files {
+  margin-top: 4px;
 }
 
 /* Full-size preview of a transcript image (ImageLightbox). Above sheets (40):

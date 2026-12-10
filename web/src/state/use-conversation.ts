@@ -4,7 +4,7 @@ import {
 } from "@letta-ai/letta-code/ask-user-question";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { approvalRequestFromScript } from "../lib/approval-origin.ts";
-import { buildMessageContent, type PreparedImage } from "../lib/attachments.ts";
+import { buildMessageContent, type PreparedFile, type PreparedImage } from "../lib/attachments.ts";
 import { historyShowsLoadingRow, openConversation } from "../lib/conversation-open.ts";
 import {
   clearDelivery,
@@ -191,12 +191,15 @@ export interface ConversationApi {
    * must already pass `validateResponseFormat`; an invalid value is reported
    * through `error` rather than silently dropped. `images` are already
    * normalized client-side (`lib/attachments.ts`) and ride as base64 content
-   * parts; empty text with images attached is a sendable message.
+   * parts; empty text with images attached is a sendable message. `files` are
+   * already written into the agent's workspace and ride as one machine block that
+   * names their paths, so the agent can hand one to a worker.
    */
   sendMessage: (
     text: string,
     responseFormat?: ResponseFormat | null,
     images?: PreparedImage[],
+    files?: PreparedFile[],
   ) => Promise<void>;
   /**
    * Send an undelivered message again — the note under its bubble's only action.
@@ -1291,6 +1294,7 @@ export function useConversation(
       display: string,
       responseFormat?: ResponseFormat | null,
       images?: PreparedImage[],
+      files?: PreparedFile[],
     ): string => {
       if (!scope) throw new Error("No conversation is open");
       const clientMessageId = `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1312,6 +1316,7 @@ export function useConversation(
         seqRef.current,
         Boolean(responseFormat),
         localEntryImages(images),
+        files,
       );
       flushSync();
 
@@ -1353,13 +1358,15 @@ export function useConversation(
       text: string,
       responseFormat?: ResponseFormat | null,
       images?: PreparedImage[],
+      files?: PreparedFile[],
       /** A send whose echo must survive the queue — a question answer, whose
        * answered card state `splitInjectedBlocks` renders from the echo. The
        * card must flip the moment you answer, not when the queue drains. */
       opts?: { keepLocalEcho?: boolean },
     ) => {
       const hasImages = Boolean(images && images.length > 0);
-      if (!scope || (!text.trim() && !hasImages)) return;
+      const hasFiles = Boolean(files && files.length > 0);
+      if (!scope || (!text.trim() && !hasImages && !hasFiles)) return;
 
       // Validate before anything is rendered or sent: a schema the listener
       // would reject should never look like a turn that went through.
@@ -1381,8 +1388,9 @@ export function useConversation(
         // client-side, so no `image_failure_mode` is set — strict (the default)
         // is the honest outcome: a server-side normalization failure surfaces
         // as a `loop_error` in the transcript rather than silently vanishing.
-        const raw = hasImages ? buildMessageContent(text, images ?? []) : text;
-        const clientMessageId = sendContent(raw, text, responseFormat, images);
+        const raw =
+          hasImages || hasFiles ? buildMessageContent(text, images ?? [], files ?? []) : text;
+        const clientMessageId = sendContent(raw, text, responseFormat, images, files);
         if (opts?.keepLocalEcho) keepEchoRef.current.add(clientMessageId);
       } catch (cause) {
         setProcessing(false);
@@ -1539,7 +1547,7 @@ export function useConversation(
       // `splitInjectedBlocks` renders the answered state of the card from
       // the echo. The card must flip the moment you answer, not when the
       // queue drains.
-      void sendMessage(prepareAskUserQuestionNotif(response), null, undefined, {
+      void sendMessage(prepareAskUserQuestionNotif(response), null, undefined, undefined, {
         keepLocalEcho: true,
       });
     },

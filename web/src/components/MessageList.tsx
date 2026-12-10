@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { formatBytes } from "../lib/attachments.ts";
 import { claudeSessionInTaskText, fetchClaudeRuns } from "../lib/claude.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { codexThreadInTaskText, fetchCodexRuns } from "../lib/codex.ts";
@@ -18,6 +19,7 @@ import {
   groupTranscript,
   isNarration,
   type TranscriptEntry,
+  type TranscriptFile,
   type TranscriptItem,
 } from "../lib/messages.ts";
 import { resolveLiveWorkerRun, workerKindOf } from "../lib/run-link.ts";
@@ -152,6 +154,32 @@ function plainLine(text: string): string {
 /** Clip to n characters with an ellipsis. */
 function clip(text: string, n: number): string {
   return text.length > n ? `${text.slice(0, n)}…` : text;
+}
+
+/**
+ * The file pills a message carried. The tooltip is the workspace path — the thing
+ * worth reading when you are working out which file the agent was handed — and the
+ * pill stays short so a long name breaks mid-string instead of pushing the bubble
+ * wide.
+ */
+function FilePills({ files }: { files: TranscriptFile[] }) {
+  return (
+    <div className="msg-files">
+      {files.map((file, index) => (
+        // The same file can legitimately appear twice in one message's list.
+        // biome-ignore lint/suspicious/noArrayIndexKey: a message may carry the same file twice
+        <span
+          className="file-pill"
+          key={`${index}:${file.path}`}
+          title={`${file.path} · in your workspace`}
+        >
+          <Icon name="file" />
+          <span className="name">{file.name}</span>
+          <span className="bytes">{formatBytes(file.bytes)}</span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function MessageList({
@@ -941,9 +969,10 @@ const MessageItem = memo(function MessageItem({
         // `data:` from a click), so the preview lives in this entry.
         <ImageStrip images={entry.images} />
       ) : null}
-      {/* An image-only message has no text bubble to draw; the thumbnails are
-          the message. */}
-      {entry.text.trim() || !entry.images?.length ? (
+      {entry.files && entry.files.length > 0 ? <FilePills files={entry.files} /> : null}
+      {/* An image-only (or file-only) message has no text bubble to draw; the
+          thumbnails and the pills are the message. */}
+      {entry.text.trim() || (!entry.images?.length && !entry.files?.length) ? (
         <div className={`bubble ${entry.kind}`}>{md(entry.text)}</div>
       ) : null}
       {/* Undelivered: the state belongs under the message it describes, scrolls with it, and offers the

@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { MAX_IMAGES_PER_MESSAGE, type PreparedImage, prepareImages } from "../lib/attachments.ts";
+import {
+  attachmentStamp,
+  formatBytes,
+  isImageFile,
+  MAX_FILES_PER_MESSAGE,
+  MAX_IMAGES_PER_MESSAGE,
+  type PreparedFile,
+  type PreparedImage,
+  prepareImages,
+  selectFiles,
+  workspaceAttachmentPath,
+} from "../lib/attachments.ts";
 import {
   clampComposerHeight,
   readComposerHeight,
@@ -24,6 +35,7 @@ import {
 import type { QueuedItem } from "../lib/queue-actions.ts";
 import { parseResponseFormat, type ResponseFormat } from "../lib/structured-output.ts";
 import type { LiveSubagent } from "../lib/subagents.ts";
+import { uploadWorkspaceFile } from "../lib/upload.ts";
 import type { TurnUsage } from "../lib/usage.ts";
 import {
   clearsToNewConversation,
@@ -52,6 +64,27 @@ export interface TurnSnapshot {
   liveSubagents: Record<string, LiveSubagent>;
 }
 
+/** The tray's one count line: `2 images · 1 file`, whichever kinds are there. */
+function countLine(images: number, files: number): string {
+  const parts: string[] = [];
+  if (images > 0) parts.push(`${images} image${images === 1 ? "" : "s"}`);
+  if (files > 0) parts.push(`${files} file${files === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+/** Neither kind has room left (and a file needs a conversation to live in). */
+function trayFull(images: number, files: number, hasWorkspace: boolean): boolean {
+  const imagesFull = images >= MAX_IMAGES_PER_MESSAGE;
+  const filesFull = files >= MAX_FILES_PER_MESSAGE || !hasWorkspace;
+  return imagesFull && filesFull;
+}
+
+/** One sentence for the button's tooltip and its accessible name. */
+function attachTitle(images: number, files: number, hasWorkspace: boolean): string {
+  if (!hasWorkspace) return "Attach files — open a conversation first";
+  return `Attach files (${images}/${MAX_IMAGES_PER_MESSAGE} images, ${files}/${MAX_FILES_PER_MESSAGE} files)`;
+}
+
 interface Props {
   disabled: boolean;
   processing: boolean;
@@ -61,7 +94,12 @@ interface Props {
    * under this key and restored on the way back. See `lib/draft.ts`.
    */
   draftKey: string | null;
-  onSend: (text: string, responseFormat: ResponseFormat | null, images: PreparedImage[]) => void;
+  onSend: (
+    text: string,
+    responseFormat: ResponseFormat | null,
+    images: PreparedImage[],
+    files: PreparedFile[],
+  ) => void;
   /**
    * Prepared images staged for the next message, owned by the caller so the
    * tray survives this component unmounting on a tab switch — the same
@@ -69,6 +107,13 @@ interface Props {
    */
   attachments: PreparedImage[];
   onAttachmentsChange: (next: PreparedImage[]) => void;
+  /**
+   * Files already written into the agent's workspace, waiting for the next
+   * message. Owned by the caller for the same reason as `attachments`: a tab
+   * switch must not lose a file someone waited on an upload for.
+   */
+  files: PreparedFile[];
+  onFilesChange: (next: PreparedFile[]) => void;
   /**
    * Structured-output state, owned by the caller so it survives this component
    * unmounting on a tab switch. `structuredText` is the schema as typed;
@@ -196,6 +241,8 @@ export function Composer({
   onStructuredChange,
   attachments,
   onAttachmentsChange,
+  files,
+  onFilesChange,
 }: Props) {
   const [value, setValue] = useState(() => (draftKey ? readDraft(draftKey) : ""));
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -235,8 +282,20 @@ export function Composer({
    */
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
+  /** The same mirror for the uploaded files, for two picks in one breath. */
+  const filesRef = useRef(files);
+  filesRef.current = files;
   /** `prepareImages` is decode + encode on the main thread; say so while it runs. */
   const [preparing, setPreparing] = useState(false);
+  /**
+   * Uploads in flight, each with the percent the browser last reported. A
+   * several-megabyte file on a phone network takes long enough that silence
+   * reads as broken, and `uploadWorkspaceFile` reports progress.
+   */
+  const [uploads, setUploads] = useState<
+    { id: number; name: string; bytes: number; percent: number }[]
+  >([]);
+  const uploadIdRef = useRef(0);
   /** One line per rejected file from the last add attempt; cleared by the next one. */
   const [attachErrors, setAttachErrors] = useState<string[]>([]);
 
@@ -250,30 +309,85 @@ export function Composer({
    * path — phone keyboards paste screenshots here) and a drag-drop all funnel
    * through this. Rejections never throw away the accepted ones.
    */
-  const addFiles = async (files: readonly File[]): Promise<void> => {
-    if (files.length === 0) return;
+  const addFiles = async (picked: readonly File[]): Promise<void> => {
+    if (picked.length === 0) return;
+    const errors: string[] = [];
+
+    // One affordance, two branches: what the image pipeline can take is resized
+    // and sent inline; everything else becomes a real file in the workspace.
+    const offered = picked.filter(isImageFile);
+    const documents = picked.filter((file) => !isImageFile(file));
+
     const room = MAX_IMAGES_PER_MESSAGE - attachmentsRef.current.length;
-    if (room <= 0) {
-      setAttachErrors([`At most ${MAX_IMAGES_PER_MESSAGE} images per message — remove one first.`]);
-      return;
+    if (offered.length > 0) {
+      if (room <= 0) {
+        errors.push(`At most ${MAX_IMAGES_PER_MESSAGE} images per message — remove one first.`);
+      } else {
+        setPreparing(true);
+        // Everything offered goes to `prepareImages`, not just what passes the
+        // type gate: a dropped or force-picked non-image must name itself in the
+        // tray, exactly like one that is too large.
+        const batch = await prepareImages(offered.slice(0, room));
+        setPreparing(false);
+        errors.push(...batch.errors);
+        if (offered.length > room) {
+          errors.push(
+            `Only ${room} more image${room === 1 ? "" : "s"} fit — the limit is ${MAX_IMAGES_PER_MESSAGE} per message.`,
+          );
+        }
+        if (batch.images.length > 0) {
+          onAttachmentsChange([...attachmentsRef.current, ...batch.images]);
+        }
+      }
     }
-    setPreparing(true);
-    // Everything offered goes to `prepareImages`, not just what passes the
-    // type gate: a dropped or force-picked non-image must name itself in the
-    // tray, exactly like one that is too large.
-    const batch = await prepareImages(files.slice(0, room));
-    setPreparing(false);
-    const errors = [...batch.errors];
-    if (files.length > room) {
-      errors.push(
-        `Only ${room} more image${room === 1 ? "" : "s"} fit — the limit is ${MAX_IMAGES_PER_MESSAGE} per message.`,
-      );
+
+    if (documents.length > 0) {
+      const cwd = turn.cwd;
+      if (!cwd) {
+        errors.push("Open a conversation to attach a file — it goes into that agent's workspace.");
+      } else {
+        const selection = selectFiles(documents, filesRef.current);
+        errors.push(...selection.errors);
+        for (const file of selection.files) {
+          uploadIdRef.current += 1;
+          const id = uploadIdRef.current;
+          setUploads((current) => [
+            ...current,
+            { id, name: file.name, bytes: file.size, percent: 0 },
+          ]);
+          const label = (percent: number) =>
+            setUploads((current) =>
+              current.map((item) => (item.id === id ? { ...item, percent } : item)),
+            );
+          try {
+            const answer = await uploadWorkspaceFile(
+              workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
+              file,
+              label,
+              new AbortController().signal,
+            );
+            const prepared: PreparedFile = {
+              name: file.name,
+              path: answer.path || workspaceAttachmentPath(cwd, file.name, attachmentStamp()),
+              bytes: answer.bytes || file.size,
+            };
+            onFilesChange([...filesRef.current, prepared]);
+          } catch (cause) {
+            errors.push(
+              `"${file.name}": ${cause instanceof Error ? cause.message : String(cause)}`,
+            );
+          } finally {
+            setUploads((current) => current.filter((item) => item.id !== id));
+          }
+        }
+      }
     }
-    if (batch.images.length > 0) {
-      onAttachmentsChange([...attachmentsRef.current, ...batch.images]);
-    }
+
     setAttachErrors(errors);
   };
+
+  /** True while a file is still being written; sending waits for it. */
+  const uploading = uploads.length > 0;
 
   // A file dropped anywhere else made the browser navigate to it and threw the
   // app away. Swallow every file drag; the composer's own drop handler runs
@@ -474,8 +588,16 @@ export function Composer({
    */
   const submit = () => {
     const text = value.trim();
-    // Images make a message on their own; an empty box with a tray is sendable.
-    if ((!text && attachments.length === 0) || disabled || preparing) return;
+    // Images and files make a message on their own; an empty box with a tray is
+    // sendable. An upload still in flight is not: a path that does not exist yet
+    // must never ride a message.
+    if (
+      (!text && attachments.length === 0 && files.length === 0) ||
+      disabled ||
+      preparing ||
+      uploading
+    )
+      return;
 
     // A typed command never carries attachments — the tray stays put.
     const command = text ? parseSlashCommand(text, commands) : null;
@@ -507,9 +629,10 @@ export function Composer({
     // A schema that stopped parsing between toggling and sending must not
     // silently ride along; drop it and let the turn go unstructured.
     const parsed = structuredEnabled ? parseResponseFormat(structuredText) : null;
-    onSend(text, parsed?.value ?? null, attachments);
+    onSend(text, parsed?.value ?? null, attachments, files);
     reset();
     onAttachmentsChange([]);
+    onFilesChange([]);
     setAttachErrors([]);
   };
 
@@ -518,7 +641,8 @@ export function Composer({
    * the whole button decision: empty box → the button stops the turn; text →
    * the button sends it, and upstream queues whatever arrives mid-turn.
    */
-  const hasContent = value.trim().length > 0 || attachments.length > 0;
+  const hasContent =
+    value.trim().length > 0 || attachments.length > 0 || files.length > 0 || uploads.length > 0;
 
   const modeLabel =
     PERMISSION_MODES.find((mode) => mode.id === permissionMode)?.label ?? "Permissions";
@@ -678,9 +802,14 @@ export function Composer({
               box on desktop; on phone the wrapper dissolves (display:
               contents) and the box itself stays the input. */}
           <div className="composer-field">
-            {/* Above the textarea so the images you are about to send sit between
-                you and the agent, not under the keyboard. */}
-            {attachments.length > 0 || preparing || attachErrors.length > 0 ? (
+            {/* Above the textarea so what you are about to send sits between
+                you and the agent, not under the keyboard. Images and files share
+                one tray: one affordance, two kinds of chip. */}
+            {attachments.length > 0 ||
+            files.length > 0 ||
+            uploads.length > 0 ||
+            preparing ||
+            attachErrors.length > 0 ? (
               <div className="attach-tray">
                 {attachments.map((image, index) => (
                   // Two chips may hold the same file name, and the tray only ever
@@ -699,13 +828,45 @@ export function Composer({
                     </button>
                   </span>
                 ))}
+                {files.map((file, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the same file can be attached twice
+                  <span
+                    className="attach-chip file"
+                    key={`${index}:${file.path}`}
+                    title={file.path}
+                  >
+                    <Icon name="file" />
+                    <span className="name">{file.name}</span>
+                    <span className="bytes">{formatBytes(file.bytes)}</span>
+                    <button
+                      type="button"
+                      className="attach-remove"
+                      onClick={() => onFilesChange(files.filter((_, i) => i !== index))}
+                      title={`Remove ${file.name}`}
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      <Icon name="close" />
+                    </button>
+                  </span>
+                ))}
+                {uploads.map((item) => (
+                  <span
+                    className="attach-chip file uploading"
+                    key={item.id}
+                    title={`Uploading ${item.name}`}
+                  >
+                    <Icon name="file" />
+                    <span className="name">{item.name}</span>
+                    <span className="bytes">{item.percent}%</span>
+                  </span>
+                ))}
                 {preparing ? <span className="attach-note">Adding…</span> : null}
-                {attachments.length > 0 ? (
+                {attachments.length > 0 || files.length > 0 ? (
                   <span
                     className="attach-count"
-                    title={`${attachments.length} of ${MAX_IMAGES_PER_MESSAGE} images`}
+                    title={`${attachments.length} of ${MAX_IMAGES_PER_MESSAGE} images · ${files.length} of ${MAX_FILES_PER_MESSAGE} files`}
                   >
-                    {attachments.length}/{MAX_IMAGES_PER_MESSAGE}
+                    {countLine(attachments.length, files.length)}
                   </span>
                 ) : null}
                 {attachErrors.map((line) => (
@@ -840,30 +1001,31 @@ export function Composer({
                 plain band below the box — tools left, model right. */}
             <span className="spacer" />
 
-            {/* The file input is invisible; the button is the label. `accept`
-                keeps a phone's picker on the photo library, and `multiple`
-                matches how screenshots get grabbed. */}
+            {/* The file input is invisible; the button is the label. No `accept`
+                any more: the picker takes any file, so a phone offers the photo
+                library and Files from the same press, and `multiple` matches how
+                screenshots get grabbed. The tray sorts the pick into images and
+                files and names anything it refuses. */}
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
               multiple
               className="attach-input"
               tabIndex={-1}
               onChange={(event) => {
-                const files = Array.from(event.target.files ?? []);
+                const picked = Array.from(event.target.files ?? []);
                 // Clear the input so picking the same file twice re-adds it.
                 event.target.value = "";
-                void addFiles(files);
+                void addFiles(picked);
               }}
             />
             <button
               type="button"
               className="icon-button flat"
-              disabled={disabled || attachments.length >= MAX_IMAGES_PER_MESSAGE}
+              disabled={disabled || trayFull(attachments.length, files.length, Boolean(turn.cwd))}
               onClick={() => fileInputRef.current?.click()}
-              title={`Attach images (${attachments.length}/${MAX_IMAGES_PER_MESSAGE})`}
-              aria-label="Attach images"
+              title={attachTitle(attachments.length, files.length, Boolean(turn.cwd))}
+              aria-label={attachTitle(attachments.length, files.length, Boolean(turn.cwd))}
             >
               <Icon name="attach" />
             </button>

@@ -6,6 +6,7 @@
  * because a phone reaches one and a screen reader the other.
  */
 import { describe, expect, test } from "bun:test";
+import type { PreparedFile } from "../lib/attachments.ts";
 import { mount, settle } from "../test/harness.tsx";
 import { Composer, modelDescription, type TurnSnapshot } from "./Composer.tsx";
 
@@ -20,7 +21,11 @@ const TURN: TurnSnapshot = {
   liveSubagents: {},
 };
 
-function composer(modelLabel: string | null, modelLevel: string | null) {
+function composer(
+  modelLabel: string | null,
+  modelLevel: string | null,
+  extra: { cwd?: string; files?: PreparedFile[] } = {},
+) {
   return mount(
     <Composer
       disabled={false}
@@ -29,13 +34,15 @@ function composer(modelLabel: string | null, modelLevel: string | null) {
       onSend={() => {}}
       attachments={[]}
       onAttachmentsChange={() => {}}
+      files={extra.files ?? []}
+      onFilesChange={() => {}}
       structuredText=""
       structuredEnabled={false}
       structuredSupported={false}
       onStructuredChange={() => {}}
       onAbort={() => {}}
       stopping={false}
-      turn={TURN}
+      turn={extra.cwd ? { ...TURN, cwd: extra.cwd } : TURN}
       filters={new Set()}
       hiddenDetails={new Set()}
       onToggleFilter={() => {}}
@@ -86,5 +93,51 @@ describe("the model button names the level it is running at", () => {
     // No model yet: the button is a question, not a statement about nothing.
     expect(modelDescription(null, "High")).toBe("Model for this conversation");
     expect(modelDescription(null, null)).toBe("Model for this conversation");
+  });
+});
+
+const FILES: PreparedFile[] = [
+  {
+    name: "q4-report.csv",
+    path: "/work/agent-1/attachments/2026-12-09-143022-q4-report.csv",
+    bytes: 84012,
+  },
+  {
+    name: "handoff-notes.md",
+    path: "/work/agent-1/attachments/2026-12-09-143022-notes.md",
+    bytes: 4096,
+  },
+];
+
+describe("the tray carries files as well as images", () => {
+  test("a waiting file shows as a pill with its size and one count line", async () => {
+    const h = await composer(null, null, { cwd: "/work/agent-1", files: FILES });
+    await settle();
+    const chips = h.all(".attach-chip.file");
+    expect(chips.length).toBe(2);
+    expect(chips[0]?.textContent).toContain("q4-report.csv");
+    expect(chips[0]?.textContent).toContain("82 KB");
+    // The tooltip is the workspace path: that is what the agent will be told.
+    expect(chips[0]?.getAttribute("title")).toBe(FILES[0]?.path);
+    expect(h.text(".attach-count")).toBe("2 files");
+  });
+
+  test("the picker is no longer image-only, so a phone offers Files", async () => {
+    const h = await composer(null, null, { cwd: "/work/agent-1" });
+    await settle();
+    const input = h.find("input.attach-input");
+    expect(input?.getAttribute("accept")).toBeNull();
+    expect(input?.getAttribute("multiple")).not.toBeNull();
+  });
+
+  test("with no conversation there is nowhere to write, and the button says so", async () => {
+    const h = await composer(null, null);
+    await settle();
+    const attach = h
+      .all(".icon-button.flat")
+      .find((node) => (node.getAttribute("aria-label") ?? "").startsWith("Attach"));
+    // A file needs a workspace to be written into, and the button is honest about
+    // that before anything is picked. (Images still ride the message itself.)
+    expect(attach?.getAttribute("title")).toContain("open a conversation first");
   });
 });

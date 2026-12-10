@@ -309,3 +309,124 @@ describe("shrinking for size", () => {
     expect(sizes.length).toBeGreaterThan(1);
   });
 });
+
+// ── the file half of the tray ────────────────────────────────────────────────
+import {
+  attachmentStamp,
+  attachmentsBlock,
+  formatBytes,
+  isImageFile,
+  MAX_FILE_BYTES,
+  MAX_FILE_BYTES_PER_MESSAGE,
+  MAX_FILES_PER_MESSAGE,
+  plainFileName,
+  selectFiles,
+  splitAttachments,
+  workspaceAttachmentPath,
+} from "./attachments.ts";
+
+describe("file limits", () => {
+  test("a file past the per-file cap is refused with the file and the limit named", () => {
+    const big = fileOfSize("raw-export.zip", "application/zip", 41 * 1024 * 1024);
+    const selection = selectFiles([big]);
+    expect(selection.files).toEqual([]);
+    expect(selection.errors).toEqual(['"raw-export.zip" is 41 MB — the limit is 25 MB.']);
+  });
+
+  test("a batch past the count or the total keeps what fits and names the rule", () => {
+    const five = Array.from({ length: MAX_FILES_PER_MESSAGE + 1 }, (_, i) =>
+      fileOfSize(`f${i}.csv`, "text/csv", 1024),
+    );
+    const byCount = selectFiles(five);
+    expect(byCount.files.length).toBe(MAX_FILES_PER_MESSAGE);
+    expect(byCount.errors[0]).toContain("the limit is 4 per message");
+
+    // One file too big for the message total, so the earlier ones keep their room.
+    const heavy = fileOfSize("heavy.pdf", "application/pdf", MAX_FILE_BYTES_PER_MESSAGE - 1024);
+    const again = fileOfSize("late.pdf", "application/pdf", 4096);
+    const byTotal = selectFiles([heavy, again]);
+    expect(byTotal.files.map((file) => file.name)).toEqual(["heavy.pdf"]);
+    expect(byTotal.errors[0]).toContain("would pass 25 MB of files in one message");
+  });
+
+  test("what is already in the tray is counted against the pick", () => {
+    const already = Array.from({ length: MAX_FILES_PER_MESSAGE }, (_, i) => ({
+      name: `a${i}`,
+      path: `/work/a/attachments/a${i}`,
+      bytes: 10,
+    }));
+    const selection = selectFiles([fileOfSize("more.csv", "text/csv", 1024)], already);
+    expect(selection.files).toEqual([]);
+    expect(selection.errors[0]).toContain("0 more files fit");
+  });
+
+  test("images keep their own caps and a file pick never touches the image path", () => {
+    expect(isImageFile(fileOfSize("a.png", "image/png", 10))).toBe(true);
+    expect(isImageFile(fileOfSize("heic", "image/heic", 10))).toBe(true);
+    expect(isImageFile(fileOfSize("a.csv", "text/csv", 10))).toBe(false);
+    expect(isImageFile(fileOfSize("no-type", "", 10))).toBe(false);
+  });
+
+  test("states one per-file cap of 25 MB, the number the upload route enforces", () => {
+    expect(MAX_FILE_BYTES).toBe(25 * 1024 * 1024);
+    expect(MAX_FILE_BYTES_PER_MESSAGE).toBe(25 * 1024 * 1024);
+  });
+});
+
+describe("the workspace path an attachment lands at", () => {
+  test("a visible attachments/ folder, stamped so two picks never collide", () => {
+    expect(workspaceAttachmentPath("/work/agent-7c41", "q4 report.csv", "2026-12-09-143022")).toBe(
+      "/work/agent-7c41/attachments/2026-12-09-143022-q4 report.csv",
+    );
+    expect(workspaceAttachmentPath("/work/a/", "x.csv", "s")).toBe("/work/a/attachments/s-x.csv");
+  });
+
+  test("a name is made plain the way the upload route demands", () => {
+    expect(plainFileName("C:\\Users\\me\\report.csv")).toBe("report.csv");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the point of the case
+    expect(plainFileName("bad\x00name.csv")).toBe("bad-name.csv");
+    expect(plainFileName("..hidden")).toBe("-hidden");
+    expect(plainFileName("")).toBe("file");
+    expect(plainFileName(`${"x".repeat(200)}.csv`).length).toBeLessThanOrEqual(80);
+    expect(plainFileName(`${"x".repeat(200)}.csv`).endsWith(".csv")).toBe(true);
+  });
+
+  test("the stamp is a sortable local timestamp", () => {
+    expect(attachmentStamp(new Date(2026, 11, 9, 14, 30, 22))).toBe("2026-12-09-143022");
+  });
+});
+
+describe("the machine block that carries the paths", () => {
+  const files = [
+    {
+      name: "q4-report.csv",
+      path: "/work/a/attachments/2026-12-09-143022-q4-report.csv",
+      bytes: 84012,
+    },
+  ];
+
+  test("round-trips out of a message's text and leaves only what was typed", () => {
+    const content = buildMessageContent("Fix the totals.", [], files);
+    const text = (content as Array<{ text?: string }>)[0]?.text ?? "";
+    expect(text).toContain("<lettuce-attachments>");
+    const split = splitAttachments(text);
+    expect(split.text).toBe("Fix the totals.");
+    expect(split.files).toEqual(files);
+  });
+
+  test("a message with no files carries no block, and an unreadable one keeps its text", () => {
+    expect(attachmentsBlock([])).toBe("");
+    expect(buildMessageContent("hi", [])).toEqual([textContentPart("hi")]);
+    const broken = splitAttachments(
+      "before\n<lettuce-attachments>\nnot json\n</lettuce-attachments>",
+    );
+    expect(broken.files).toEqual([]);
+    expect(broken.text).toContain("before");
+  });
+
+  test("bytes are said the way a person reads them", () => {
+    expect(formatBytes(84012)).toBe("82 KB");
+    expect(formatBytes(4 * 1024 * 1024)).toBe("4 MB");
+    expect(formatBytes(0)).toBe("0 KB");
+  });
+});

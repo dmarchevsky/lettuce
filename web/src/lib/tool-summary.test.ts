@@ -220,3 +220,43 @@ describe("CodeModeWait", () => {
     });
   });
 });
+
+describe("file_paths", () => {
+  test("names the files a launch carries, shortened against the workspace", () => {
+    expect(
+      summarize(
+        "Handoff",
+        JSON.stringify({
+          description: "fix the totals in the q4 table",
+          harness: "codex",
+          prompt: "…",
+          file_paths: [`${CWD}/attachments/q4-report.csv`, `${CWD}/attachments/error-trace.png`],
+        }),
+      ),
+    ).toEqual({
+      headline: "fix the totals in the q4 table",
+      subtitle: "codex · 2 files: q4-report.csv, error-trace.png",
+    });
+  });
+
+  test("counts a long list instead of spelling it out", () => {
+    const many = Array.from({ length: 5 }, (_, i) => `${CWD}/attachments/f${i}.csv`);
+    const summary = summarize(
+      "SendAgentMessage",
+      JSON.stringify({ message: "look at these", agent_id: "codex_1", file_paths: many }),
+    );
+    expect(summary).toEqual({
+      headline: "\u2192 codex_1",
+      mono: true,
+      subtitle: "5 files: f0.csv, f1.csv, f2.csv +2",
+    });
+  });
+
+  test("a launch without file_paths is unchanged", () => {
+    expect(summarize("Handoff", '{"description":"x","harness":"claude-code"}')).toEqual({
+      headline: "x",
+      subtitle: "claude-code",
+    });
+    expect(summarize("Handoff", '{"description":"x"}')).toEqual({ headline: "x" });
+  });
+});

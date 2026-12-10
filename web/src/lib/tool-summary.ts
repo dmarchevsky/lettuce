@@ -54,6 +54,26 @@ export function shortenPath(path: string, cwd: string | null): string {
 }
 
 /** How many entries an array-valued argument holds. */
+/**
+ * The files a launch carries, said as briefly as the line allows.
+ *
+ * Upstream takes up to 10 paths (`file_paths` on `Handoff`, `Agent` and
+ * `SendAgentMessage`) and the point of the row is "which ones", so the names come
+ * out shortened the way every other path here is, and a long list is counted rather
+ * than spelt out. A call with no `file_paths` says nothing — the row stays as it was.
+ */
+function carriedFiles(args: Record<string, unknown>, cwd: string | null): string {
+  const value = args.file_paths;
+  if (!Array.isArray(value)) return "";
+  const names = value
+    .filter((item): item is string => typeof item === "string" && item.length > 0)
+    .map((item) => shortenPath(item, cwd).split("/").pop() || item);
+  if (names.length === 0) return "";
+  const shown = names.slice(0, 3).join(", ");
+  const rest = names.length - 3;
+  return `${names.length} file${names.length === 1 ? "" : "s"}: ${shown}${rest > 0 ? ` +${rest}` : ""}`;
+}
+
 function count(args: Record<string, unknown>, key: string): number | null {
   const value = args[key];
   return Array.isArray(value) ? value.length : null;
@@ -256,9 +276,25 @@ export function summarizeToolCall(
       if (!description) return null;
       // A Handoff names its runner with `harness`; the older launchers use subagent_type.
       const subagent = str(args, "harness") || str(args, "subagent_type");
+      const carried = carriedFiles(args, cwd);
+      const parts = [subagent, carried].filter(Boolean);
       return {
         headline: description,
-        ...(subagent ? { subtitle: subagent } : {}),
+        ...(parts.length > 0 ? { subtitle: parts.join(" · ") } : {}),
+      };
+    }
+
+    // A follow-up to a worker you already launched. With no files in it this app has
+    // never summarised the call, and it keeps not doing so; the one case worth a
+    // line is the steer that is handing something over.
+    case "SendAgentMessage": {
+      const carried = carriedFiles(args, cwd);
+      if (!carried) return null;
+      const target = str(args, "agent_id") || str(args, "conversation_id");
+      return {
+        headline: target ? `→ ${target}` : "worker",
+        mono: true,
+        subtitle: carried,
       };
     }
 

@@ -2413,3 +2413,40 @@ describe("live entries meeting a history of a different length", () => {
     expect(sortedEntries(history).map((e) => e.text)).toEqual(["one", "typed", "answered"]);
   });
 });
+
+describe("a message's attached files", () => {
+  const file = { name: "q4-report.csv", path: "/work/a/attachments/x.csv", bytes: 84012 };
+  const block = `<lettuce-attachments>\n${JSON.stringify(file)}\n</lettuce-attachments>\nThese files are on disk in your workspace.`;
+
+  test("come back out of a content string as file entries, text stripped", () => {
+    expect(readContentParts(`Fix the totals.\n\n${block}`)).toEqual({
+      text: "Fix the totals.",
+      images: [],
+      files: [file],
+    });
+  });
+
+  test("come back out of content parts, beside the image parts", () => {
+    const parts = readContentParts([
+      { type: "text", text: `Look at this.\n\n${block}` },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+    ]);
+    expect(parts.text).toBe("Look at this.");
+    expect(parts.files).toEqual([file]);
+    expect(parts.images).toHaveLength(1);
+  });
+
+  test("an unreadable block costs nothing but the claim", () => {
+    expect(readContentParts(`text\n<lettuce-attachments>\nnot json`).text).toBe(
+      "text\n<lettuce-attachments>\nnot json",
+    );
+  });
+
+  test("the local echo carries them, so a send shows pills before any frame returns", () => {
+    const transcript: Transcript = new Map();
+    addLocalUserMessage(transcript, createStreamIndex(), "web-1", "hi", 1, false, undefined, [
+      file,
+    ]);
+    expect(transcript.get("web-1")?.files).toEqual([file]);
+  });
+});
