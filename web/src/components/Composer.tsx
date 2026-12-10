@@ -888,10 +888,21 @@ export function Composer({
                         // pasted screenshots share a name, so only the first copy
                         // of that name goes, not every copy of it.
                         onAttachmentsChange(attachments.filter((_, i) => i !== index));
-                        const at = files.findIndex(
+                        // Which copy belongs to which thumbnail is only knowable by
+                        // name, so count instead: drop one only when there are more
+                        // copies of that name than thumbnails of it surviving.
+                        const survivors = attachments.filter(
+                          (item, i) => i !== index && item.name === image.name,
+                        ).length;
+                        const copies = files.filter(
                           (item) => item.image === true && item.name === image.name,
-                        );
-                        if (at >= 0) onFilesChange(files.filter((_, i) => i !== at));
+                        ).length;
+                        if (copies > survivors) {
+                          const at = files.findIndex(
+                            (item) => item.image === true && item.name === image.name,
+                          );
+                          if (at >= 0) onFilesChange(files.filter((_, i) => i !== at));
+                        }
                       }}
                       title={`Remove ${image.name}`}
                       aria-label={`Remove ${image.name}`}

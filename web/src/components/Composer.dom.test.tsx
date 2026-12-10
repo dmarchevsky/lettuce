@@ -24,7 +24,12 @@ const TURN: TurnSnapshot = {
 function composer(
   modelLabel: string | null,
   modelLevel: string | null,
-  extra: { cwd?: string; files?: PreparedFile[]; attachments?: PreparedImage[] } = {},
+  extra: {
+    cwd?: string;
+    files?: PreparedFile[];
+    attachments?: PreparedImage[];
+    onFilesChange?: (files: PreparedFile[]) => void;
+  } = {},
 ) {
   return mount(
     <Composer
@@ -35,7 +40,7 @@ function composer(
       attachments={extra.attachments ?? []}
       onAttachmentsChange={() => {}}
       files={extra.files ?? []}
-      onFilesChange={() => {}}
+      onFilesChange={extra.onFilesChange ?? (() => {})}
       structuredText=""
       structuredEnabled={false}
       structuredSupported={false}
@@ -149,19 +154,50 @@ describe("the tray carries files as well as images", () => {
     // The scenario that matters is the one nobody can pre-check: the browser is
     // happy with the file and the route is not. Nothing may be staged for a path
     // that does not exist, because the message would then name a file no one can
-    // open — so the refusal is a line in the tray and the tray is otherwise empty.
-    const h = await composer(null, null, { cwd: "/work/agent-1" });
-    await settle();
-    const input = h.find("input.attach-input");
-    expect(input).not.toBeNull();
-    // No server in a DOM test, so the write cannot land: this is the refusal path.
-    const file = new File([new Uint8Array(16)], "notes.md", { type: "text/markdown" });
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
-    await settle(() => input?.dispatchEvent(new window.Event("change", { bubbles: true })));
-    await settle();
-    expect(h.all(".attach-chip.file").length).toBe(0);
-    expect(h.find(".attach-error")?.textContent).toContain("notes.md");
-    expect(h.all(".attach-count").length).toBe(0);
+    // open — so the refusal is a line in the tray and nothing new arrives.
+    //
+    // The socket is a stub, not a refused connection: the answer is the route's
+    // own, and a test must not depend on nothing else listening on this port.
+    const real = globalThis.XMLHttpRequest;
+    class Refused {
+      status = 403;
+      responseText = "that path is outside the workspace";
+      upload: Record<string, unknown> = {};
+      open() {}
+      send() {
+        setTimeout(() => this.onload(), 0);
+      }
+      abort() {}
+      addEventListener() {}
+      onload() {}
+    }
+    // biome-ignore lint/suspicious/noExplicitAny: the stub is only what upload.ts touches
+    // Both names: the page reads it off `window`, the module off the global.
+    // biome-ignore lint/suspicious/noExplicitAny: the stub is only what upload.ts touches
+    globalThis.XMLHttpRequest = Refused as any;
+    try {
+      let staged = -1;
+      const h = await composer(null, null, {
+        cwd: "/work/agent-1",
+        onFilesChange: (next) => {
+          staged = next.length;
+        },
+      });
+      await settle();
+      const input = h.find("input.attach-input");
+      expect(input).not.toBeNull();
+      const file = new File([new Uint8Array(16)], "notes.md", { type: "text/markdown" });
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      await settle(() => input?.dispatchEvent(new window.Event("change", { bubbles: true })));
+      await settle();
+      expect(h.all(".attach-chip.file").length).toBe(0);
+      // The route's own sentence, not a generic failure.
+      expect(h.find(".attach-error")?.textContent).toContain("outside the workspace");
+      expect(staged).toBe(-1);
+      expect(h.all(".attach-count").length).toBe(0);
+    } finally {
+      globalThis.XMLHttpRequest = real;
+    }
   });
 
   test("the picker is no longer image-only, so a phone offers Files", async () => {
