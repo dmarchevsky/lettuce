@@ -117,24 +117,37 @@ result, so "this commit moved no pixel" is a fact the machine checks.
 
 ## What the catalog shows
 
-| Section | Specimens |
-|---|---|
-| `#tokens` | colour, type, spacing, density (desktop and touch), radius, elevation and scrims |
-| `#settings` | a section's list and pane bar, toggle rows, buttons and links, fields, tags and lights, callouts, key-value rows, a code block, the skills list, the About update row, the Settings rail (desktop), the section chips (phone) |
-| `#conversation` | the header band (desktop) and phone header, the transcript with a tool's In/Out rail, the question card, the approval sheet, the composer idle, working and with attachments, queued messages, the drawer, the conversation menu, the main rail (desktop), the bottom bar (phone) |
-| `#workspace` | Files (path bar, search, sortable list), the file viewer, git history, the branch picker, the task list and its edit sheet, the run list and a run transcript |
-| `#agent` | the section tabs and General, tool chip pairs, secrets, the memory tree, the avatar sheet |
-| `#sheets` | the model picker, the transcript filter, the permission sheet, the agent menu, toasts (ok, warn, bad), the phone switcher |
+The catalog has **two halves**, and they are honest in different ways.
 
-`bun run design-audit --coverage` lists the styled classes it does not show yet: 286 of 483 are shown.
-Most of the rest are states a static page shows only when a specimen writes them in (`.streaming`,
-`.paused`, `.mode-strict`) and a few components no fixture reaches yet: the remote-Pi run card, the
-channel-send card, message images and the lightbox, the history wall, the context gauge's sheet.
+Everything between `<!-- ds:generated:start -->` and `<!-- ds:generated:end -->` is **written
+by `bun scripts/design-catalog.ts`**: the token table and the state specimens. Do not hand-edit
+that region. Everything outside the markers is **hand-written composed markup** — one row
+showing a button in five variants, a toggle off/on/disabled — which no capture can produce,
+and each specimen names its source in a `from` comment of its own.
+
+| Section | Half | Specimens |
+|---|---|---|
+| `#tokens` | generated | every name `web/src/tokens.css` defines, grouped colour / type / spacing / density / radius / elevation, each with the value read from the file and the touch value beside it when touch overrides it |
+| `#states-transcript` | generated | the remote-Pi run card (running and failed), the channel-send card (sent and failed), a message image and the lightbox, the context gauge and its sheet, and the states only a live turn has (`.streaming`, `.thinking`, `.undelivered`, `.queued.paused`, the permission-mode colours) |
+| `#states-panes` | generated | the Memory pane (including a row whose frame carries no size), the skill source groups, and the Settings sections no README image opens: Remote Pi, Claude Code, Telegram, Image generation, About |
+| `#states-touch` | generated | the composer, a bottom sheet and the phone bar, captured at 390 **with a coarse pointer** — the only way `--control-h`, `--control-font` and the bottom sheet appear at their phone values |
+| `#settings` | hand-written | a section's list and pane bar, toggle rows, buttons and links, fields, tags and lights, callouts, key-value rows, a code block, the skills list, the About update row, the Settings rail (desktop), the section chips (phone) |
+| `#conversation` | hand-written | the header band (desktop) and phone header, the transcript with a tool's In/Out rail, the question card, the approval sheet, the composer idle, working and with attachments, queued messages, the drawer, the conversation menu, the main rail (desktop), the bottom bar (phone) |
+| `#workspace` | hand-written | Files (path bar, search, sortable list), the file viewer, git history, the branch picker, the task list and its edit sheet, the run list and a run transcript |
+| `#agent` | hand-written | the section tabs and General, tool chip pairs, secrets, the memory tree, the avatar sheet |
+| `#sheets` | hand-written | the model picker, the transcript filter, the permission sheet, the agent menu, toasts (ok, warn, bad), the phone switcher |
+
+`bun run design-audit --coverage` lists the styled classes the page does not show at all;
+319 of 484 are shown. Most of the rest are component innards of a pane the catalog shows only
+in whole (the Pi session panel's rows, the memory graph, the git diff, the avatar library),
+which a specimen per class would not improve.
 
 ## Rendering the catalog
 
 The whole page is taller than `mockup.ts` renders (8192px), so render one section at a time: a
-`#section` fragment shows that section alone.
+`#section` fragment shows that section alone. The generator refuses to write a section that
+would not fit: it measures every section at 390 with a coarse pointer and exits non-zero,
+naming the one over the ceiling, rather than shipping a section nobody can render.
 
 ```sh
 bun scripts/mockup.ts "web/design-system/catalog.html#settings" --width 1280 --height 3600 --out web/design-system/renders/settings-1280.png
@@ -151,11 +164,22 @@ left to `ui-check`.
 
 ## Keeping it true
 
-- The catalog's markup was captured from the app running against the screenshots fixture (synthetic
-  data, as for the README images, with `--fixture` supplying the files, runs, skills and secrets the
-  built-in fixture lacks) or copied from the component each specimen names. When a component's
-  markup changes, update its specimen: each one carries a `<!-- from … -->` comment naming its source.
-- Token values in the catalog are read live from `tokens.css`, so they cannot drift.
+- **Regenerate, do not hand-edit, the generated half.** `bun scripts/design-catalog.ts` boots
+  the screenshots fixture in its `--serve` mode (one fixture, one answer set — never a fork of
+  it), drives it to each state, lifts the pane's `outerHTML`, and rewrites the region between
+  the markers. It is idempotent — running it twice leaves the tree clean, which is the gate's
+  own check — because every page it opens has its clock frozen, and because the one fixture
+  value built from the server's wall clock (a pairing code's expiry) is pinned in the generator.
+- **A state no fixture can reach** (`.streaming`, `.thinking`, `.undelivered`, `.queued.paused`,
+  the permission-mode colours) is a **captured node with a class added**, never markup typed out
+  of the stylesheet; the specimen's caption says which class was added and why.
+- **The hand-written half** was captured the same way or copied from the component each specimen
+  names. When a component's markup changes, update its specimen: each one carries a
+  `<!-- from … -->` comment naming its source, and `tests/design-catalog.test.ts` fails when
+  that file no longer exists.
+- Token values in the generated section are read out of `tokens.css` at generation time, and the
+  same test fails when a token the file defines is missing from the region — so a token cannot
+  be added and left unshown, which is how `--danger` could sit in a catalog nothing defined.
 - A new control goes into the catalog in the flow that adds it (the playbook's `(ui)` checklist item).
   `design-audit --coverage` shows whether it did: a class the stylesheet gains and the catalog does not.
 - A new token is a cluster the audit shows, not a value someone liked, and moving a rule
