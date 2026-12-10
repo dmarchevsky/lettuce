@@ -433,7 +433,7 @@ nav.rail.rail-collapsed .rail-agent-row > .rail-agent {
   width: 100%;
   padding: 9px var(--space-3) 3px;
   text-align: left;
-  font-size: 9.5px;
+  font-size: var(--text-2xs);
   line-height: 1.1;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -5674,7 +5674,7 @@ textarea.mono {
   border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 21px;
+  font-size: var(--glyph-lg);
   line-height: 1;
   padding: 0;
   cursor: pointer;
