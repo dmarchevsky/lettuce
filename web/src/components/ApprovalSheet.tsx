@@ -5,6 +5,11 @@ import type { PendingApproval } from "../state/use-conversation.ts";
 interface Props {
   approval: PendingApproval;
   onRespond: (requestId: string, approve: boolean, reason?: string) => void;
+  /**
+   * How many approvals are queued behind this one. The sheet shows one at a time, so a script that
+   * wants six writes raises six prompts and the person answering has no way to see that coming.
+   */
+  waiting?: number;
 }
 
 interface DiffHunkLine {
@@ -52,6 +57,13 @@ function DiffView({ diffs }: { diffs: unknown[] }) {
   );
 }
 
+/** What the queue line says: one more, or several, without reading like a machine. */
+function waitingLine(waiting: number): string {
+  return waiting === 1
+    ? "1 more approval is waiting after this one."
+    : `${waiting} more approvals are waiting after this one.`;
+}
+
 /**
  * A tool approval — the `control_request` that a mid-approval-mode call raises.
  *
@@ -60,8 +72,11 @@ function DiffView({ diffs }: { diffs: unknown[] }) {
  * `QuestionCard`), and upstream no longer classifies it as an interactive
  * approval at all. An `AskUserQuestion` approval frame can therefore no longer
  * reach this sheet.
+ *
+ * Undismissable on purpose, and that is what the origin line is for: an approval has to be answered,
+ * so this card is the only place anyone can learn what it is answering.
  */
-export function ApprovalSheet({ approval, onRespond }: Props) {
+export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
   // Undismissable by design — an approval has to be answered. Back is
@@ -75,6 +90,21 @@ export function ApprovalSheet({ approval, onRespond }: Props) {
           <h2>Approve {approval.toolName}?</h2>
         </header>
         <div className="sheet-body">
+          {approval.fromScript || waiting > 0 ? (
+            <p className="approval-origin">
+              {approval.fromScript ? (
+                <>
+                  <span className="tag">Code Mode script</span>
+                  <span>
+                    asked for while a script is running — it is not a step of its own in the
+                    transcript.
+                  </span>
+                </>
+              ) : null}
+              {waiting > 0 ? <span className="waiting">{waitingLine(waiting)}</span> : null}
+            </p>
+          ) : null}
+
           {approval.blockedPath ? (
             <p className="warning">
               Blocked path: <code>{approval.blockedPath}</code>

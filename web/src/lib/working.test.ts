@@ -4,6 +4,7 @@ import type { QueuedItem } from "./queue-actions.ts";
 import type { LiveSubagent } from "./subagents.ts";
 import {
   deriveWorking,
+  describeTool,
   drainingQueueCount,
   formatElapsed,
   middleEllipsis,
@@ -472,5 +473,31 @@ describe("deriveWorking", () => {
 describe("drainingQueueCount", () => {
   test("paused items do not count", () => {
     expect(drainingQueueCount([queued(false), queued(true), queued(false)])).toBe(2);
+  });
+});
+
+describe("describeTool", () => {
+  test("reads a CodeMode call as a script", () => {
+    const snap = describeTool(
+      entry({
+        kind: "tool_call",
+        toolName: "CodeMode",
+        toolArgs: '{"code":"// draft replies for today\'s inbox\\nconst x = 1;"}',
+      }),
+      null,
+    );
+    expect(snap.verb).toBe("Script");
+    expect(snap.icon).toBe("braces");
+    expect(snap.object).toBe("draft replies for today's inbox");
+  });
+
+  test("reads a CodeModeWait call as the same kind of work", () => {
+    const snap = describeTool(
+      entry({ kind: "tool_call", toolName: "CodeModeWait", toolArgs: '{"task_id":"codemode-3"}' }),
+      null,
+    );
+    expect(snap.verb).toBe("Script");
+    expect(snap.object).toBe("codemode-3");
+    expect(snap.mono).toBe(true);
   });
 });

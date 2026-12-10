@@ -1200,6 +1200,7 @@ function Workspace({ status }: { status: Status }) {
           // over its denying/reason state.
           key={conversation.approvals[0]!.requestId}
           approval={conversation.approvals[0]!}
+          waiting={conversation.approvals.length - 1}
           onRespond={conversation.respondToApproval}
         />
       ) : null}

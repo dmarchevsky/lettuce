@@ -2894,6 +2894,26 @@ button {
   color: var(--muted);
   font-size: 13px;
 }
+/* An approval a `CodeMode` script asked for. The scripted call has no step of its own in the
+   transcript and a nested approval never marks the turn as waiting, so the card is the one place
+   that can say who is asking — and the sheet shows one approval at a time, so it says how many more
+   are queued behind it too. Amber, not red: nothing has gone wrong. */
+.approval-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.approval-origin .tag {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.approval-origin .waiting {
+  color: var(--warn);
+}
 .deny-reason {
   width: 100%;
   margin-top: 12px;
