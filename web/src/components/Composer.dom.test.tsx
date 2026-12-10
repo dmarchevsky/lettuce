@@ -145,6 +145,25 @@ describe("the tray carries files as well as images", () => {
     expect(h.text(".attach-count")).toBe("1 image · 2 files");
   });
 
+  test("a write the route refuses is a line, not a chip", async () => {
+    // The scenario that matters is the one nobody can pre-check: the browser is
+    // happy with the file and the route is not. Nothing may be staged for a path
+    // that does not exist, because the message would then name a file no one can
+    // open — so the refusal is a line in the tray and the tray is otherwise empty.
+    const h = await composer(null, null, { cwd: "/work/agent-1" });
+    await settle();
+    const input = h.find("input.attach-input");
+    expect(input).not.toBeNull();
+    // No server in a DOM test, so the write cannot land: this is the refusal path.
+    const file = new File([new Uint8Array(16)], "notes.md", { type: "text/markdown" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await settle(() => input?.dispatchEvent(new window.Event("change", { bubbles: true })));
+    await settle();
+    expect(h.all(".attach-chip.file").length).toBe(0);
+    expect(h.find(".attach-error")?.textContent).toContain("notes.md");
+    expect(h.all(".attach-count").length).toBe(0);
+  });
+
   test("the picker is no longer image-only, so a phone offers Files", async () => {
     const h = await composer(null, null, { cwd: "/work/agent-1" });
     await settle();

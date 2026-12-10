@@ -346,7 +346,7 @@ export function Composer({
       const id = uploadIdRef.current;
       setUploads((current) => [
         ...current,
-        { id, name: file.name, bytes: file.size, percent: 0, asImage },
+        { id, name: plainFileName(file.name), bytes: file.size, percent: 0, asImage },
       ]);
       try {
         const answer = await uploadWorkspaceFile(
@@ -884,11 +884,14 @@ export function Composer({
                       className="attach-remove"
                       onClick={() => {
                         // Taking the picture back takes the copy of it too: it was
-                        // one pick, and a worker has no use for a lone copy.
+                        // one pick, and a worker has no use for a lone copy. Two
+                        // pasted screenshots share a name, so only the first copy
+                        // of that name goes, not every copy of it.
                         onAttachmentsChange(attachments.filter((_, i) => i !== index));
-                        onFilesChange(
-                          files.filter((item) => item.image !== true || item.name !== image.name),
+                        const at = files.findIndex(
+                          (item) => item.image === true && item.name === image.name,
                         );
+                        if (at >= 0) onFilesChange(files.filter((_, i) => i !== at));
                       }}
                       title={`Remove ${image.name}`}
                       aria-label={`Remove ${image.name}`}
@@ -899,10 +902,13 @@ export function Composer({
                 ))}
                 {files
                   .filter((file) => file.image !== true)
-                  .map((file) => (
+                  .map((file, index) => (
                     <span
                       className="attach-chip file"
-                      key={file.path}
+                      // Two picks of one file inside a second share its stamped path, so
+                      // the row is keyed by its place and dropped by identity.
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the stamped path is not unique
+                      key={`${index}:${file.path}`}
                       title={`${file.path} — the agent can open this or hand it to a worker`}
                     >
                       <Icon name="file" />
@@ -911,9 +917,7 @@ export function Composer({
                       <button
                         type="button"
                         className="attach-remove"
-                        onClick={() =>
-                          onFilesChange(files.filter((item) => item.path !== file.path))
-                        }
+                        onClick={() => onFilesChange(files.filter((item) => item !== file))}
                         title={`Remove ${file.name}`}
                         aria-label={`Remove ${file.name}`}
                       >
@@ -933,12 +937,12 @@ export function Composer({
                   </span>
                 ))}
                 {preparing ? <span className="attach-note">Adding…</span> : null}
-                {attachments.length > 0 || fileCount > 0 ? (
+                {trayImages > 0 || trayFiles > 0 ? (
                   <span
                     className="attach-count"
-                    title={`${attachments.length} of ${MAX_IMAGES_PER_MESSAGE} images · ${fileCount} of ${MAX_FILES_PER_MESSAGE} files`}
+                    title={`${trayImages} of ${MAX_IMAGES_PER_MESSAGE} images · ${trayFiles} of ${MAX_FILES_PER_MESSAGE} files`}
                   >
-                    {countLine(attachments.length, fileCount)}
+                    {countLine(trayImages, trayFiles)}
                   </span>
                 ) : null}
                 {attachErrors.map((line) => (
