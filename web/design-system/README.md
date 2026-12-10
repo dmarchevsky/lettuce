@@ -11,7 +11,7 @@ the same order, plus token definitions that no rule reads yet.
 | Every token and control, rendered | [`catalog.html`](catalog.html): open it in a browser, or render it (below) |
 | What the catalog does not show yet | `bun run design-audit --coverage` (styled classes it never uses, per surface) |
 | The rules of the look | the `lettuce-ui-conventions` skill (faces, rails, drawer, Settings, chip boxes) |
-| What is still hand-picked | `bun run check-tokens` (totals per surface), `bun run design-audit` (every value) |
+| What is hand-picked on purpose | `bun run check-tokens` (totals per surface), `bun run design-audit` (every value, with its reason) |
 
 ## The playbook points here
 
@@ -48,9 +48,9 @@ Two steps are not round, on purpose: **12.5px** is the rail-row scale the conven
 **16px** is the floor below which iOS Safari zooms a focused field. Glyph sizes are emoji and icons set
 as text; they are not reading text and stay off the type scale.
 
-## What the audit found
+## What the audit found (2026-12-10)
 
-Raw values outside `tokens.css` (`bun run design-audit`, 2026-12-10):
+What the first full audit measured, before the migration. Raw values outside `tokens.css`:
 
 | Category | Distinct | Uses | Note |
 |---|---|---|---|
@@ -58,24 +58,26 @@ Raw values outside `tokens.css` (`bun run design-audit`, 2026-12-10):
 | font-size | 17 | 136 | 12px (51), 13px (26), 14px (18) lead; five `em`/`rem` sizes in markdown and Pi files are relative on purpose or one-offs |
 | font-family | 1 | 8 | the mono stack → `--font-mono` |
 | spacing | 23 | 554 | the 2px steps 2–16 are 474 of them; 1/3/5/7/9px are optical nudges (60); 18–880px are layout sizes, not spacing |
-| radius | 4 | 9 | `4px` ×5, `2px` ×2, `3px`, `10px`: exceptions to "square everywhere" that have no name yet |
+| radius | 4 | 9 | `4px` ×5, `2px` ×2, `3px`, `10px`: exceptions to "square everywhere", now named (`--radius-control`, `--radius-bar`, `--radius-bar-large`, `--radius-pop`) |
 | shadow | 13 | 14 | four become elevation tokens; the send button's bevel and the `.link-dot.ok` halo stay their own |
 
-**Two bugs it surfaced**, both left alone here because this change moves no pixel:
+**Two bugs it surfaced**, both since fixed:
 
-- `.avatar-lib-del` uses `var(--danger)`, which no rule defines, so its background falls back to
-  nothing (the same bug the failure toast had; see the comment on `.toast.bad`). The fix is `var(--bad)`.
-- The git history sheet prints branch names in `.tag`, and `.tag::first-letter` capitalises a status
-  word, so `main` reads "Main" and `trip/itinerary` "Trip/itinerary". `.tag.type` exists to turn that
-  off for a name (provider types use it); the ref tags in `GitHistorySheet.tsx` should carry it.
+- `.avatar-lib-del` used `var(--danger)`, which no rule defines, so its background fell back to
+  nothing (the same bug the failure toast had; see the comment on `.toast.bad`). It paints
+  `var(--bad)` now, and `check-tokens` fails on an undefined custom property so it cannot come back.
+- The git history sheet printed branch names in `.tag`, and `.tag::first-letter` capitalises a status
+  word, so `main` read "Main" and `trip/itinerary` "Trip/itinerary". `.tag.type` turns that off, and
+  every name in a tag carries it: the git refs, the provider headers, the MCP tags, a slash command's
+  typed arguments — five sites, two of which the audit did not know about.
 
 **Not a token, on purpose:** the avatar palette (`web/src/lib/agent-tint.ts`). A chosen tint is stored,
 and the BFF accepts only a `#rrggbb` literal, so the sixteen tints are data. The catalog paints its
 swatches from that data rather than styling them.
 
-By surface, raw colour, font and spacing values (`bun run check-tokens`): conversation 293,
-navigation 159, shared controls 121, settings 75, the other panes 51, unplaced 6. Surfaces are read
-from each rule's first class (`scripts/lib/css-scan.ts`):
+By surface, every raw value the stylesheets still hand-pick (`bun run check-tokens`) is a
+**declared exception**: the debt is zero on all six surfaces. Surfaces are read from each rule's
+first class (`scripts/lib/css-scan.ts`), so a rule belongs to one surface and only one:
 
 | Surface | Families (examples) |
 |---|---|
@@ -85,23 +87,33 @@ from each rule's first class (`scripts/lib/css-scan.ts`):
 | shared | `.button`, `.field`, `.tag`, `.menu-row`, `.sheet`, `.toast`: the controls every surface is built from |
 | navigation | the rails, the switcher, the header band, the bottom bar |
 
-## Migration
+## What is hand-picked on purpose
 
-Not done here, so that this change could prove it moved nothing. One flow per surface, each moving
-its raw sizes and spacing onto the tokens and deciding its one-offs:
+A raw value is either **debt** (a token exists and the rule ignored it) or a **declared
+exception** (the system keeps it, and `scripts/lib/css-scan.ts` says why). Debt is zero
+everywhere; `check-tokens --strict --surface <name>` holds each surface there, and the
+playbook's `flow-check tokens` carries the flag for all six. `bun run design-audit` prints
+the 84 declared uses with their reasons:
 
-1. **Shared controls**: `.button`, `.field`, `.tag`, `.menu-row`, `.sheet`, `.link`. First, because
-   both surfaces are built from them.
-2. **Settings**: the section rules, the pane bar, the section chips and the Settings rail cells.
-   Most sections are built only from shared controls, so this step is small once step 1 lands.
-3. **Conversation transcript**: `.entry`, `.bubble`, `.md`, the steps and tool rails, the question card.
-4. **Composer and drawer**: `.composer*`, the working line, the queue, `.sidebar` and the conversation rows.
-5. **The other panes**: Files and its git sheets, Tasks, Runs, the Agent pane.
-6. **Navigation**: the rails, the switcher, the header band and the bottom bar.
-7. **Radius exceptions**: name each `4px` / `2px` / `3px` / `10px` radius or make it square.
+| Category | Declared | Why |
+|---|---|---|
+| colour | 0 | every colour is a token — including the three that sit over somebody's photograph rather than over the theme (`--on-image`, `--on-image-dim`, `--on-image-bg`) |
+| font-size | 7 | sizes relative to the markdown they sit in (`em`/`rem`): they scale with the prose, not the app |
+| font-family | 0 | |
+| spacing | 72 | optical nudges (3/5/7/9px) chosen against a 2px scale, and layout sizes that were never rhythm |
+| border-radius | 0 | the exceptions to "square everywhere" are named — `--radius-control`, `--radius-bar`, `--radius-bar-large`, `--radius-pop` — each with its reason beside it in `tokens.css` |
+| box-shadow | declared 5, reported 9 | focus rings and inset rules that paint a border rather than depth, the send button's bevel, and elevations that stay their own until a flow that can approve a visible change folds them into `--shadow-*` |
 
-When a surface reaches zero, the playbook's `flow-check tokens` gains
-`--strict --surface <name>` for it, so it stays there.
+Radii, shadows and font weights stay **advisory** in the gate (counted by the audit, not
+fatal): a focus ring is one-of-a-kind on purpose. Two rules are fatal wherever they appear:
+
+- a `var(--name)` nothing defines, because an invalid custom property silently drops the
+  declaration that used it — which is how `--danger` sat unpainted for a release;
+- for a surface named `--strict`, any raw value at all.
+
+And a token swap that changes what a rule paints is a design change, not a refactor:
+`bun scripts/css-equiv.ts --base <ref> [--head <ref>]` expands every token and compares the
+result, so "this commit moved no pixel" is a fact the machine checks.
 
 ## What the catalog shows
 
@@ -146,4 +158,7 @@ left to `ui-check`.
 - Token values in the catalog are read live from `tokens.css`, so they cannot drift.
 - A new control goes into the catalog in the flow that adds it (the playbook's `(ui)` checklist item).
   `design-audit --coverage` shows whether it did: a class the stylesheet gains and the catalog does not.
-- A new token is a cluster the audit shows, not a value someone liked.
+- A new token is a cluster the audit shows, not a value someone liked, and moving a rule
+  onto one is proved by `bun scripts/css-equiv.ts --base <ref>`: same pixels, or a design
+  change that says so.
+- `check-tokens` fails on a `var(--name)` nothing defines, wherever it appears.
