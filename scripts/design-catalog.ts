@@ -658,15 +658,19 @@ const scenes: Scene[] = [
     prepare: (page, origin) => agentSection(page, origin, "Memory"),
     specimens: [
       {
-        title: "The Memory pane: a tree with folders, counts and sizes",
+        title: "The Memory pane: folders, counts, and the file sizes inside them",
         from: "web/src/tabs/MemoryTab.tsx",
         note:
-          "the tree the agent's own memory builds: folders carry a count and stay open, a file carries " +
-          "its size. A file whose frame carries no `size` at all renders no size rather than `NaNk` — " +
-          "upstream always sends one, so that shape is proved by a test " +
-          "(`MemoryTab.dom.test.tsx`), not by this picture.",
+          "the tree the agent's own memory builds, opened with the pane's own “Expand all”: a folder " +
+          "carries the count of what is inside it, a file carries its size. A file whose frame carries " +
+          "no `size` at all renders no size rather than `NaNk` — upstream always sends one, so that " +
+          "shape is proved by a test (`MemoryTab.dom.test.tsx`), not by this picture.",
         wide: true,
-        run: (page) => outerHtml(page, ".pane"),
+        run: async (page) => {
+          await page.getByRole("button", { name: "Expand all" }).click();
+          await page.clock.runFor(500);
+          return outerHtml(page, ".pane");
+        },
       },
     ],
   },

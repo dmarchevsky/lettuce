@@ -108,7 +108,10 @@ the 84 declared uses with their reasons:
 One limit is worth saying out loud: an exception is declared by **category and value**, not by the
 selector that uses it, so a *new* `padding: 9px` in a migrated surface passes as the same decision
 rather than as a new one. It is the difference between "this nudge exists" and "this nudge belongs
-here", and the scanner does not yet know the second.
+here", and the scanner does not yet know the second. One level down it does know: a fallback inside
+`var(--x, …)` — even `var(--x, calc(1px + 2px))` — is unwrapped and counted, so a typo'd name
+cannot hide a raw value there, while a fallback nested deeper than that is past what the unwrap
+reads.
 
 Radii, shadows and font weights stay **advisory** in the gate (counted by the audit, not
 fatal): a focus ring is one-of-a-kind on purpose. Two rules are fatal wherever they appear:

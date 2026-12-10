@@ -2109,7 +2109,7 @@ nav.rail.rail-collapsed {
 
 /* The other half of that 16px: it exists so iOS Safari does not zoom the page on
    focus, which is a touch reason, and a desktop was paying it. At the desktop
-   breakpoint with a mouse the input drops to `--control-font`, the size every
+   breakpoint with a mouse the input drops to `--text-ui`, the size every
    other control in the app already wears — an input smaller than the app's own
    body text is not the point, an input larger than its own send button was.
    `(pointer: fine)` is what keeps a touch tablet at desktop width at 16px. */

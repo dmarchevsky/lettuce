@@ -103,7 +103,9 @@ describe("the generated half", () => {
         !own.has(name) &&
         !name.startsWith("ds-") &&
         !dynamic.some((prefix) => name.startsWith(prefix)) &&
-        !components.includes(name),
+        // A class token in a component, not a substring of a longer name: renaming a rule
+        // to `pi-card-saidth` must not look like the old `pi-card-said` still being used.
+        !new RegExp(`[^\\w-]${name}[^\\w-]`).test(components),
     );
     expect(orphans).toEqual([]);
   });

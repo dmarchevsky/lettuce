@@ -13,7 +13,12 @@
  * bundler passes custom properties through untouched, and this way the proof needs no
  * build and points at the file a reviewer can read.
  *
- * Usage: bun scripts/css-equiv.ts [--base <ref>] [--head <ref|worktree>]
+ * Usage: bun scripts/css-equiv.ts [--base <ref>] [--head <ref|worktree>] [--expect <n>]
+ *
+ * `--expect <n>` states the other claim a migration makes: not "nothing moved" but "exactly
+ * `n` rules paint something new now". A flow allowed to move two sizes runs `--expect 2`, and
+ * a stylesheet that vanished, appeared or lost a condition counts toward that number — the
+ * flag narrows what is allowed, it never allows something the plain comparison would fail.
  *
  * `--base` defaults to the tag `tokens-before` when the branch has one — the revision
  * marked before the first migration commit, so a flow's visible fixes do not show up
@@ -253,14 +258,15 @@ function ruleAround(css: string, at: number): string {
   const open = css.lastIndexOf("{", at);
   const close = css.indexOf(";", at);
   if (open < 0 || close < 0) return "";
-  const selector =
-    css.slice(Math.max(0, css.lastIndexOf("}", open) + 1), open).split(/[{>]/)[0] ?? "";
+  const before = css.slice(Math.max(0, css.lastIndexOf("}", open) + 1), open);
+  const selector = (before.split("}").pop() ?? before).split(/[{>]/)[0] ?? "";
   return `${selector.trim() || "?"} { ${css.slice(open + 1, close + 1)} }`;
 }
 for (const before of atBase) {
   const after = atHead.find((f) => f.path === before.path && f.by === before.by);
   if (!after) {
     console.log(`  − ${before.path}: removed`);
+    changedRules.add(`${before.path} removed`);
     diffs++;
     continue;
   }
@@ -300,6 +306,13 @@ for (const before of atBase) {
   }
   if (shown > 8) console.log(`      … and ${shown - 8} more in this file under this condition`);
   if (shown) fileDiffs++;
+}
+for (const after of atHead) {
+  if (!atBase.some((f) => f.path === after.path && f.by === after.by)) {
+    console.log(`  + ${after.path}${after.by === "default" ? "" : ` [${after.by}]`}: added`);
+    changedRules.add(`${after.path} added`);
+    diffs++;
+  }
 }
 for (const path of identical) console.log(`  = ${path}: identical once every token is expanded`);
 

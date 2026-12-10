@@ -231,7 +231,7 @@ const SPACING_PROPS =
 function unwrapFallbacks(value: string): string {
   let out = value;
   for (let guard = 0; guard < 6; guard++) {
-    const next = out.replace(/var\(\s*--[a-z0-9_-]+\s*,\s*([^()]*|var\([^()]*\)[^()]*)\)/gi, "$1");
+    const next = out.replace(/var\(\s*--[a-z0-9_-]+\s*,\s*([^()]*(?:\([^()]*\)[^()]*)*)\)/gi, "$1");
     if (next === out) break;
     out = next;
   }
