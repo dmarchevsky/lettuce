@@ -172,7 +172,11 @@ import {
   ContextSizeStore,
   contextBudget,
 } from "./session/context-size.ts";
-import { ContextWatchdog, effectiveContextLimit } from "./session/context-watchdog.ts";
+import {
+  ContextWatchdog,
+  conversationOwnWindow,
+  effectiveContextLimit,
+} from "./session/context-watchdog.ts";
 import { WORKSPACE_ROOT, workspaceViolation } from "./session/protocol.ts";
 import { SessionRegistry, type SessionUser } from "./session/registry.ts";
 import { StepLimitWatchdog } from "./session/step-limit-watchdog.ts";
@@ -337,6 +341,19 @@ function handleFrame(frame: WsProtocolMessage): void {
   contextWatchdog?.observe(frame);
   stepLimitWatchdog?.observe(frame);
   if (frame.type === "runtime_start_response") sizeConversationOnSight(frame);
+  if (frame.type === "update_model_response" && frame.success === true) {
+    // A switch is the one moment a scope's window is known to be the *previous*
+    // model's: upstream either preserves it or writes the new model's raw size,
+    // never the window our arithmetic aims compaction at. Fire-and-forget like the
+    // sizing pass above — a slow engine costs a round-trip, never the switch.
+    const runtime = frame.runtime as { agent_id?: unknown; conversation_id?: unknown } | undefined;
+    const agentId = typeof runtime?.agent_id === "string" ? runtime.agent_id : null;
+    const conversationId =
+      typeof runtime?.conversation_id === "string" ? runtime.conversation_id : null;
+    if (agentId) {
+      void contextSizer.retuneAfterModelSwitch(agentId, conversationId).catch(() => false);
+    }
+  }
   const sightUpdate = providerSight.observe(frame);
   // After the mirror saw the whole list: browsers do not get what was unticked.
   registry.handleUpstreamFrame(filterServedModels(frame, modelCaps.hiddenModels()));
@@ -1923,6 +1940,7 @@ app.get("/api/context-size", async (c) => {
         typedAgent: contextSizes.get(`agent:${agentId}`),
         typedConversation: conversationId ? contextSizes.get(`conv:${conversationId}`) : null,
         declared,
+        conversationOwnsWindow: conversationOwnWindow(conversation?.conversation ?? null) !== null,
       }),
     );
   } catch (error) {
@@ -1973,8 +1991,8 @@ app.put("/api/context-size", async (c) => {
         );
       }
     }
-    const output = await contextSizer.setSize(scope, tokens, handle);
-    return c.json({ output });
+    const { output, written } = await contextSizer.setSize(scope, tokens, handle);
+    return c.json({ output, written });
   } catch (error) {
     return c.text(errorMessage(error), 502);
   }

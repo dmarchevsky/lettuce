@@ -38,9 +38,9 @@ export function useContextSize(
   const setSize = useCallback(
     async (tokens: number | null, scope: "agent" | "conversation") => {
       if (!agentId) throw new Error("No agent is open");
-      const output = await saveContextSize({ agentId, conversationId, scope, tokens });
+      const saved = await saveContextSize({ agentId, conversationId, scope, tokens });
       await refresh();
-      return output;
+      return saved;
     },
     [agentId, conversationId, refresh],
   );
