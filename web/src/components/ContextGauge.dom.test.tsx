@@ -33,8 +33,15 @@ const accounting = (over: Partial<ContextAccounting> = {}): ContextAccounting =>
   typed: { agent: null, conversation: 262_144 },
   typedScope: "conversation",
   automatic: { context: 262_144, compactAt: 225_280 },
+  conversationOwnsWindow: true,
   mismatch: null,
   ...over,
+});
+
+/** The shape one save answers with; `written: false` is the app-server refusing. */
+const saved = (written = true) => ({
+  output: written ? "Context window set." : "refused",
+  written,
 });
 
 const limit = { tokens: 241_664, source: "conversation" as const };
@@ -92,7 +99,7 @@ describe("ContextSheet", () => {
         processing={false}
         onSetSize={async (tokens, scope) => {
           sizes.push({ tokens, scope });
-          return "ok";
+          return saved();
         }}
         onSaved={() => {}}
         onClose={() => {}}
@@ -113,9 +120,13 @@ describe("ContextSheet", () => {
     expect(sizes).toEqual([{ tokens: 262_144, scope: "conversation" }]);
   });
 
-  test("a window that only compacts early is said plainly, with no verb", async () => {
-    // The other direction is context left on the table, not a conversation
-    // headed for an error, and it gets no button.
+  test("a window that only compacts early is said plainly — and is fixable too", async () => {
+    // The other direction is context left on the table rather than a conversation
+    // headed for an error, so it keeps its unhurried words. It used to carry no
+    // verb on the theory that such a window was always chosen; after a model
+    // switch it is what every switched conversation has, and the operator had no
+    // way out short of retyping a number that was already right.
+    const sizes: Array<{ tokens: number | null; scope: "agent" | "conversation" }> = [];
     const h = await mount(
       <ContextSheet
         usage={usage(100_000)}
@@ -126,14 +137,122 @@ describe("ContextSheet", () => {
           mismatch: { window: 107_520, refusedAt: 229_376, engineAt: 91_136, armedLate: false },
         })}
         processing={false}
-        onSetSize={async () => "ok"}
+        onSetSize={async (tokens, scope) => {
+          sizes.push({ tokens, scope });
+          return saved();
+        }}
         onSaved={() => {}}
         onClose={() => {}}
       />,
     );
     expect(h.find(".ctx-hint.warn")).toBeNull();
-    expect(h.byText("Fix the window")).toBeNull();
     expect(h.text(".ctx-hint:not(.warn)")).toContain("gives up context sooner");
+    const fix = h.button("Fix the window");
+    expect(fix).not.toBeNull();
+    await settle(() => click(fix as HTMLButtonElement));
+    expect(sizes).toEqual([{ tokens: 262_144, scope: "conversation" }]);
+  });
+
+  test("fixing a declared size records it as yours, and says so by its own label", async () => {
+    // **Fix the window** has one write available — the one that stores a size — so on
+    // a size that came from the declaration it stores that same number as the
+    // operator's. The value does not move; what changes is that the sheet now offers
+    // **Use automatic** to hand it back, which is only honest if the label changed
+    // with it. Pinned because it is a write, not a re-render.
+    const sizes: Array<{ tokens: number | null; scope: "agent" | "conversation" }> = [];
+    const h = await mount(
+      <ContextSheet
+        usage={usage(100_000)}
+        limit={{ tokens: 107_520, source: "conversation" }}
+        accounting={accounting({
+          window: 107_520,
+          compactAt: 91_136,
+          source: "declared",
+          typed: { agent: null, conversation: null },
+          typedScope: "conversation",
+          mismatch: { window: 107_520, refusedAt: 229_376, engineAt: 91_136, armedLate: false },
+        })}
+        processing={false}
+        onSetSize={async (tokens, scope) => {
+          sizes.push({ tokens, scope });
+          return saved();
+        }}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(h.text(".ctx-hint:not(.warn)")).toContain("gives up context sooner");
+    await settle(() => click(h.button("Fix the window") as HTMLButtonElement));
+    // The declared number, at the scope that owns the window — not the agent's.
+    expect(sizes).toEqual([{ tokens: 262_144, scope: "conversation" }]);
+  });
+
+  test("a size editor opens on the scope that owns the number shown", async () => {
+    // A conversation carrying its own window ignores the agent's size entirely, so
+    // opening the editor on the agent is a save that cannot change anything it sees.
+    const owned = await mount(
+      <ContextSheet
+        usage={usage(100_000)}
+        limit={limit}
+        accounting={accounting({
+          conversationOwnsWindow: true,
+          typed: { agent: 262_144, conversation: null },
+        })}
+        processing={false}
+        onSetSize={async () => saved()}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settle(() => click(owned.find(".kv-tap") as HTMLElement));
+    expect(owned.find('[aria-pressed="true"]')?.textContent).toContain("This conversation only");
+    expect(owned.text(".ctx-hint")).toContain("carries its own window");
+
+    const inherited = await mount(
+      <ContextSheet
+        usage={usage(100_000)}
+        limit={limit}
+        accounting={accounting({
+          conversationOwnsWindow: false,
+          typed: { agent: 262_144, conversation: null },
+          typedScope: "agent",
+        })}
+        processing={false}
+        onSetSize={async () => saved()}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settle(() => click(inherited.find(".kv-tap") as HTMLElement));
+    expect(inherited.find('[aria-pressed="true"]')?.textContent).toContain(
+      "All of this agent's conversations",
+    );
+    // Half the scenario is naming, not selecting: the sheet has to say whose number
+    // this is, or the two scope rows are a coin flip.
+    expect(inherited.text(".ctx-hint")).toContain("the agent's size");
+  });
+
+  test("a size stored without its window is a failure, not a green line", async () => {
+    const h = await mount(
+      <ContextSheet
+        usage={usage(100_000)}
+        limit={limit}
+        accounting={accounting()}
+        processing={false}
+        onSetSize={async () => ({
+          output: "Context size stored, but the window could not be written.",
+          written: false,
+        })}
+        onSaved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settle(() => click(h.find(".kv-tap") as HTMLElement));
+    await settle(() => click(h.button("Save") as HTMLButtonElement));
+    // The editor stays open — the size did not take — and says so where the save
+    // was pressed, in the failure tone the sheet already has.
+    expect(h.text(".limit-edit .small.bad")).toContain("could not be written");
+    expect(h.find(".limit-edit .button")).not.toBeNull();
   });
 
   test("with the window in force there is no alarm and no verb", async () => {
@@ -143,7 +262,7 @@ describe("ContextSheet", () => {
         limit={limit}
         accounting={accounting()}
         processing={false}
-        onSetSize={async () => "ok"}
+        onSetSize={async () => saved()}
         onSaved={() => {}}
         onClose={() => {}}
       />,

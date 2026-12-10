@@ -166,6 +166,34 @@ describe("accounting", () => {
     expect(a.compactAt).toBe(111_616);
   });
 
+  test("LET-35: a stale window from the model it switched away from reads exactly like this", () => {
+    // The screenshot: size 262 144 "set by you", output 32 000, "Compacts at
+    // 91 904", "gives up context sooner than it has to" — and no verb. The only
+    // window that produces those numbers is 108 288, the window a 128 000-token
+    // model implies; solving it back is how the bug was named before it was fixed.
+    const ticket = { contextWindow: 262_144, maxTokens: 32_000 };
+    const a = accounting({
+      limit: 108_288,
+      typedAgent: null,
+      typedConversation: 262_144,
+      declared: ticket,
+      conversationOwnsWindow: true,
+    });
+    expect(a).toMatchObject({ context: 262_144, source: "typed", maxOutput: 32_000 });
+    expect(a.compactAt).toBe(91_904);
+    expect(a.context - a.compactAt).toBe(170_240);
+    expect(a.mismatch).toEqual({
+      window: 108_288,
+      refusedAt: 230_144,
+      engineAt: 91_904,
+      armedLate: false,
+    });
+    expect(a.conversationOwnsWindow).toBe(true);
+    // and the window it should have been, which is what the switch now writes:
+    expect(harnessWindow(262_144, 32_000)).toBe(242_432);
+    expect(upstreamThreshold(242_432)).toBe(226_048);
+  });
+
   test("a typed size wins and shows what automatic would have been", () => {
     const a = accounting({
       limit: harnessWindow(131_072, 32_768),
@@ -319,6 +347,7 @@ describe("ContextSizer, conversation scope", () => {
     agent?: Record<string, unknown> | null;
     conversation?: Record<string, unknown> | null;
     caps?: Record<string, ModelWindowCaps>;
+    refuseWrites?: boolean;
   }) {
     const written: string[] = [];
     const upstream = {
@@ -335,7 +364,9 @@ describe("ContextSizer, conversation scope", () => {
           conversation_id?: string;
         };
         written.push(`${runtime.conversation_id ?? runtime.agent_id} ${command.args}`);
-        return { success: true, output: "ok" };
+        return opts.refuseWrites
+          ? { success: false, output: "Context window must be at least 30000 tokens." }
+          : { success: true, output: "ok" };
       },
     } as unknown as SizerUpstream;
     const dir = mkdtempSync(join(tmpdir(), "context-sizer-conv-"));
@@ -470,5 +501,310 @@ describe("ContextSizeStore", () => {
     // An unreadable file is nothing typed, not a crash at boot.
     writeFileSync(file, "{ nope");
     expect(new ContextSizeStore(file).all()).toEqual({});
+  });
+
+  test("remembers the windows it wrote, in the same file, without losing the sizes", () => {
+    // The record is what makes a model switch safe: a window this BFF wrote may be
+    // re-tuned, one it cannot claim may not be. It lives beside the sizes so one
+    // file is the whole memory, and the flat shape stays readable by an older BFF.
+    const dir = mkdtempSync(join(tmpdir(), "context-size-written-"));
+    const file = join(dir, "context-size.json");
+    const store = new ContextSizeStore(file);
+    store.set("conv:c1", 262_144);
+    store.rememberWindow("conv:c1", 242_432);
+    const again = new ContextSizeStore(file);
+    expect(again.get("conv:c1")).toBe(262_144);
+    expect(again.writtenGet("conv:c1")).toBe(242_432);
+    expect(again.writtenGet("agent:a1")).toBeNull();
+  });
+});
+
+describe("ContextSizer, model switch", () => {
+  /**
+   * The ticket's own numbers. `model/old` declares 128 000 with a 32 000 output, so
+   * the conversation was sized to the 108 288-token window whose threshold lands on
+   * 91 904; `model/new` declares 262 144 with the same output. Switching left the
+   * conversation compacting at 91 904 out of a 262 144 "context size", which is
+   * what the operator saw and could not change.
+   */
+  const caps = {
+    "model/old": { contextWindow: 128_000, maxTokens: 32_000 },
+    "model/new": { contextWindow: 262_144, maxTokens: 32_000 },
+  };
+
+  function switchHarness(opts: {
+    conversation: Record<string, unknown> | null;
+    agent?: Record<string, unknown> | null;
+    refuseWrites?: boolean;
+  }) {
+    const written: Array<{ scope: string; args: string }> = [];
+    const upstream = {
+      isReady: () => true,
+      async request(command: Record<string, unknown>) {
+        if (command.type === "agent_retrieve") {
+          return { success: true, agent: opts.agent ?? null };
+        }
+        if (command.type === "conversation_retrieve") {
+          return { success: true, conversation: opts.conversation };
+        }
+        const runtime = (command.runtime ?? {}) as {
+          agent_id?: string;
+          conversation_id?: string;
+        };
+        written.push({
+          scope: `${runtime.conversation_id ?? runtime.agent_id}`,
+          args: `${command.args}`,
+        });
+        return opts.refuseWrites
+          ? { success: false, output: "the app-server said no" }
+          : { success: true, output: "ok" };
+      },
+    } as unknown as SizerUpstream;
+    const dir = mkdtempSync(join(tmpdir(), "context-sizer-switch-"));
+    const store = new ContextSizeStore(join(dir, "sizes.json"));
+    const logs: string[] = [];
+    return {
+      store,
+      written,
+      logs,
+      sizer: new ContextSizer({ upstream, caps: () => caps, log: (m) => logs.push(m) }, store),
+    };
+  }
+
+  test("a switch re-derives the window this BFF wrote", async () => {
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
+    });
+    // Ours because the record says it is: the sizing that put 108 288 here went
+    // through this BFF, and it wrote down the number it wrote.
+    h.store.rememberWindow("conv:c1", 108_288);
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(true);
+    expect(h.written).toEqual([{ scope: "c1", args: "242432 --override" }]);
+    expect(h.store.writtenGet("conv:c1")).toBe(242_432);
+    // …and the numbers the sheet will show agree with each other now.
+    const shown = accounting({
+      limit: 242_432,
+      typedAgent: null,
+      typedConversation: null,
+      declared: caps["model/new"],
+    });
+    expect(shown.compactAt).toBe(226_048);
+    expect(shown.mismatch).toBeNull();
+  });
+
+  test("a window this BFF wrote is retuned on the next switch, from its record", async () => {
+    // The record is what makes a switch safe without guessing: the window in force
+    // is one this BFF wrote under some model, and it says so itself.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    h.store.rememberWindow("conv:c1", 108_288);
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(true);
+    expect(h.written).toEqual([{ scope: "c1", args: "242432 --override" }]);
+    expect(h.store.writtenGet("conv:c1")).toBe(242_432);
+  });
+
+  test("a window nobody can account for is left alone and said", async () => {
+    // 100 000 is no model's window and no size this BFF holds: it is the shape of a
+    // measured slot, and a switch may not decide that number is wrong. The sheet
+    // carries the disagreement from here, with the verb beside it.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 100_000 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+    expect(h.logs.join(" ")).toContain("cannot claim");
+  });
+
+  test("an overstated size over a window that is not ours stays where it is", async () => {
+    // The case the widen shortcut was written for and taken out over: the operator
+    // typed 262 144 — which may be a fact about a big slot, or a mistake over a slot
+    // that gives 128 000 — and the window in force is the old model's. Widening here
+    // is only right in the first reading, and refusing requests is not a safe thing
+    // to guess about, so the switch leaves it and the sheet says what disagrees.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    // The typed size with no window record beside it — the world before this feature
+    // existed, and the only world where a coincidence could be mistaken for ours.
+    h.store.set("conv:c1", 262_144);
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+    expect(h.store.get("conv:c1")).toBe(262_144);
+  });
+
+  test("a hand-set size survives the switch that follows it", async () => {
+    // The size is a fact about the server's slot, not about the model: typing 128 000
+    // and then switching models must not quietly raise what every request has to
+    // fit. The window the size implies is already in force — which is also what the
+    // BFF's own record says — so the switch has nothing it may change.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    await h.sizer.setSize(
+      { kind: "conversation", agentId: "a1", conversationId: "c1" },
+      128_000,
+      "model/old",
+    );
+    h.written.length = 0;
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+    expect(h.store.get("conv:c1")).toBe(128_000);
+  });
+
+  test("a switch that wrote the raw declared window is corrected", async () => {
+    // Upstream's other outcome: the new model's catalog number written where a
+    // derived window belongs, which arms compaction past the last prompt that
+    // fits. The size it stands for is the declaration, so nothing is recorded.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 262_144 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(true);
+    expect(h.written).toEqual([{ scope: "c1", args: "242432 --override" }]);
+  });
+
+  test("a window bigger than the new model implies is left alone", async () => {
+    // The dangerous direction: a bigger window is the shape of a measured slot, and
+    // overwriting one with a declaration is how every request starts getting refused.
+    // A switch says the old model is gone; it does not say the server is bigger.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/old", context_window_limit: 242_432 },
+      agent: { id: "a1", model: "model/old" },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+  });
+
+  test("a conversation that inherits its agent's window is not re-sized", async () => {
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new" },
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+  });
+
+  test("a switch to a model nothing declares is reported, not guessed at", async () => {
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/unknown", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/unknown" },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+    expect(h.logs.join(" ")).toContain("cannot price");
+  });
+
+  test("an agent-scoped switch retunes the agent", async () => {
+    const h = switchHarness({
+      conversation: null,
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 262_144 } },
+    });
+    // The raw case, which is what a switch actually leaves behind: upstream wrote the
+    // new model's declaration itself, and a declaration is a size in a window's place.
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(true);
+    expect(h.written).toEqual([{ scope: "default", args: "242432 --override" }]);
+  });
+
+  test("an agent switch widens only from its own record too", async () => {
+    const h = switchHarness({
+      conversation: null,
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
+    });
+    // The same window as above, but unrecorded: nothing says this number is ours.
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(false);
+    expect(h.written).toEqual([]);
+    h.store.rememberWindow("agent:a1", 108_288);
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(true);
+    expect(h.written).toEqual([{ scope: "default", args: "242432 --override" }]);
+  });
+
+  test("a window that matches another model's window is not taken for ours", async () => {
+    // The shortcut this rule refuses: 108 288 is `model/old`'s window, so it *looks*
+    // like our own write from before the record existed. But the mismatch only exists
+    // because the size now in force is bigger than that window — which is also the
+    // shape of an overstated size over a smaller real slot, and from here the two are
+    // the same number. Widening that turns a conversation that compacts early into one
+    // whose requests are refused, so it waits for the verb a human presses.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+    expect(h.logs.join(" ")).toContain("cannot claim");
+  });
+
+  test("an agent switch leaves a hand-set agent window alone", async () => {
+    // 300 000 is above any window these declarations imply, which is the shape of a
+    // slot somebody measured. A conversation's switch never reaches the agent, and
+    // an agent's own switch may not overwrite that number either.
+    const h = switchHarness({
+      conversation: null,
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 300_000 } },
+    });
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "default")).toBe(false);
+    expect(h.written).toEqual([]);
+  });
+
+  test("a conversation switch leaves the agent's window alone", async () => {
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 100_000 },
+      agent: { id: "a1", model: "model/old", model_settings: { context_window_limit: 300_000 } },
+    });
+    // The conversation's own window is not attributable, and the agent is not this
+    // switch's business even though its window matches nothing its model implies.
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+  });
+
+  test("a switch never adopts the old model's window as a size the operator set", async () => {
+    // Adoption is for a window that predates this feature. On a switch the previous
+    // model fully explains the number, and freezing it would freeze the exact value
+    // the switch just invalidated.
+    const h = switchHarness({
+      conversation: null,
+      agent: { id: "a1", model: "model/new", model_settings: { context_window_limit: 108_288 } },
+    });
+    await h.sizer.retuneAfterModelSwitch("a1", "default");
+    expect(h.store.get("agent:a1")).toBeNull();
+  });
+
+  test("a refused window write is not a success", async () => {
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+      refuseWrites: true,
+    });
+    const saved = await h.sizer.setSize(
+      { kind: "conversation", agentId: "a1", conversationId: "c1" },
+      262_144,
+      "model/new",
+    );
+    expect(saved.written).toBe(false);
+    expect(saved.output).toContain("could not be written");
+    expect(h.store.writtenGet("conv:c1")).toBeNull();
+    // The size is still stored — the sheet shows it, and its own line says the two
+    // disagree. What is no longer possible is calling this a save that worked.
+    expect(h.store.get("conv:c1")).toBe(262_144);
+  });
+
+  test("a write that lands is the window remembered for the next switch", async () => {
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    const saved = await h.sizer.setSize(
+      { kind: "conversation", agentId: "a1", conversationId: "c1" },
+      131_072,
+      "model/new",
+    );
+    expect(saved.written).toBe(true);
+    expect(h.store.writtenGet("conv:c1")).toBe(harnessWindow(131_072, 32_000));
   });
 });

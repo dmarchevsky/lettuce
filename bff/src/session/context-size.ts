@@ -177,6 +177,13 @@ export interface ContextAccounting {
   typedScope: "agent" | "conversation" | null;
   /** What the declaration would have produced, when an override is in force. */
   automatic: { context: number; compactAt: number } | null;
+  /**
+   * Does the **conversation** carry the window these numbers were read from? When
+   * it does, an agent-scope size cannot change what this sheet shows — which is
+   * why it decides the scope the size editor opens on. It is the third reason a
+   * number can disagree with the window in force, after `typed` and `declared`.
+   */
+  conversationOwnsWindow: boolean;
   /** Non-null when the window in force is not the one these numbers imply. */
   mismatch: ContextMismatch | null;
 }
@@ -192,6 +199,8 @@ export function accounting(input: {
   typedAgent: number | null;
   typedConversation: number | null;
   declared: ModelWindowCaps | null;
+  /** Whether the conversation itself carries the window `limit` came from. */
+  conversationOwnsWindow?: boolean;
 }): ContextAccounting {
   const typed = input.typedConversation ?? input.typedAgent;
   const source: ContextSource = typed !== null ? "typed" : input.declared ? "declared" : "default";
@@ -244,6 +253,7 @@ export function accounting(input: {
     window: source === "default" ? input.limit : harnessWindow(context, maxOutput),
     typed: { agent: input.typedAgent, conversation: input.typedConversation },
     automatic,
+    conversationOwnsWindow: input.conversationOwnsWindow === true,
   };
 }
 
@@ -305,9 +315,23 @@ export function handSetWindow(inForce: number, declared: ModelWindowCaps | null)
  * absent where the number comes from the model's declaration. Ours, not
  * upstream's: the field upstream stores is the window, which is derived, and
  * the raw size it was computed from would be lost on the next caps change.
+ *
+ * Alongside the sizes it remembers **the last window this BFF wrote per scope**.
+ * That record is what makes a window attributable: a model switch may re-tune a
+ * window it knows it wrote, and must leave alone one it cannot prove — a size the
+ * server really gives less is exactly the value a well-meant rewrite would break.
+ * It is a memory, not a ledger: lose it and the worst case is today's behaviour,
+ * a switch leaving a window it cannot claim where it is.
+ *
+ * On disk the typed sizes stay the flat shape (one number per scope key) and the
+ * windows live under one reserved key, so a file written by this version is read
+ * unchanged by an older one.
  */
+const WRITTEN_KEY = "writtenWindows";
+
 export class ContextSizeStore {
   private sizes = new Map<string, number>();
+  private written = new Map<string, number>();
 
   constructor(
     private readonly filePath: string,
@@ -317,7 +341,17 @@ export class ContextSizeStore {
     try {
       const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const record = parsed as Record<string, unknown>;
+        const windows = record[WRITTEN_KEY];
+        const windowEntries =
+          windows && typeof windows === "object" && !Array.isArray(windows)
+            ? Object.entries(windows as Record<string, unknown>)
+            : [];
+        for (const [key, value] of windowEntries) {
+          if (typeof value === "number" && value > 0) this.written.set(key, value);
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === WRITTEN_KEY) continue;
           if (typeof value === "number" && value > 0) this.sizes.set(key, value);
         }
       }
@@ -341,8 +375,28 @@ export class ContextSizeStore {
     this.persist();
   }
 
+  /** The window this BFF last wrote for a scope; null when it never wrote one. It
+   * grows with the typed sizes above and for the same reason: nothing in the protocol
+   * says a conversation was deleted, so there is no moment to forget it at. */
+  writtenGet(key: string): number | null {
+    return this.written.get(key) ?? null;
+  }
+
+  rememberWindow(key: string, tokens: number): void {
+    if (this.written.get(key) === tokens) return;
+    this.written.set(key, tokens);
+    this.persist();
+  }
+
   private persist(): void {
-    const snapshot = JSON.stringify(Object.fromEntries(this.sizes), null, 2);
+    const snapshot = JSON.stringify(
+      {
+        ...Object.fromEntries(this.sizes),
+        ...(this.written.size > 0 ? { [WRITTEN_KEY]: Object.fromEntries(this.written) } : {}),
+      },
+      null,
+      2,
+    );
     try {
       const temp = `${this.filePath}.tmp`;
       writeFileSync(temp, snapshot);
@@ -609,10 +663,17 @@ export class ContextSizer {
   }
 
   /**
-   * Store (or clear) the size the operator typed and write the window it
-   * implies. Returns letta-code's own confirmation line.
+   * Store (or clear) the size the operator typed and write the window it implies.
+   * `output` is letta-code's own confirmation line; `written` says whether a
+   * window actually landed, because a size stored without its window changes
+   * nothing the sheet shows — and a save that quietly did nothing is the exact
+   * thing this control has been blamed for.
    */
-  async setSize(scope: SizeScope, tokens: number | null, handle: string | null): Promise<string> {
+  async setSize(
+    scope: SizeScope,
+    tokens: number | null,
+    handle: string | null,
+  ): Promise<{ output: string; written: boolean }> {
     this.sizes.set(scopeKey(scope), tokens);
     const size = this.sizeFor(scope, handle);
     if (!size) throw new Error("Nothing declares this model's context size");
@@ -620,7 +681,199 @@ export class ContextSizer {
     const written = await this.serialize(() =>
       this.write(scope, harnessWindow(size.context, caps?.maxTokens)),
     );
-    return written ?? "Context size stored, but the window could not be written.";
+    return {
+      output: written ?? "Context size stored, but the window could not be written.",
+      written: written !== null,
+    };
+  }
+
+  /**
+   * A model switch just landed on this scope: make its window follow the model now
+   * in force. Upstream owns `update_model` and neither of its outcomes is the
+   * window we derive — for a different handle it **preserves** the old window
+   * (`letta-code src/agent/model.ts:379-387`) or writes the new model's **raw**
+   * catalog number (`src/agent/modify.ts:486-503`) — so a conversation switched
+   * from a 128k model to a 262k one kept compacting at the old model's point,
+   * which is [LET-35]. We do not patch upstream; we re-tune what we relayed.
+   *
+   * Two windows are rewritten, and only two. One **smaller** than the window the
+   * size now in force implies — provably only leaving room on the table, which is
+   * what a stale previous model's window always is. And one **equal to a raw
+   * declaration**: that is what upstream itself writes on a switch, a size sitting
+   * where a window belongs, armed to compact past the last prompt that fits. Both
+   * have to name themselves as a value this app or upstream created — see
+   * `retunableOnSwitch` — and a window bigger than anything here implies is never
+   * touched: that shape is a measured slot, and overwriting one is how a working
+   * agent starts having every request refused.
+   *
+   * Which means the automatic re-tune is honest and partial. A window that predates
+   * this record and matches no model still declared cannot be told from a measured
+   * slot from here, so it is reported, not rewritten, and the Context sheet now says
+   * that disagreement out loud in **both** directions with the verb beside it. The
+   * conversation in the ticket is fixed either by its next switch (if its old model
+   * is still declared) or by one press of that verb — which is itself the fix for
+   * what made "no matter what I set" feel hopeless: the verb did not exist for the
+   * direction its numbers were wrong in.
+   *
+   * A conversation with no window of its own is left to the agent scope: it inherits,
+   * and on a conversation switch the agent's model has not changed, so the window it
+   * inherits is still the right one. Writing here would pin it to today's answer.
+   */
+  async retuneAfterModelSwitch(agentId: string, conversationId: string | null): Promise<boolean> {
+    if (!this.deps.upstream.isReady()) return false;
+    return this.serialize(async () => {
+      const agent = await this.deps.upstream
+        .request<AgentRetrieveResponseMessage>(
+          {
+            type: "agent_retrieve",
+            request_id: `bff-sizer-switch-${randomUUID()}`,
+            agent_id: agentId,
+          },
+          15_000,
+        )
+        .then((r) => (r.success ? recordOf(r.agent) : null))
+        .catch(() => null);
+      // An **agent** switch only. A conversation switch leaves the agent alone: the
+      // agent's model did not change, so the window it owns (and that a conversation
+      // without one inherits) is still the window its model implies, and re-tuning it
+      // from a conversation's switch is how you would clobber a measured slot.
+      if (!conversationId || conversationId === "default") {
+        return agent ? await this.switchAgent(agent as { id: string }) : false;
+      }
+      const conversation = await this.deps.upstream
+        .request<ConversationRetrieveResponseMessage>(
+          {
+            type: "conversation_retrieve",
+            request_id: `bff-sizer-switch-${randomUUID()}`,
+            conversation_id: conversationId,
+          },
+          15_000,
+        )
+        .then((r) => (r.success ? recordOf(r.conversation) : null))
+        .catch(() => null);
+      if (!conversation) return false;
+      return this.switchConversation((agent ?? { id: agentId }) as { id: string }, conversation);
+    });
+  }
+
+  /** The agent half of `retuneAfterModelSwitch`, under the same attribution rule. */
+  private async switchAgent(agent: { id: string }): Promise<boolean> {
+    const scope: SizeScope = { kind: "agent", agentId: agent.id };
+    const key = scopeKey(scope);
+    const handle = agentModelHandle(agent);
+    const caps = this.capsFor(handle);
+    const size = this.sizeFor(scope, handle);
+    if (!size) return false;
+    const inForce = effectiveContextLimit(agent, null);
+    const want = harnessWindow(size.context, caps?.maxTokens);
+    this.compactPoints.set(key, firstBadPoint(inForce, size.context, caps?.maxTokens ?? null));
+    // Deliberately not `sizeAgent`: that path may write in either direction because
+    // a caps save owns the value it is moving. A switch owns nothing it cannot name,
+    // so it gets the conversation rule — and no adoption either, which would freeze
+    // the very number this switch just invalidated and call it the operator's.
+    if (!this.retunableOnSwitch(key, inForce, want, caps)) return false;
+    this.deps.log(
+      `context sizing: ${key} switched to ${handle ?? "an unnamed model"} carrying a` +
+        ` ${inForce.toLocaleString()}-token window; the size now in force` +
+        ` (${size.context.toLocaleString()}) implies ${want.toLocaleString()}, which compacts at` +
+        ` ${upstreamThreshold(want).toLocaleString()}`,
+    );
+    return (await this.write(scope, want)) !== null;
+  }
+
+  /** The conversation half of `retuneAfterModelSwitch`, on records already in hand. */
+  private async switchConversation(
+    agent: { id: string },
+    conversation: Record<string, unknown>,
+  ): Promise<boolean> {
+    const conversationId = conversation.id;
+    if (typeof conversationId !== "string" || !conversationId) return false;
+    const own = conversationOwnWindow(conversation);
+    if (own === null) return false;
+    const scope: SizeScope = {
+      kind: "conversation",
+      agentId: agent.id,
+      conversationId,
+    };
+    const key = scopeKey(scope);
+    const handle =
+      typeof conversation.model === "string" && conversation.model
+        ? conversation.model
+        : agentModelHandle(agent);
+    const caps = this.capsFor(handle);
+    const size = this.sizeFor(scope, handle);
+    if (!size) {
+      this.deps.log(
+        `context sizing: ${key} switched to a model this BFF cannot price; window left as is`,
+      );
+      return false;
+    }
+    const want = harnessWindow(size.context, caps?.maxTokens);
+    this.compactPoints.set(key, firstBadPoint(own, size.context, caps?.maxTokens ?? null));
+    if (!this.retunableOnSwitch(key, own, want, caps)) {
+      if (own !== want) {
+        this.deps.log(
+          `context sizing: ${key} switched with a ${own.toLocaleString()}-token window this BFF` +
+            ` cannot claim; left as is — the Context sheet says what the two numbers disagree about`,
+        );
+      }
+      return false;
+    }
+    this.deps.log(
+      `context sizing: ${key} switched to ${handle ?? "an unnamed model"} carrying a` +
+        ` ${own.toLocaleString()}-token window; the size now in force (${size.context.toLocaleString()})` +
+        ` implies ${want.toLocaleString()}, which compacts at ${upstreamThreshold(want).toLocaleString()}`,
+    );
+    return (await this.write(scope, want)) !== null;
+  }
+
+  /**
+   * May this window be rewritten because a model switch just landed on its scope?
+   *
+   * A switch is the one event that explains a window nobody can attribute: the
+   * previous model almost certainly wrote it. That is still not a licence to write
+   * any number that looks too small — the shape of a measured slot ("the server
+   * really gives 100 000") and the shape of a stale window are identical from here,
+   * and guessing wrong on the wrong side is every request refused. So the rewrite
+   * needs the window to name itself as ours or as upstream's, and a window bigger
+   * than anything here implies is never touched:
+   *
+   *  - the window this BFF recorded writing for this scope — ours, outright;
+   *  - the new model's **raw** declared window — which is what upstream itself just
+   *    wrote, a size sitting where a window belongs, armed to compact past the last
+   *    prompt that fits (`letta-code src/agent/modify.ts:486-503`).
+   *
+   * Both of those are evidence, and the second is why a switch fixes the ticket's
+   * complaint by itself: whatever made the old window, the switch overwrites it with
+   * the new model's declaration, and that number we may correct.
+   *
+   * Anything else is left and reported — including a window **smaller** than the size
+   * implies that we have no record of, which is the one case tempting enough to
+   * deserve saying no to out loud. It looks recoverable by a shortcut (the number is
+   * another declared model's window, so it is probably ours from before the record
+   * existed) and that shortcut was written and taken out again: the mismatch only
+   * exists at all when the typed size is bigger than the window it implies, which is
+   * exactly the shape of an overstated size over a smaller real slot — so the widen
+   * can only ever fire where we cannot know the slot is big enough, and a widen there
+   * turns a conversation that compacts early into one whose requests are refused.
+   * A human decides that one, and the Context sheet now offers the verb in both
+   * directions: the automatic path is small and provable, the human path is complete.
+   * The same rule `sizeConversation` runs by on first sight.
+   */
+  private retunableOnSwitch(
+    key: string,
+    own: number,
+    want: number,
+    caps: ModelWindowCaps | null,
+  ): boolean {
+    if (own === want) return false;
+    // Upstream's own write needs no record: the number is a declaration sitting
+    // where a window belongs, and correcting it is a narrowing, which can only
+    // compact a little earlier and can never refuse a request that would have fit.
+    if (caps !== null && own === caps.contextWindow) return true;
+    // A widen needs our own record of writing that window, and nothing less will do.
+    if (own > want) return false;
+    return this.sizes.writtenGet(key) === own;
   }
 
   /** `/context-limit` on the scope: `default` is how an agent-wide setting is applied. */
@@ -648,6 +901,7 @@ export class ContextSizer {
         );
         return null;
       }
+      this.sizes.rememberWindow(scopeKey(scope), tokens);
       this.deps.log(
         `context sizing: ${scopeKey(scope)} → window ${tokens.toLocaleString()} tokens`,
       );

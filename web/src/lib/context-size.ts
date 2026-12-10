@@ -28,6 +28,12 @@ export interface ContextAccounting {
   /** What the model's declaration would produce, when an override is in force. */
   automatic: { context: number; compactAt: number } | null;
   /**
+   * Does the conversation carry the window these numbers came from? When it does,
+   * saving at the agent scope cannot change a single number on this sheet, so it
+   * decides which scope the size editor opens on.
+   */
+  conversationOwnsWindow: boolean;
+  /**
    * The window letta-code is using is not the one these numbers imply. Null when
    * it is. `armedLate` is the dangerous half: the window compacts **after** the
    * server would refuse the request, so the next over-large message is an error
@@ -58,13 +64,19 @@ export async function fetchContextSize(input: {
   ).json() as Promise<ContextAccounting>;
 }
 
-/** Store (or with `null`, clear) the context size for one scope; answers with letta-code's line. */
+/**
+ * Store (or with `null`, clear) the context size for one scope.
+ *
+ * `written` is the answer that matters when the two disagree: a size can be
+ * stored while the window it implies never reached the app-server, and a sheet
+ * that called that a save is how the control started looking like it ignored you.
+ */
 export async function saveContextSize(input: {
   agentId: string;
   conversationId: string | null;
   scope: "agent" | "conversation";
   tokens: number | null;
-}): Promise<string> {
+}): Promise<{ output: string; written: boolean }> {
   const response = await ok(
     await fetch("/api/context-size", {
       method: "PUT",
@@ -77,6 +89,6 @@ export async function saveContextSize(input: {
       }),
     }),
   );
-  const body = (await response.json()) as { output?: string };
-  return body.output ?? "";
+  const body = (await response.json()) as { output?: string; written?: boolean };
+  return { output: body.output ?? "", written: body.written !== false };
 }

@@ -527,6 +527,15 @@ on the first look at it too — when it is opened in this BFF process, and whene
 **Context** sheet is fetched — because a window written before the reserve arithmetic
 existed arms compaction past the point where the server stops fitting the request.
 
+A **model switch** re-sizes the scope it landed on as well, which is what makes the
+number move with the model: upstream either keeps the old window or writes the new
+model's declared number there, and neither is the derived one. It rewrites only a
+window it can account for — one this BFF wrote, or the declared number upstream just
+wrote — and a window that matches neither may be a slot somebody measured, so the
+**Context** sheet says the window disagrees with the size above it and offers
+**Fix the window** rather than guessing. The same rule holds in both directions: a
+window smaller than the size implies is left and shown, never silently widened.
+
 `CONTEXT_WATCHDOG_RATIO` is the backstop for whatever those numbers still miss:
 the BFF compacts the conversation after the turn that filled it, using the same
 verb `/compact` does.
