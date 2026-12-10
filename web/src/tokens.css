@@ -147,6 +147,13 @@
   --scrim-strong: rgba(6, 8, 12, 0.92);
   /* A code chip inside a light-ink paragraph (section copy, a key-value row). */
   --inset-shade: rgba(0, 0, 0, 0.28);
+  /* The controls that sit over somebody's photograph rather than the theme: an
+     attachment's remove chip, the lightbox's close glyph. They are not themed —
+     a dark plate and light ink are what make a control readable on an unknown
+     image — so they are named here and never re-themed with the rest. */
+  --on-image: #ffffff;
+  --on-image-dim: #e6e9f0;
+  --on-image-bg: rgba(0, 0, 0, 0.65);
   /* Menus, toasts, the jump-to-latest pill: small things that float. */
   --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45);
   /* A desktop sheet panel over the scrim. */
