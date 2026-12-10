@@ -245,3 +245,62 @@ and SHALL show `signed-out` rather than an endless reconnect when the login has 
   button
 - **AND** a probe that fails with a network error keeps ordinary offline behaviour and the ordinary
   reconnect backoff
+
+### Requirement: A script run reads as a script run
+
+A scripted call — `CodeMode`, or `CodeModeWait` collecting one that yielded — SHALL render as one short
+line about the script rather than as raw argument JSON, and the composer's working line SHALL name it as a
+script (`web/src/lib/tool-summary.ts`, `web/src/lib/working.ts`).
+
+#### Scenario: A script that says what it is for
+
+- **WHEN** a `CodeMode` call's code begins with a `//` purpose comment
+- **THEN** the step reads `CodeMode` plus that sentence, and the script text stays behind the row's
+  disclosure
+
+#### Scenario: The task a wait names
+
+- **WHEN** the agent calls `CodeModeWait` on a task id, or with `terminate` to stop one
+- **THEN** the step names that task, and a terminating one says it is terminating
+
+#### Scenario: A script that does not say what it is for
+
+- **WHEN** a `CodeMode` call's code has no leading comment
+- **THEN** the step shows the script's first line in mono, clipped like any other long argument, and the
+  composer's line clips it mid-string so the tail survives
+
+#### Scenario: The working line while a script runs
+
+- **WHEN** a `CodeMode` call is in flight and the composer's working line is showing
+- **THEN** the line reads as a script with that same line beside it, not `Use CodeMode`
+
+### Requirement: An approval says when a script asked for it
+
+When an approval request was raised from inside a running script rather than by the agent's own tool call,
+the approval sheet SHALL say so beneath its headline and SHALL count the approvals waiting behind the one
+shown (`web/src/state/use-conversation.ts`, `web/src/components/ApprovalSheet.tsx`, `web/src/App.tsx`).
+A request whose origin this app cannot tell SHALL gain no claim about where it came from.
+
+#### Scenario: A write requested from inside a script
+
+- **WHEN** a `control_request` arrives whose `tool_call_id` carries the script marker
+- **THEN** the sheet's headline is followed by a line saying the request came from a running script and
+  that the call is not a step of its own in the transcript
+- **AND** the arguments, and any diff preview, are shown as they are for any other request
+
+#### Scenario: More approvals wait behind the one on screen
+
+- **WHEN** three approvals are pending and the sheet shows the first
+- **THEN** the sheet says two more are waiting
+
+#### Scenario: The agent asked for it itself
+
+- **WHEN** a `control_request` arrives with no script marker and nothing else is queued
+- **THEN** the sheet shows no origin line at all, exactly as it does today
+
+#### Scenario: The marker is a convention, so it claims nothing it cannot support
+
+- **WHEN** a request is read for the origin line
+- **THEN** the marker is the `script-` prefix upstream mints on a scripted call's `tool_call_id`
+  (`letta-code/src/tools/script-tool-scope.ts:207`), and it gates nothing — a wrong or missing marker costs
+  a sentence at most, never a blocked call
