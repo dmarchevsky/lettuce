@@ -149,6 +149,9 @@ export function DefaultModelSheet({
         models={list}
         notes={notes}
         unavailable={probe.dead}
+        // What is not in this list was left out on purpose, so the row that hands back
+        // "the handle you had, though it is not here" has nothing to hand back.
+        suppressUnlistedCurrent
         currentHandle={current}
         emptyLabel={current === null ? undefined : "No fallback"}
         onPick={onPick}

@@ -74,6 +74,7 @@ export function ModelChoices({
   defaultHandle = null,
   notes = {},
   unavailable,
+  suppressUnlistedCurrent = false,
 }: {
   /** The live list: loading, availability and empty states come with it. */
   models: ModelsApi;
@@ -105,6 +106,13 @@ export function ModelChoices({
    * connection left out of its picks is missing from it and still answers.
    */
   unavailable?: Set<string>;
+  /**
+   * Do not offer the current handle back as "(not in the list)". The two sheets want
+   * opposite things: a conversation whose model vanished should be able to keep its name
+   * rather than be moved silently, while a fallback the operator has just excluded must
+   * not come back through that row — it is absent from the list on purpose.
+   */
+  suppressUnlistedCurrent?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const list = models.models;
@@ -194,7 +202,7 @@ export function ModelChoices({
           of a connection's picks (and still answers). The agent has to be able to
           keep its name rather than be silently moved onto a different model. With a
           default to offer, that offer is the row instead — one tap, one decision. */}
-      {currentHandle && !served && !fallback ? (
+      {currentHandle && !served && !fallback && !suppressUnlistedCurrent ? (
         <ul className="menu-list">
           <MenuRow
             title={`${currentHandle} (not in the list)`}

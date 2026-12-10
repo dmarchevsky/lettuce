@@ -72,6 +72,7 @@ async function sheet(
   published: { prefix: string; model: string }[],
   picks: string[],
   heldBack: string[] = [],
+  current: string | null = null,
 ) {
   const picked: (string | null)[] = [];
   const h = await mount(
@@ -79,7 +80,7 @@ async function sheet(
       models={api(picks)}
       published={published}
       heldBack={heldBack}
-      current={null}
+      current={current}
       onPick={(handle) => {
         picked.push(handle);
       }}
@@ -104,6 +105,21 @@ describe("Choosing the default model", () => {
     await wait();
     expect(row(h, "dropped")).toBeUndefined();
     expect(row(h, "kept")).toBeDefined();
+  });
+
+  test("a default that was left out is not offered back by the sheet either", async () => {
+    // The row a model sheet keeps — "your handle, though it is not in the list" — would
+    // hand the excluded model straight back, which is the whole thing being refused.
+    stubServed(["proxy/kept"]);
+    const { h } = await sheet(
+      [{ prefix: "proxy", model: "kept" }],
+      ["proxy/kept", "proxy/dropped"],
+      ["proxy/dropped"],
+      "proxy/dropped",
+    );
+    await wait();
+    expect(h.el.textContent).not.toContain("dropped");
+    expect(h.el.textContent).not.toContain("not in the list");
   });
 
   test("a model nothing serves is listed, says so, and cannot be picked", async () => {
