@@ -303,7 +303,7 @@ describe("load errors reach the operator", () => {
 });
 
 describe("a model left unticked stays on the provider", () => {
-  type Row = { prefix: string; models: string[]; hidden: string[] };
+  type Row = { prefix: string; models: string[]; heldBack: string[] };
   const row = async (app: Hono<TestEnv>, prefix: string): Promise<Row | undefined> => {
     const json = (await (await send(app, "GET", "/api/providers")).json()) as {
       providers: Row[];
@@ -321,13 +321,38 @@ describe("a model left unticked stays on the provider", () => {
       models: ["alpha"],
       // Duplicated and one already published: the list is a set, and a published id is
       // not also held back.
-      hidden: ["alpha", "beta", "beta"],
+      heldBack: ["alpha", "beta", "beta"],
     });
     expect(response.status).toBe(200);
     const saved = await row(app, "llm");
     expect(saved?.models).toEqual(["alpha"]);
-    expect(saved?.hidden).toEqual(["beta"]);
-    expect(modelCaps.endpoint("llm")?.hidden).toEqual(["beta"]);
+    expect(saved?.heldBack).toEqual(["beta"]);
+    expect(modelCaps.endpoint("llm")?.heldBack).toEqual(["beta"]);
+  });
+
+  test("unticking a model says who it moved onto the default", async () => {
+    // The model stops being offered, so anyone pointing at it moved — and unlike a
+    // fire-and-forget heal, the save answers with that count so the sheet can say it.
+    const { app, modelCaps } = await setup({
+      moves: [{ scope: "agent:agent-1", from: "llm/beta", to: "proxy/alpha" }],
+    });
+    modelCaps.setEndpoint("llm", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha", "beta"],
+    });
+    const response = await send(app, "POST", "/api/providers", {
+      prefix: "llm",
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "",
+      models: ["alpha"],
+      heldBack: ["beta"],
+    });
+    expect(((await response.json()) as { moved: number }).moved).toBe(1);
   });
 
   test("a save that says nothing keeps the list; an empty one clears it", async () => {
@@ -338,7 +363,7 @@ describe("a model left unticked stays on the provider", () => {
       baseUrl: "http://127.0.0.1:8099/v1",
       apiKey: "k",
       models: ["alpha"],
-      hidden: ["beta"],
+      heldBack: ["beta"],
     });
     // A client that never mentions the held-back list is not saying "un-hide them".
     await send(app, "POST", "/api/providers", {
@@ -349,7 +374,7 @@ describe("a model left unticked stays on the provider", () => {
       apiKey: "",
       models: ["alpha", "gamma"],
     });
-    expect((await row(app, "llm"))?.hidden).toEqual(["beta"]);
+    expect((await row(app, "llm"))?.heldBack).toEqual(["beta"]);
     // The form always sends it, so empty is the operator taking every one back.
     await send(app, "POST", "/api/providers", {
       prefix: "llm",
@@ -358,9 +383,9 @@ describe("a model left unticked stays on the provider", () => {
       baseUrl: "http://127.0.0.1:8099/v1",
       apiKey: "",
       models: ["alpha", "gamma"],
-      hidden: [],
+      heldBack: [],
     });
-    expect((await row(app, "llm"))?.hidden).toEqual([]);
+    expect((await row(app, "llm"))?.heldBack).toEqual([]);
   });
 });
 

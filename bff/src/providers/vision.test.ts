@@ -126,6 +126,30 @@ describe("buildProviderModGroups", () => {
     expect(source).toContain("export default function activate() {}");
   });
 
+  test("a model held back in the edit sheet is not put back by its own declaration", () => {
+    const groups = buildProviderModGroups(
+      input({
+        served: new Map(),
+        endpoints: {
+          llm: {
+            baseUrl: "http://llm.test/v1",
+            name: "llm",
+            models: ["alpha"],
+            heldBack: ["beta"],
+          },
+        },
+        models: {
+          "llm/beta": { vision: true, thinking: false, contextWindow: 8192, maxTokens: 1024 },
+        },
+      }),
+    )!;
+    // A declaration is per-model metadata (vision, the real window) and the render adds
+    // declared ids to the group — which would quietly publish a model the operator
+    // unticked. The published list is the only answer to "what does this offer".
+    expect(groups.map((g) => g.id)).toEqual(["llm"]);
+    expect(groups[0]!.models.map((m) => m.id)).toEqual(["alpha"]);
+  });
+
   test("a declared vision model shadows its prefix; the mirror keeps the rest", () => {
     const groups = buildProviderModGroups(
       input({

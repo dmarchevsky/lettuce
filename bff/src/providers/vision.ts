@@ -294,9 +294,13 @@ export function buildProviderModGroups(input: ProviderModInput): ProviderModGrou
     for (const id of ownModels ?? []) if (!ids.includes(id)) ids.push(id);
     for (const model of served ?? []) if (!ids.includes(model.id)) ids.push(model.id);
     for (const id of declarations.keys()) if (!ids.includes(id)) ids.push(id);
+    // Held back on purpose in the edit sheet: a per-model declaration (vision, the real
+    // context window) must not put back a model the operator unticked — the published list
+    // is the only answer to "what does this provider offer".
+    const heldBack = new Set(endpoint?.heldBack ?? []);
     // A provider saved before the shared id rule may hold ids that never registered;
     // `GET /api/providers` says so on its row.
-    const registrable = ids.filter((id) => modModelIdProblem(id) === null);
+    const registrable = ids.filter((id) => !heldBack.has(id) && modModelIdProblem(id) === null);
     if (registrable.length === 0) continue; // nothing served, nothing declared: nothing to register
 
     const labelOf = new Map((served ?? []).map((m) => [m.id, m]));

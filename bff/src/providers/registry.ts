@@ -305,7 +305,7 @@ export interface ParsedProvider {
    * exactly like a blank key. A present list is the complete new set (an empty one
    * clears it): the form is the only thing that knows what it left unticked.
    */
-  hidden?: string[];
+  heldBack?: string[];
   /**
    * Custom request headers, canonicalised. `undefined` means the payload said
    * nothing about headers — the stored set survives, exactly like a blank key.
@@ -437,7 +437,9 @@ export function parseProviderBody(
     // What the form left unticked, minus anything it also published: the published list
     // is the answer to "what does this provider offer", this is only the memory of what
     // the operator chose against. Said nothing? The stored list stands.
-    ...(record.hidden === undefined ? {} : { hidden: parseHiddenIds(record.hidden, models) }),
+    ...(record.heldBack === undefined
+      ? {}
+      : { heldBack: parseHeldBackIds(record.heldBack, models) }),
     headers,
   };
 }
@@ -448,7 +450,7 @@ export function parseProviderBody(
  * with nothing unticked is the normal case. An id that cannot be registered is dropped
  * here too, so a held-back entry can never be the reason a save fails.
  */
-function parseHiddenIds(value: unknown, published: readonly string[]): string[] {
+function parseHeldBackIds(value: unknown, published: readonly string[]): string[] {
   if (!Array.isArray(value)) return [];
   const ids: string[] = [];
   for (const entry of value) {

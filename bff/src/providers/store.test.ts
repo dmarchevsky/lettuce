@@ -111,14 +111,14 @@ describe("ModelCapsStore", () => {
     // against: it has to survive a restart, or the row is gone and so is the choice.
     const file = fileIn();
     const store = new ModelCapsStore(file, noop);
-    store.setEndpoint("p", { baseUrl: "http://a/v1", models: ["m1"], hidden: ["m2"] });
+    store.setEndpoint("p", { baseUrl: "http://a/v1", models: ["m1"], heldBack: ["m2"] });
     await store.drain();
     const reopened = new ModelCapsStore(file, noop);
-    expect(reopened.endpoint("p")?.hidden).toEqual(["m2"]);
+    expect(reopened.endpoint("p")?.heldBack).toEqual(["m2"]);
     // Empty is the form saying "tick them all again": the key goes rather than
     // sitting there empty, so a reader never has to tell the two apart.
-    reopened.setEndpoint("p", { hidden: [] });
-    expect(reopened.endpoint("p")?.hidden).toBeUndefined();
+    reopened.setEndpoint("p", { heldBack: [] });
+    expect(reopened.endpoint("p")?.heldBack).toBeUndefined();
   });
 
   test("headers round-trip, and a present map replaces the whole set", () => {

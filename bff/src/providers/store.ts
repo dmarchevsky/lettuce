@@ -44,7 +44,7 @@ export interface EndpointInfo {
    * vanishing until the endpoint is probed again. Never published, so nothing renders
    * them and no agent can be pointed at one.
    */
-  hidden?: string[];
+  heldBack?: string[];
   /**
    * Extra HTTP headers sent with every request to this endpoint (an Access
    * service token, a proxy hint). Secret-ish like `apiKey`: the values are
@@ -165,9 +165,9 @@ function readEndpoint(entry: unknown): EndpointInfo | null {
   if (Array.isArray(record.models)) {
     info.models = record.models.filter((m): m is string => typeof m === "string" && m !== "");
   }
-  if (Array.isArray(record.hidden)) {
-    const hidden = record.hidden.filter((m): m is string => typeof m === "string" && m !== "");
-    if (hidden.length > 0) info.hidden = hidden;
+  if (Array.isArray(record.heldBack)) {
+    const held = record.heldBack.filter((m): m is string => typeof m === "string" && m !== "");
+    if (held.length > 0) info.heldBack = held;
   }
   return info;
 }
@@ -274,7 +274,7 @@ export class ModelCapsStore {
       scope?: "local" | "cloud";
       models?: string[];
       /** Present is the complete held-back set; an empty one clears it. */
-      hidden?: string[];
+      heldBack?: string[];
       headers?: Record<string, string>;
     },
   ): void {
@@ -295,9 +295,9 @@ export class ModelCapsStore {
     // A present held-back list is the COMPLETE new set — the form is the only thing that
     // knows what it left unticked, so an empty one means "take them all back". Stored
     // absent rather than empty, so a reader never has to tell the two apart.
-    if (patch.hidden !== undefined) {
-      if (patch.hidden.length > 0) next.hidden = patch.hidden;
-      else delete next.hidden;
+    if (patch.heldBack !== undefined) {
+      if (patch.heldBack.length > 0) next.heldBack = patch.heldBack;
+      else delete next.heldBack;
     }
     this.endpointEntries.set(prefix, next);
     this.persist();

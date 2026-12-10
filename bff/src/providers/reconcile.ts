@@ -129,10 +129,14 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
     // Held back on purpose in the edit sheet: the endpoint serving it is not the
     // operator asking for it back, so a refresh publishes it no more than it would
     // a model the provider never saw.
-    const heldBack = new Set(current.hidden ?? []);
+    const heldBack = new Set(current.heldBack ?? []);
     const added = registrable.filter((id) => !stored.includes(id) && !heldBack.has(id));
     const removed = stored.filter((id) => !served.has(id));
-    if (added.length === 0 && removed.length === 0) {
+    // A held-back id the endpoint no longer serves is gone, not merely un-offered: the
+    // endpoint is the existence check for this provider, so the memory of it goes too.
+    // Anything still served keeps its untick.
+    const stillHeld = [...heldBack].filter((id) => served.has(id));
+    if (added.length === 0 && removed.length === 0 && stillHeld.length === heldBack.size) {
       results.push({ prefix, name, added: [], removed: [] });
       continue;
     }
@@ -155,6 +159,10 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
       ...(still.apiKey ? { apiKey: still.apiKey } : {}),
       ...(still.headers !== undefined ? { headers: still.headers } : {}),
       models: [...kept, ...added],
+      // Written on every pass, because retiring the last model deletes the group and
+      // this write re-creates it: without this the provider would come back having
+      // forgotten every model the operator had left out.
+      heldBack: stillHeld,
     });
     deps.log?.(
       `Providers: ${prefix} published ${added.length > 0 ? added.join(", ") : "nothing new"}` +

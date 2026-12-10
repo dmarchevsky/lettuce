@@ -46,12 +46,41 @@ function prober(answer: (prefix: string) => string[] | Error) {
 }
 
 describe("reconcileProviders — the endpoint is the existence check", () => {
+  test("a held-back id the endpoint stopped serving is gone, not remembered forever", async () => {
+    // The endpoint is this provider's existence check; a held-back id it no longer serves
+    // is not waiting to be offered again, and keeping it would outlive the model itself.
+    const modelCaps = store();
+    provider(modelCaps, "llm", ["alpha"]);
+    modelCaps.setEndpoint("llm", { heldBack: ["beta", "gone"] });
+
+    const result = await reconcileProviders({
+      modelCaps,
+      probe: prober(() => ["alpha", "beta"]).probe,
+    });
+
+    expect(result).toEqual([{ prefix: "llm", name: "llm", added: [], removed: [] }]);
+    expect(modelCaps.endpoint("llm")?.heldBack).toEqual(["beta"]);
+  });
+
+  test("retiring the last published model does not forget what was held back", async () => {
+    // Retiring a model deletes the endpoint group when it was the last one, and the write
+    // that puts the group back would otherwise put it back empty-handed.
+    const modelCaps = store();
+    provider(modelCaps, "llm", ["gone"]);
+    modelCaps.setEndpoint("llm", { heldBack: ["beta"] });
+
+    await reconcileProviders({ modelCaps, probe: prober(() => ["beta"]).probe });
+
+    expect(modelCaps.endpoint("llm")?.models).toEqual([]);
+    expect(modelCaps.endpoint("llm")?.heldBack).toEqual(["beta"]);
+  });
+
   test("a model held back in the edit sheet is not published by a refresh", async () => {
     // The distinction the held-back list exists for: the endpoint serving a model is not
     // the operator asking for it back. They unticked it, and it stays un-offered.
     const modelCaps = store();
     provider(modelCaps, "llm", ["alpha"]);
-    modelCaps.setEndpoint("llm", { hidden: ["beta"] });
+    modelCaps.setEndpoint("llm", { heldBack: ["beta"] });
 
     const result = await reconcileProviders({
       modelCaps,
@@ -61,7 +90,7 @@ describe("reconcileProviders — the endpoint is the existence check", () => {
     expect(result).toEqual([{ prefix: "llm", name: "llm", added: [], removed: [] }]);
     expect(modelCaps.endpoint("llm")?.models).toEqual(["alpha"]);
     // And the refresh does not eat the memory either: the next edit sheet still lists it.
-    expect(modelCaps.endpoint("llm")?.hidden).toEqual(["beta"]);
+    expect(modelCaps.endpoint("llm")?.heldBack).toEqual(["beta"]);
     expect(reconcileChanged(result)).toBe(false);
   });
 

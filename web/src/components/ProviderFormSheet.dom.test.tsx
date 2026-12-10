@@ -20,7 +20,7 @@ const EDITING = {
   scope: "local" as const,
   baseUrl: "http://host.docker.internal:8080/v1",
   models: ["qwen3-14b", "qwen2-7b"],
-  hidden: [] as string[],
+  heldBack: [] as string[],
   hasKey: true,
   headerNames: [],
 };
@@ -113,7 +113,7 @@ describe("Fetch models in the provider form", () => {
       <>
         <ProviderFormSheet
           types={[]}
-          editing={{ ...EDITING, models: ["qwen3-14b"], hidden: ["qwen2-7b"] }}
+          editing={{ ...EDITING, models: ["qwen3-14b"], heldBack: ["qwen2-7b"] }}
           onClose={() => {}}
           onSaved={() => {}}
           onConnected={() => {}}
@@ -140,7 +140,7 @@ describe("A model left unticked stays on the provider", () => {
     saved = null;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (typeof init?.body === "string") saved = JSON.parse(init.body) as Record<string, unknown>;
-      return Response.json({ provider: { ...EDITING }, mod: "reloaded" });
+      return Response.json({ provider: { ...EDITING }, mod: "reloaded", moved: 1 });
     }) as unknown as typeof globalThis.fetch;
   }
 
@@ -149,7 +149,7 @@ describe("A model left unticked stays on the provider", () => {
       <>
         <ProviderFormSheet
           types={[]}
-          editing={{ ...EDITING, models: ["qwen3-14b"], hidden: ["qwen2-7b"] }}
+          editing={{ ...EDITING, models: ["qwen3-14b"], heldBack: ["qwen2-7b"] }}
           onClose={() => {}}
           onSaved={() => {}}
           onConnected={() => {}}
@@ -183,7 +183,7 @@ describe("A model left unticked stays on the provider", () => {
 
     expect(saved).not.toBeNull();
     expect(saved?.models).toEqual(["qwen3-14b", "qwen2-7b"]);
-    expect(saved?.hidden).toEqual([]);
+    expect(saved?.heldBack).toEqual([]);
   });
 
   test("leaving it unticked saves it as held back, not as published or gone", async () => {
@@ -196,6 +196,8 @@ describe("A model left unticked stays on the provider", () => {
 
     expect(saved?.models).toEqual(["qwen3-14b"]);
     // Not offered, and not deleted: the record keeps it so the next Edit lists it.
-    expect(saved?.hidden).toEqual(["qwen2-7b"]);
+    expect(saved?.heldBack).toEqual(["qwen2-7b"]);
+    // And the move it caused is said out loud, not left for the operator to discover.
+    expect(h.text(".toast")).toContain("1 agent moved to the default model");
   });
 });

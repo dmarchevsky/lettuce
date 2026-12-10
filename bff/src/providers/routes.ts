@@ -220,7 +220,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         models: info.models ?? [],
         // What the operator unticked and kept: the edit sheet re-lists these, the
         // published list above does not contain them.
-        hidden: info.hidden ?? [],
+        heldBack: info.heldBack ?? [],
         hasKey: Boolean(info.apiKey),
         // Names only: a header value is a secret like a key, and this list is
         // what the edit form shows before anything is typed.
@@ -334,7 +334,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       models: parsed.models,
       // The complete held-back set from this form, so re-ticking a model never needs
       // another probe of the endpoint (`store.ts` `hidden`).
-      hidden: parsed.hidden,
+      heldBack: parsed.heldBack,
       ...(parsed.apiKey ? { apiKey: parsed.apiKey } : {}),
       ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
     });
@@ -349,7 +349,11 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       refreshCatalog: false,
       refreshProviders: true,
     }).catch(() => null);
-    if (dropped.length > 0) void fallback.heal("provider edited").catch(() => {});
+    // Leaving a model out can strand an agent that was pointing at one of them, and an
+    // edit owes what a refresh already says: that it moved someone, or that nothing did
+    // because no default is set. Fire-and-forget here read as a save that did nothing.
+    const moved =
+      dropped.length > 0 ? (await fallback.heal("provider edited").catch(() => [])).length : 0;
     // A reload answers success even when the app-server refused the registration;
     // only its diagnostics report says so, and only one written by this reload counts.
     const loadError =
@@ -372,6 +376,8 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         ).sort(),
       },
       mod: mod ?? "failed",
+      // Scopes the untick moved onto the default model — see above.
+      moved,
       ...(loadError ? { loadError } : {}),
     });
   });

@@ -29,8 +29,8 @@ interface Draft {
   baseUrl: string;
   apiKey: string;
   models: string[];
-  /** Unticked but kept: listed in the sheet, not published (`store.ts` `hidden`). */
-  hidden: string[];
+  /** Unticked but kept: listed in the sheet, not published (`store.ts` `heldBack`). */
+  heldBack: string[];
   /** The header rows in the form; may hold half-filled rows, dropped on save. */
   headerRows: HeaderRow[];
 }
@@ -47,7 +47,7 @@ function draftFrom(provider: Provider | null, types: ProviderType[]): Draft {
     baseUrl: provider?.baseUrl ?? (provider ? "" : (type?.baseUrl ?? "")),
     apiKey: "",
     models: provider?.models ? [...provider.models] : [],
-    hidden: provider?.hidden ? [...provider.hidden] : [],
+    heldBack: provider?.heldBack ? [...provider.heldBack] : [],
     headerRows: (provider?.headerNames ?? []).map((name) => ({
       id: headerRowId(),
       name,
@@ -122,7 +122,7 @@ export function ProviderFormSheet({
     const seen = new Set(draft.models);
     // What was left unticked last time stays in the list under the published ones, so
     // changing your mind is a click and not a re-probe of the endpoint.
-    const kept = draft.hidden.filter((id) => !seen.has(id));
+    const kept = draft.heldBack.filter((id) => !seen.has(id));
     const extras = (listed ?? []).filter((id) => !seen.has(id) && !kept.includes(id));
     return [...draft.models, ...kept, ...extras];
   };
@@ -132,12 +132,16 @@ export function ProviderFormSheet({
     // it holds the model back, and ticking it again takes it out of the held list.
     setDraft(
       draft.models.includes(id)
-        ? { ...draft, models: draft.models.filter((m) => m !== id), hidden: [...draft.hidden, id] }
-        : draft.hidden.includes(id)
+        ? {
+            ...draft,
+            models: draft.models.filter((m) => m !== id),
+            heldBack: [...draft.heldBack, id],
+          }
+        : draft.heldBack.includes(id)
           ? {
               ...draft,
               models: [...draft.models, id],
-              hidden: draft.hidden.filter((h) => h !== id),
+              heldBack: draft.heldBack.filter((h) => h !== id),
             }
           : { ...draft, models: [...draft.models, id] },
     );
@@ -170,7 +174,7 @@ export function ProviderFormSheet({
       const served = new Set(found.models);
       // A model held back on purpose stays held back: what the endpoint serves is not
       // the operator asking for it back. What is gone from both lists is the quarantine.
-      const heldBack = draft.hidden.filter((id) => served.has(id));
+      const heldBack = draft.heldBack.filter((id) => served.has(id));
       setGained(found.models.filter((id) => !before.includes(id) && !heldBack.includes(id)));
       setDropped(before.filter((id) => !served.has(id)));
       // Everything it serves is picked: ticking ten models is not a decision worth
@@ -179,7 +183,7 @@ export function ProviderFormSheet({
       setDraft((current) => ({
         ...current,
         models: found.models.filter((id) => !heldBack.includes(id)),
-        hidden: heldBack,
+        heldBack: heldBack,
       }));
     } catch (cause) {
       toast(errorMessage(cause), "bad");
@@ -216,7 +220,7 @@ export function ProviderFormSheet({
         // The held-back list travels with the published one: the form is the only
         // thing that knows what it left unticked. Manual entry is the whole truth,
         // so it holds nothing back.
-        hidden: manual ? [] : draft.hidden,
+        heldBack: manual ? [] : draft.heldBack,
         ...(Object.keys(typed).length > 0 || rowNames !== storedNames ? { headers: typed } : {}),
         ...(editing ? { prefix: editing.prefix } : {}),
       });
@@ -234,6 +238,13 @@ export function ProviderFormSheet({
       if (result.loadError) {
         setError(`Saved, but the app-server did not load it: ${result.loadError}`);
         return;
+      }
+      // Leaving a model out moves whoever was pointing at it. Said out loud because the
+      // alternative is an agent quietly answering on a model nobody chose.
+      if (result.moved) {
+        toast(
+          `${result.moved} ${result.moved === 1 ? "agent" : "agents"} moved to the default model`,
+        );
       }
       onSaved(result.mod);
     } catch (cause) {
@@ -500,7 +511,7 @@ export function ProviderFormSheet({
                   description={
                     gained.includes(id)
                       ? "new on this endpoint — published when you save"
-                      : draft.hidden.includes(id)
+                      : draft.heldBack.includes(id)
                         ? "left out — kept here so you can take it back; not offered"
                         : undefined
                   }
