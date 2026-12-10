@@ -72,6 +72,7 @@ export function ModelChoices({
   disabled = false,
   gone = false,
   defaultHandle = null,
+  notes = {},
 }: {
   /** The live list: loading, availability and empty states come with it. */
   models: ModelsApi;
@@ -90,6 +91,13 @@ export function ModelChoices({
   gone?: boolean;
   /** The fallback to offer, when the caller knows one is served. */
   defaultHandle?: string | null;
+  /**
+   * A row's own sentence, keyed by handle: what the caller knows about that model
+   * that its name cannot say ("your provider publishes it; nothing is serving it
+   * right now"). The picker's list is one the caller assembled, so this is how a
+   * row says where it came from.
+   */
+  notes?: Record<string, string>;
 }) {
   const [query, setQuery] = useState("");
   const list = models.models;
@@ -219,7 +227,11 @@ export function ModelChoices({
                 // under every row said the provider ten times. Kept only when it
                 // adds something the title and heading do not.
                 description={
-                  model.handle === `${provider}/${model.label}` ? undefined : model.handle
+                  notes[model.handle] ??
+                  // The handle is "<provider>/<label>" almost always; repeating it
+                  // under every row said the provider ten times. Kept only when it
+                  // adds something the title and heading do not.
+                  (model.handle === `${provider}/${model.label}` ? undefined : model.handle)
                 }
                 mark="check"
                 selected={model.handle === currentHandle}

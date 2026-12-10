@@ -86,6 +86,24 @@ function providerProblem(
   return loadError ? { message: loadError, unregistrable: false } : undefined;
 }
 
+/**
+ * Whether a provider we publish declares this handle — endpoint answering or not.
+ *
+ * The served mirror answers "can an agent answer on this right now", and it is empty
+ * for a provider that is registered but not connected: adding a provider and naming
+ * its models is exactly what happens before anything is connected, so a default
+ * gated on the mirror alone could not be set at the moment it is most wanted. What a
+ * provider publishes is ours to know (`store.ts` `models`), and a refresh *removes*
+ * an id the endpoint stopped serving, so "no provider publishes it" stays the claim
+ * that a handle is gone for good.
+ */
+function publishedHandle(modelCaps: ModelCapsStore, handle: string): boolean {
+  const cut = handle.indexOf("/");
+  if (cut <= 0) return false;
+  const prefix = handle.slice(0, cut).toLowerCase();
+  return (modelCaps.endpoints()[prefix]?.models ?? []).includes(handle.slice(cut + 1));
+}
+
 export function registerProviderRoutes<Env extends RouteEnv>(
   app: Hono<Env>,
   deps: ProviderRouteDeps,
@@ -230,6 +248,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     // whether anything serves it *now* — a default that has since disappeared has to
     // be said in the pane, because every fallback from then on is a no-op.
     const defaultHandle = defaults.get();
+    const published = defaultHandle === null || publishedHandle(modelCaps, defaultHandle);
     // "Nothing is known yet" is its own answer, and it is a process-wide one: the
     // mirror flips loaded on the first list that lands, so this covers a restart (every
     // handle absent from an empty mirror) and not one endpoint being slower than another.
@@ -241,6 +260,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       providers,
       connections,
       defaultModel: defaultHandle,
+      defaultModelPublished: published,
       defaultModelServed:
         defaultHandle === null || !known || isHandleServed(providerSight, defaultHandle),
     });
@@ -600,10 +620,16 @@ export function registerProviderRoutes<Env extends RouteEnv>(
   });
 
   /**
-   * The fallback handle. Setting one moves every agent already stranded on a model
-   * that this process watched disappear — which is the whole reason the handle is
-   * refused unless the served mirror has it: a default nothing serves turns every
-   * future fallback into a no-op that answered success.
+   * The fallback handle.
+   *
+   * Two things make a handle eligible, and the pane cannot tell them apart on its
+   * own: something is serving it right now (the mirror), or one of the operator's
+   * providers publishes it (the store). The first is what the fallback needs at the
+   * moment it fires; the second is what the operator has when a provider is
+   * registered and not yet connected — which is exactly when they are setting a
+   * default. What is refused is a handle no provider publishes and nothing serves: a
+   * default that answers nothing, forever, is worse than no default, and the refusal
+   * is where that gets said.
    */
   app.put("/api/providers/default-model", async (c) => {
     if (!isReady()) return c.text("App-server is not connected", 503);
@@ -616,14 +642,22 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     if (!handle.includes("/")) {
       return c.text('A model must be picked from the list ("provider/model")', 400);
     }
-    // Only a loaded mirror may refuse: before the first list lands, everything looks
-    // unserved, and refusing there would make the setting unusable right after a
-    // restart — the opposite of why the check exists.
-    if (providerSight.isLoaded() && !isHandleServed(providerSight, handle)) {
-      return c.text(`${handle} is not served by any connected endpoint right now`, 409);
+    const published = publishedHandle(modelCaps, handle);
+    // Only a loaded mirror may say "nothing is serving it": before the first list
+    // lands an empty mirror excludes nothing, and refusing there would make the
+    // setting unusable right after a restart — the opposite of why the check exists.
+    const served = !providerSight.isLoaded() || isHandleServed(providerSight, handle);
+    if (!published && !served) {
+      return c.text(
+        `${handle} is not a model any provider publishes, and no endpoint is serving it`,
+        409,
+      );
     }
     const changed = defaults.set(handle);
     const moved = changed ? await fallback.heal("default model set").catch(() => []) : [];
-    return c.json({ default: handle, moved: moved.length });
+    // `published` and `served` ride back because they are two different answers, and
+    // the pane says them differently: a default on a provider that is not connected
+    // yet is fine and will start working, one nothing serves is a live problem.
+    return c.json({ default: handle, moved: moved.length, published, served });
   });
 }

@@ -505,10 +505,18 @@ under *No longer served*, unticked, and saving stops offering it.
 The **default model** is what an agent is moved onto when the model it points at
 stops existing — after a provider was removed, or its endpoint dropped that id.
 It is one handle for the whole deployment (an agent's own model is that agent's
-default), it can only be set to a model an endpoint serves right now, and the move
-happens on an action (a refresh, an edit, a removal, choosing the default) and never
-on a timer. A model this BFF process never saw served moves nothing: a restart and
-a slow endpoint are not evidence that a model is gone.
+default), and the move happens on an action (a refresh, an edit, a removal, choosing
+the default) and never on a timer. A model this BFF process never saw served moves
+nothing: a restart and a slow endpoint are not evidence that a model is gone.
+
+A handle qualifies two ways, and the pane says which one you have: **an endpoint is
+serving it right now**, or **one of your providers publishes it** while nothing is
+connected to it — which is the state you are in when you set a default on the way to
+wiring a provider up, so it has to be settable. What is refused is a handle no
+provider publishes and nothing serves: a fallback that answers nothing, forever, is
+worse than no fallback. An agent is only ever moved onto a default something is
+serving at that moment, so a default on a provider that is down stands and waits
+rather than stranding the agent on a model that cannot answer.
 
 ```
 DEFAULT_MODEL_FILE=/app/data/default-model.json

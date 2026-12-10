@@ -130,6 +130,8 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [refreshing, setRefreshing] = useState(false);
   const [report, setReport] = useState("");
   const [defaultModel, setDefaultModelState] = useState<string | null>(null);
+  /** Whether one of the operator's providers still publishes it. A dead default reads as one. */
+  const [defaultModelPublished, setDefaultModelPublished] = useState(true);
   /** Whether anything still serves it. A default nothing serves fails every fallback silently. */
   const [defaultModelServed, setDefaultModelServed] = useState(true);
   const [choosingDefault, setChoosingDefault] = useState(false);
@@ -146,6 +148,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       setProviders(registry.providers);
       setPicks(registry.connections);
       setDefaultModelState(registry.defaultModel);
+      setDefaultModelPublished(registry.defaultModelPublished);
       setDefaultModelServed(registry.defaultModelServed);
       const response = await session.request<{
         providers?: ConnectionEntry[];
@@ -198,10 +201,11 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     try {
       const saved = await setDefaultModel(handle);
       setDefaultModelState(saved.default);
-      // The route only ever stores a handle something serves, so the warning about a
-      // dead default is false from here — leaving it up would tell the operator the
-      // fix they just made is still broken.
-      setDefaultModelServed(true);
+      // Both answers come back with the save, because they are two different things and
+      // the pane says them differently. Leaving either flag up from before the save would
+      // tell the operator the fix they just made is still broken.
+      setDefaultModelPublished(saved.published);
+      setDefaultModelServed(saved.served);
       if (saved.default === null) {
         toast("No fallback model. An agent that loses its model will keep pointing at it.");
         return;
@@ -559,12 +563,20 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           </div>
         </li>
       </ul>
-      {defaultModel && !defaultModelServed ? (
-        // Said here because nowhere else can it be said: every fallback from now on
-        // is a no-op that will answer success, and the handle on this row is the only
-        // sign of it. Choosing it again is the fix.
+      {defaultModel && !defaultModelPublished ? (
+        // Said here because nowhere else can it be said: no provider publishes this
+        // handle any more, so every fallback from now on is a no-op that will answer
+        // success, and the handle on this row is the only sign of it.
         <p className="warning small" role="alert">
-          Nothing serves this model right now, so nothing would be moved onto it.
+          No provider publishes this model any more, so nothing would be moved onto it.
+        </p>
+      ) : defaultModel && !defaultModelServed ? (
+        // The other half: a model a provider publishes while its endpoint is not answering.
+        // The default stands and will work when it does; saying nothing would leave the
+        // operator trusting a fallback that is currently inert.
+        <p className="warning small" role="status">
+          Its provider is not serving it right now, so nothing can be moved onto it until it
+          answers.
         </p>
       ) : null}
       <p className="pad-x muted small">
@@ -622,6 +634,9 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       {choosingDefault ? (
         <DefaultModelSheet
           models={models}
+          published={providers.flatMap((provider) =>
+            provider.models.map((model) => ({ prefix: provider.prefix, model })),
+          )}
           current={defaultModel}
           onPick={(handle) => void chooseDefault(handle)}
           onClose={() => setChoosingDefault(false)}

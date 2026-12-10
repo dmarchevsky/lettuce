@@ -602,14 +602,21 @@ describe("POST /api/providers/refresh — the answer is the point", () => {
 });
 
 describe("The default model", () => {
-  test("is stored only when an endpoint serves it, and then gets to work", async () => {
+  test("is stored when an endpoint serves it, and then gets to work", async () => {
     const { app, defaultModel, heals } = await setup({
       served: { llm: ["beta"] },
       moves: [{ scope: "agent:agent-1", from: "llm/alpha", to: "llm/beta" }],
     });
     const response = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ default: "llm/beta", moved: 1 });
+    // The two answers the pane says apart: nothing *publishes* this one (it is served by
+    // a connection), and something is serving it.
+    expect(await response.json()).toEqual({
+      default: "llm/beta",
+      moved: 1,
+      published: false,
+      served: true,
+    });
     expect(defaultModel()).toBe("llm/beta");
     expect(heals).toEqual(["default model set"]);
 
@@ -625,13 +632,40 @@ describe("The default model", () => {
 
     const refused = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/gone" });
     expect(refused.status).toBe(409);
-    // The wording is the operator's: it has to say what is wrong with *that* model.
-    expect(await refused.text()).toContain("not served");
+    // The wording is the operator's: it has to say what is wrong with *that* model, and
+    // it says both halves — nothing publishes it, nothing serves it.
+    expect(await refused.text()).toContain("not a model any provider publishes");
     expect(
       (await send(app, "PUT", "/api/providers/default-model", { handle: "nonsense" })).status,
     ).toBe(400);
     expect(defaultModel()).toBe("llm/beta");
     expect(heals).toEqual(["default model set"]);
+  });
+
+  test("a model a provider publishes is accepted while nothing is serving it", async () => {
+    // The order reality works in: the operator registers a provider and names its
+    // models, and nothing has connected to it yet. Refusing the default there — which
+    // the served mirror alone did — made the setting impossible to use at the moment it
+    // is most wanted, which is what the operator actually hit.
+    const { app, modelCaps, defaultModel } = await setup({ served: { other: ["x"] } });
+    modelCaps.setEndpoint("proxy", { models: ["Qwen3.8-Flash-Next"], name: "Proxy" });
+
+    const json = (await (
+      await send(app, "PUT", "/api/providers/default-model", { handle: "proxy/Qwen3.8-Flash-Next" })
+    ).json()) as { default: string; published: boolean; served: boolean };
+    expect(json).toMatchObject({
+      default: "proxy/Qwen3.8-Flash-Next",
+      published: true,
+      served: false,
+    });
+    expect(defaultModel()).toBe("proxy/Qwen3.8-Flash-Next");
+
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModelPublished: boolean;
+      defaultModelServed: boolean;
+    };
+    expect(list.defaultModelPublished).toBe(true);
+    expect(list.defaultModelServed).toBe(false);
   });
 
   test("clearing it is allowed and moves nobody", async () => {

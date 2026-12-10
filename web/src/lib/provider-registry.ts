@@ -82,6 +82,8 @@ export async function fetchProviders(): Promise<{
   providers: Provider[];
   connections: Record<string, ConnectionModels>;
   defaultModel: string | null;
+  /** Whether one of the operator's providers publishes that handle. */
+  defaultModelPublished: boolean;
   /** Whether anything serves that handle right now. */
   defaultModelServed: boolean;
 }> {
@@ -90,6 +92,7 @@ export async function fetchProviders(): Promise<{
     providers: Provider[];
     connections: Record<string, ConnectionModels>;
     defaultModel: string | null;
+    defaultModelPublished: boolean;
     defaultModelServed: boolean;
   }>;
   return {
@@ -97,6 +100,7 @@ export async function fetchProviders(): Promise<{
     providers: body.providers ?? [],
     connections: body.connections ?? {},
     defaultModel: body.defaultModel ?? null,
+    defaultModelPublished: body.defaultModelPublished ?? true,
     defaultModelServed: body.defaultModelServed ?? true,
   };
 }
@@ -284,7 +288,7 @@ function clip(text: string): string {
 /** The fallback handle, as the pane shows it (null is "none set"). */
 export async function setDefaultModel(
   handle: string | null,
-): Promise<{ default: string | null; moved: number }> {
+): Promise<{ default: string | null; moved: number; published: boolean; served: boolean }> {
   const response = await ok(
     await fetch("/api/providers/default-model", {
       method: "PUT",
@@ -292,8 +296,18 @@ export async function setDefaultModel(
       body: JSON.stringify({ handle }),
     }),
   );
-  const body = (await response.json()) as Partial<{ default: string | null; moved: number }>;
-  return { default: body.default ?? null, moved: body.moved ?? 0 };
+  const body = (await response.json()) as Partial<{
+    default: string | null;
+    moved: number;
+    published: boolean;
+    served: boolean;
+  }>;
+  return {
+    default: body.default ?? null,
+    moved: body.moved ?? 0,
+    published: body.published ?? true,
+    served: body.served ?? true,
+  };
 }
 
 /**

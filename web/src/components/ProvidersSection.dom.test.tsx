@@ -40,6 +40,7 @@ const session = {
 /** Answer each route the pane fetches; `refresh` may be a promise a test holds open. */
 function stubFetch(routes: {
   defaultModel?: string | null;
+  defaultModelPublished?: boolean;
   defaultModelServed?: boolean;
   refresh?: unknown | Promise<unknown>;
 }): void {
@@ -55,6 +56,7 @@ function stubFetch(routes: {
         providers: [PROVIDER],
         connections: {},
         defaultModel: routes.defaultModel ?? null,
+        defaultModelPublished: routes.defaultModelPublished ?? true,
         defaultModelServed: routes.defaultModelServed ?? true,
       });
     }
@@ -150,12 +152,25 @@ describe("The default model row", () => {
   });
 
   test("a default nothing serves is said, not left to fail every move quietly", async () => {
-    // The handle is stored, the endpoint stopped serving it, and every fallback from
+    // The handle is stored, no provider publishes it any more, and every fallback from
     // here would answer success having moved nobody. This row is the only place that
     // can say it.
-    stubFetch({ defaultModel: "llama/gone", defaultModelServed: false });
+    stubFetch({
+      defaultModel: "llama/gone",
+      defaultModelPublished: false,
+      defaultModelServed: false,
+    });
     const h = await pane();
-    expect(h.text(".warning")).toContain("Nothing serves this model right now");
+    expect(h.text(".warning")).toContain("No provider publishes this model any more");
+  });
+
+  test("a real model whose provider is not answering is said differently", async () => {
+    // The other half of "nothing serves it": the provider is real and publishes the
+    // model, its endpoint is just down. The default stands; it is inert until it
+    // answers, and that is the sentence the operator needs — not a dead default.
+    stubFetch({ defaultModel: "llama/qwen3-14b", defaultModelServed: false });
+    const h = await pane();
+    expect(h.text(".warning")).toContain("not serving it right now");
   });
 
   test("with none set it says so and offers Set", async () => {
@@ -163,5 +178,19 @@ describe("The default model row", () => {
     const h = await pane();
     expect(rows(h)).toContain("None");
     expect(button(h, "Set")).toBeDefined();
+  });
+
+  test("the sheet lists what the providers publish, saying they are not serving it yet", async () => {
+    // The operator's case exactly: a provider is registered, nothing has connected to
+    // it, and the served list is empty — a sheet fed only the served list said "no
+    // models" and the setting could not be made at all.
+    stubFetch({ defaultModel: null });
+    const h = await pane();
+    await click(button(h, "Set")!);
+    await settle();
+    // The sheet is a portal outside the mounted host, so it is read off the document.
+    const sheet = (document.body.textContent ?? "").replace(/\s+/g, " ");
+    expect(sheet).toContain("qwen3-14b");
+    expect(sheet).toContain("Your provider publishes it; nothing is serving it right now");
   });
 });
