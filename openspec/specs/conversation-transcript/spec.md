@@ -304,3 +304,60 @@ A request whose origin this app cannot tell SHALL gain no claim about where it c
 - **THEN** the marker is the `script-` prefix upstream mints on a scripted call's `tool_call_id`
   (`letta-code/src/tools/script-tool-scope.ts:207`), and it gates nothing — a wrong or missing marker costs
   a sentence at most, never a blocked call
+
+### Requirement: A message shows the files it carried
+
+A message that carried files SHALL render one pill per file — name and size — beside its image thumbnails and
+above its text, in the live session and again after a history rebuild, and the machine block naming the paths
+SHALL never appear as message text, in the transcript or in a queue chip. Copy and Edit SHALL prefill the typed
+text with that block stripped.
+
+#### Scenario: The message you just sent
+
+- **WHEN** a message goes out with two images and two files
+- **THEN** the row shows the thumbnails, then two pills naming each file with its size, then the typed text,
+  and no path list is visible
+
+#### Scenario: The same message after a reload
+
+- **WHEN** the conversation is rebuilt from stored messages
+- **THEN** the same pills are there, because the paths are part of the stored message
+
+#### Scenario: A file-bearing message is copied or edited
+
+- **WHEN** the user copies it or chooses Edit
+- **THEN** what they get is the text they typed, without the block and without a path list
+
+#### Scenario: A message that names the tag in its own prose
+
+- **WHEN** the typed text contains the block's tag and the message carries files
+- **THEN** every word of that text survives, because the block is the last thing appended and is found from the
+  last tag, not the first
+
+#### Scenario: A reply that quotes the tag
+
+- **WHEN** an assistant message's text contains the tag
+- **THEN** its text is shown whole and it grows no pills: only the sender's own turn is ever stripped
+
+### Requirement: A worker launch names the files it carries
+
+When a `Handoff`, `Agent` or `SendAgentMessage` call's arguments carry `file_paths`, the step line SHALL name
+those files shortened against the agent's working directory, and a launch upstream refused over a path SHALL
+show upstream's own error line naming that path. A call without `file_paths` SHALL render exactly as it does
+today.
+
+#### Scenario: A launch that carries files
+
+- **WHEN** the agent hands a worker a launch whose arguments name two workspace paths
+- **THEN** the step line says which files, shortened the way every other path in the transcript is shortened,
+  and the raw arguments stay behind the row's disclosure
+
+#### Scenario: Upstream refuses the launch
+
+- **WHEN** one of those paths is not a readable file when the launch runs
+- **THEN** nothing starts and the step shows upstream's line naming the path, not a generic failure
+
+#### Scenario: A launch with no files
+
+- **WHEN** a worker launch names no `file_paths`
+- **THEN** its row is unchanged from today

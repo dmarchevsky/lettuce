@@ -19,7 +19,7 @@ import { SignInScreen } from "./components/SignInScreen.tsx";
 import { Switcher } from "./components/Switcher.tsx";
 import { ToastLayer, toast } from "./components/Toast.tsx";
 import { resolveAvatar } from "./lib/agent-tint.ts";
-import type { PreparedImage } from "./lib/attachments.ts";
+import type { PreparedFile, PreparedImage } from "./lib/attachments.ts";
 import { applyDocumentTitle } from "./lib/document-title.ts";
 import { appendToDraft, draftKey, readDraft } from "./lib/draft.ts";
 import { friendlyServerError } from "./lib/errors.ts";
@@ -669,15 +669,23 @@ function Workspace({ status }: { status: Status }) {
    * with the conversation switch, like the schema is re-read.
    */
   const [attachments, setAttachments] = useState<PreparedImage[]>([]);
+  /**
+   * Files already written into the agent's workspace, staged for the next
+   * message. Same ownership as `attachments` for the same reason — a tab switch
+   * unmounts the composer, and a file someone watched an upload finish must not be
+   * lost to that.
+   */
+  const [files, setFiles] = useState<PreparedFile[]>([]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: structuredKey is the conversation's key; this fires per switch, not per render.
   useEffect(() => {
     setAttachments([]);
+    setFiles([]);
   }, [structuredKey]);
   // An update self-reload (lib/register-sw) never throws this tray away: while
   // it holds images the reload is held, and lands the moment the tray empties.
   useEffect(() => {
-    blockUpdateReload(attachments.length > 0);
-  }, [attachments]);
+    blockUpdateReload(attachments.length > 0 || files.length > 0);
+  }, [attachments, files]);
 
   // The open conversation already shows its own state in the composer; the
   // menu badge is for turns running somewhere you are not looking.
@@ -1076,8 +1084,10 @@ function Workspace({ status }: { status: Status }) {
               onStructuredChange={onStructuredChange}
               attachments={attachments}
               onAttachmentsChange={setAttachments}
-              onSend={(text, responseFormat, images) => {
-                void conversation.sendMessage(text, responseFormat, images);
+              files={files}
+              onFilesChange={setFiles}
+              onSend={(text, responseFormat, images, sentFiles) => {
+                void conversation.sendMessage(text, responseFormat, images, sentFiles);
                 // Name the conversation after the first thing said in it. No-op
                 // once it has a title, so a manual rename always wins.
                 if (agents.conversationId && text) {

@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.3-letta_0.34.98] - 2026-12-10
+
+### Fixed
+- **A screenshot or a CSV can go to a worker.** The paperclip takes any file now, not just pictures: the bytes
+  land in that agent's own workspace and the message names the paths, so a Codex or Claude Code worker is
+  launched with real files instead of a path retyped from the Files tab. An image keeps riding inline too, so
+  the agent still sees it without opening anything.
+
 ## [v0.58.2-letta_0.34.98] - 2026-12-10
 
 ### Fixed

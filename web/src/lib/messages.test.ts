@@ -32,6 +32,7 @@ import {
   toggleShown,
   transcriptFromHistory,
 } from "./messages.ts";
+import { readQueue } from "./queue-actions.ts";
 
 function streamed(deltas: unknown[]): Transcript {
   const transcript: Transcript = new Map();
@@ -2411,5 +2412,81 @@ describe("live entries meeting a history of a different length", () => {
     );
     mergeStreamIntoHistory(history, live);
     expect(sortedEntries(history).map((e) => e.text)).toEqual(["one", "typed", "answered"]);
+  });
+});
+
+describe("a message's attached files", () => {
+  const file = { name: "q4-report.csv", path: "/work/a/attachments/x.csv", bytes: 84012 };
+  const block = `<lettuce-attachments>\n${JSON.stringify(file)}\n</lettuce-attachments>\nThese files are on disk in your workspace.`;
+
+  test("come back out of a content string as file entries, text stripped", () => {
+    expect(readContentParts(`Fix the totals.\n\n${block}`, true)).toEqual({
+      text: "Fix the totals.",
+      images: [],
+      files: [file],
+    });
+  });
+
+  test("come back out of content parts, beside the image parts", () => {
+    const parts = readContentParts(
+      [
+        { type: "text", text: `Look at this.\n\n${block}` },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+      ],
+      true,
+    );
+    expect(parts.text).toBe("Look at this.");
+    expect(parts.files).toEqual([file]);
+    expect(parts.images).toHaveLength(1);
+  });
+
+  test("an unreadable block costs nothing but the claim", () => {
+    expect(readContentParts(`text\n<lettuce-attachments>\nnot json`).text).toBe(
+      "text\n<lettuce-attachments>\nnot json",
+    );
+  });
+
+  test("the local echo carries them, so a send shows pills before any frame returns", () => {
+    const transcript: Transcript = new Map();
+    addLocalUserMessage(transcript, createStreamIndex(), "web-1", "hi", 1, false, undefined, [
+      file,
+    ]);
+    expect(transcript.get("web-1")?.files).toEqual([file]);
+  });
+});
+
+describe("only the sender's turn carries an attachment block", () => {
+  const file = { name: "q4.csv", path: "/work/a/attachments/q4.csv", bytes: 9 };
+  const withBlock = (text: string) =>
+    `${text}\n\n<lettuce-attachments>\n${JSON.stringify(file)}\n</lettuce-attachments>\nThese files are on disk in your workspace.`;
+
+  test("an assistant quoting the tag keeps its text and grows no pills", () => {
+    // The block is in the model's context, so quoting it back is a live failure
+    // mode; stripping a turn that is not the sender's would eat its reply.
+    const history = transcriptFromHistory([
+      {
+        id: "a1",
+        date: "2026-12-09T14:30:22.000Z",
+        message_type: "assistant_message",
+        content: withBlock("I see <lettuce-attachments> in your message"),
+      },
+    ]);
+    const entry = sortedEntries(history)[0];
+    expect(entry?.files).toBeUndefined();
+    expect(entry?.text).toContain("<lettuce-attachments>");
+  });
+
+  test("a file-only send still gives its queue chip something to say", () => {
+    // No typed text at all: the block is the whole message, and a blank chip reads
+    // as a message that lost its words.
+    const queued = readQueue([{ id: "q1", content: withBlock("") }]);
+    expect(queued[0]?.content).toBe("[file]");
+  });
+
+  test("a queue chip shows the typed text, never the path list", () => {
+    // The chip is also what "edit queued message" puts back in the box, so a block
+    // left in it would be re-typed and sent twice.
+    const queued = readQueue([{ id: "q1", content: withBlock("Fix the totals.") }]);
+    expect(queued[0]?.content).toBe("Fix the totals.");
   });
 });

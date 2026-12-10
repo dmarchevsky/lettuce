@@ -125,3 +125,60 @@ test("a CodeMode step shows its own line, not the raw script arguments", async (
   expect(handle.find(".tool-head")?.textContent ?? "").not.toContain('"code"');
   handle.unmount();
 });
+
+test("a message that carried files shows pills, not the path block", async () => {
+  const file = { name: "q4-report.csv", path: "/work/a/attachments/x.csv", bytes: 84012 };
+  const handle = await list([entry({ id: "u1", text: "Fix the totals.", files: [file] })]);
+  const pills = handle.all(".msg-files .file-pill");
+  expect(pills.length).toBe(1);
+  expect(pills[0]?.textContent).toContain("q4-report.csv");
+  expect(pills[0]?.textContent).toContain("82 KB");
+  expect(pills[0]?.getAttribute("title")).toContain("/work/a/attachments/x.csv");
+  // The machine block is the transcript's business, never the person's prose.
+  expect(handle.text(".bubble")).toBe("Fix the totals.");
+  expect(handle.byText("lettuce-attachments")).toBeNull();
+});
+
+test("a files-only message has no empty bubble beside its pills", async () => {
+  const handle = await list([
+    entry({
+      id: "u2",
+      text: "",
+      files: [{ name: "scan.pdf", path: "/work/a/attachments/scan.pdf", bytes: 2048 }],
+    }),
+  ]);
+  expect(handle.all(".msg-files .file-pill").length).toBe(1);
+  expect(handle.find(".bubble")).toBeNull();
+});
+
+test("editing a file-bearing message prefills the text that was typed", async () => {
+  let prefilled = "";
+  const handle = await mount(
+    <MessageList
+      entries={[
+        entry({
+          id: "u3",
+          text: "Fix the totals.",
+          files: [{ name: "a.csv", path: "/work/a/attachments/a.csv", bytes: 10 }],
+        }),
+      ]}
+      processing={false}
+      session={session}
+      cwd={null}
+      onOpenFile={() => {}}
+      onOpenPiRun={() => {}}
+      showTimestamps={false}
+      onEditMessage={(text) => (prefilled = text)}
+      onResendMessage={() => {}}
+      onAnswerQuestion={() => {}}
+      agentId="a1"
+      agentTint={undefined}
+    />,
+  );
+  const edit = handle
+    .all(".msg-action")
+    .find((node) => node.getAttribute("aria-label") === "Edit and send again");
+  expect(edit).not.toBeNull();
+  await click(edit as HTMLElement);
+  expect(prefilled).toBe("Fix the totals.");
+});

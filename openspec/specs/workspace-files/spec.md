@@ -286,3 +286,52 @@ SHALL all come from them, so nothing in the app still assumes the literal 3000-3
   where Compose never configured it — rather than with one explicitly set to `off`
 - **THEN** the same-origin rule still refuses a loopback Origin on the default range, because silence is
   not evidence that nothing is published
+
+### Requirement: A composer attachment becomes a file the agent can open
+
+A file attached in the composer SHALL be written into the sending agent's own workspace under
+`attachments/`, through the one upload route Files → Upload already uses, and the message that follows SHALL
+name the resulting paths so the agent — or a worker it launches — can open them. No second upload channel
+SHALL be introduced. An attached image SHALL get that copy too, beside riding inline as a picture, and the
+tray SHALL show the one pick as one row.
+
+#### Scenario: A file picked in the composer
+
+- **WHEN** a conversation is open, the user attaches `q4-report.csv`, and sends
+- **THEN** the bytes are on disk under the agent's workspace at
+  `attachments/<stamp>-q4-report.csv`, at the same absolute path inside the app-server as inside the BFF, and
+  the message carries a machine block naming that path
+
+#### Scenario: No conversation is selected
+
+- **WHEN** nothing is selected so there is no agent workspace to write into
+- **THEN** the control offers no attachment and no path is invented
+
+#### Scenario: The write is refused
+
+- **WHEN** the upload route refuses a file — over its cap, a symlink, too many in flight, or a short write
+- **THEN** that file's chip says why, no message is sent naming a path that does not exist, and the files that
+  did land keep their chips
+
+### Requirement: Attachment limits are stated once and refused before the bytes travel
+
+The composer SHALL allow at most 4 images and at most 4 files per message, at most 25 MB per file and at most
+25 MB of files per message, SHALL refuse an over-limit pick locally before uploading it with a line naming the
+file and the rule, and its per-file figure SHALL be the number the upload route already enforces. An upload
+still running SHALL count towards these figures — two picks in one breath must not overset them — and a
+picture's copy SHALL count as its image, not as a file.
+
+#### Scenario: A file past the per-file cap
+
+- **WHEN** the user picks a 41 MB archive
+- **THEN** one line reads that the file is 41 MB and the limit is 25 MB, and no bytes are uploaded for it
+
+#### Scenario: A batch that does not all fit
+
+- **WHEN** the pick would exceed the count or the total
+- **THEN** the files that fit are kept and a second line names the rule the rest broke
+
+#### Scenario: The figure cannot drift
+
+- **WHEN** either the composer's per-file cap or the upload route's cap is changed alone
+- **THEN** a check in `bun run verify` goes red

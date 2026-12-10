@@ -4,6 +4,7 @@ import {
   parseAskUserQuestionNotif,
   parseAskUserQuestionReceipt,
 } from "@letta-ai/letta-code/ask-user-question";
+import { type PreparedFile, splitAttachments } from "./attachments.ts";
 import { type ChannelSend, readChannelSend } from "./channel-send.ts";
 
 /**
@@ -94,6 +95,12 @@ export interface TranscriptEntry {
    * card carries what the tool drew, and exactly one row holds them.
    */
   images?: TranscriptImage[];
+  /**
+   * Files the message carried, lifted out of the composer's machine block by
+   * `readContentParts` — so the local echo, the queued echo and history all show
+   * the same pills, and `text` is only what was typed.
+   */
+  files?: TranscriptFile[];
   /**
    * question: the async AskUserQuestion receipt (letta-code 0.34.1+). The tool
    * returns immediately with this — the answer is not part of the tool call,
@@ -232,6 +239,14 @@ export interface TranscriptImage {
   mediaType: string;
   dataUrl: string;
 }
+
+/**
+ * A file the message carried: lifted out of the machine block the composer puts
+ * in the text (`lib/attachments.ts` `splitAttachments`), so the row can show a
+ * pill and the text stays what was typed. `path` is the workspace path the agent
+ * would hand to a worker.
+ */
+export type TranscriptFile = PreparedFile;
 
 export type Transcript = Map<string, TranscriptEntry>;
 
@@ -645,6 +660,7 @@ export function addLocalUserMessage(
   seq: number,
   structured = false,
   images?: TranscriptImage[],
+  files?: TranscriptFile[],
 ): void {
   index.byOtid.set(clientMessageId, clientMessageId);
   transcript.set(clientMessageId, {
@@ -657,6 +673,7 @@ export function addLocalUserMessage(
     streaming: false,
     ...(structured ? { structured: true } : {}),
     ...(images && images.length > 0 ? { images } : {}),
+    ...(files && files.length > 0 ? { files } : {}),
   });
 }
 
@@ -1212,6 +1229,8 @@ export function groupTranscript(entries: readonly TranscriptEntry[]): Transcript
 export interface ContentParts {
   text: string;
   images: TranscriptImage[];
+  /** Files named by the composer's machine block, already taken out of `text`. */
+  files?: TranscriptFile[];
 }
 
 /**
@@ -1237,8 +1256,16 @@ function readImagePart(part: Record<string, unknown>): TranscriptImage | null {
 }
 
 /** Letta content fields are either a plain string or an array of content parts. */
-export function readContentParts(content: unknown): ContentParts {
-  if (typeof content === "string") return { text: content, images: [] };
+export function readContentParts(content: unknown, fromUser = false): ContentParts {
+  if (typeof content === "string") {
+    if (!fromUser) return { text: content, images: [] };
+    const stripped = splitAttachments(content);
+    return {
+      text: stripped.text,
+      images: [],
+      ...(stripped.files.length ? { files: stripped.files } : {}),
+    };
+  }
   if (!Array.isArray(content)) return { text: "", images: [] };
   let text = "";
   const images: TranscriptImage[] = [];
@@ -1256,7 +1283,16 @@ export function readContentParts(content: unknown): ContentParts {
     }
     if (typeof record.text === "string") text += record.text;
   }
-  return { text, images };
+  if (!fromUser) return { text, images };
+  // The composer's file block rides inside the text part, so it comes out here
+  // and reaches the row as pills — the same place the image parts are lifted, so
+  // a streamed delta, a queued echo and a stored message converge on one shape.
+  const stripped = splitAttachments(text);
+  return {
+    text: stripped.text,
+    images,
+    ...(stripped.files.length ? { files: stripped.files } : {}),
+  };
 }
 
 function contentToText(content: unknown): string {
@@ -1507,7 +1543,10 @@ function applyMessage(
   switch (kind) {
     case "user":
     case "assistant": {
-      const parts = readContentParts(message.content);
+      // Only a user turn carries the attachment block, and only a user turn may be
+      // stripped of it: a model that quotes the tag back keeps its text whole and
+      // grows no pills of ours.
+      const parts = readContentParts(message.content, kind === "user");
       const chunk = parts.text;
       // History replaces; streaming appends. A replayed history record for a
       // message we streamed must not double the text.
@@ -1526,6 +1565,9 @@ function applyMessage(
       // frame carrying none must not erase the ones our local echo put there.
       // Non-empty means the server's (normalized) copy replaces ours.
       if (parts.images.length > 0) entry.images = parts.images;
+      // Same rule for files: a frame that carries none must not erase what our
+      // own echo put there, and the server's copy replaces it when it has them.
+      if (parts.files?.length) entry.files = parts.files;
       break;
     }
     case "reasoning": {
