@@ -126,7 +126,11 @@ export async function reconcileProviders(deps: ReconcileDeps): Promise<Reconcile
     }
     const served = new Set(reported);
     const registrable = partitionModelIds(reported).models;
-    const added = registrable.filter((id) => !stored.includes(id));
+    // Held back on purpose in the edit sheet: the endpoint serving it is not the
+    // operator asking for it back, so a refresh publishes it no more than it would
+    // a model the provider never saw.
+    const heldBack = new Set(current.hidden ?? []);
+    const added = registrable.filter((id) => !stored.includes(id) && !heldBack.has(id));
     const removed = stored.filter((id) => !served.has(id));
     if (added.length === 0 && removed.length === 0) {
       results.push({ prefix, name, added: [], removed: [] });

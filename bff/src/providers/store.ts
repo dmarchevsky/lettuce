@@ -39,6 +39,13 @@ export interface EndpointInfo {
   /** Model ids the provider publishes, as the handle's model segment. */
   models?: string[];
   /**
+   * Ids the operator has on this provider but has **unticked**: kept on the record so
+   * the edit sheet still lists them (unticked, one tap to take back) instead of
+   * vanishing until the endpoint is probed again. Never published, so nothing renders
+   * them and no agent can be pointed at one.
+   */
+  hidden?: string[];
+  /**
    * Extra HTTP headers sent with every request to this endpoint (an Access
    * service token, a proxy hint). Secret-ish like `apiKey`: the values are
    * write-only from the BFF's side — no route echoes them, only the names.
@@ -158,6 +165,10 @@ function readEndpoint(entry: unknown): EndpointInfo | null {
   if (Array.isArray(record.models)) {
     info.models = record.models.filter((m): m is string => typeof m === "string" && m !== "");
   }
+  if (Array.isArray(record.hidden)) {
+    const hidden = record.hidden.filter((m): m is string => typeof m === "string" && m !== "");
+    if (hidden.length > 0) info.hidden = hidden;
+  }
   return info;
 }
 
@@ -262,11 +273,13 @@ export class ModelCapsStore {
       api?: string;
       scope?: "local" | "cloud";
       models?: string[];
+      /** Present is the complete held-back set; an empty one clears it. */
+      hidden?: string[];
       headers?: Record<string, string>;
     },
   ): void {
     const current = this.endpointEntries.get(prefix) ?? {};
-    this.endpointEntries.set(prefix, {
+    const next: EndpointInfo = {
       ...current,
       ...(patch.apiKey ? { apiKey: patch.apiKey } : {}),
       ...(patch.baseUrl ? { baseUrl: patch.baseUrl } : {}),
@@ -278,7 +291,15 @@ export class ModelCapsStore {
       // A present map is the COMPLETE new set (an empty one clears) — values
       // cannot be read back, so there is nothing sane to merge into.
       ...(patch.headers !== undefined ? { headers: patch.headers } : {}),
-    });
+    };
+    // A present held-back list is the COMPLETE new set — the form is the only thing that
+    // knows what it left unticked, so an empty one means "take them all back". Stored
+    // absent rather than empty, so a reader never has to tell the two apart.
+    if (patch.hidden !== undefined) {
+      if (patch.hidden.length > 0) next.hidden = patch.hidden;
+      else delete next.hidden;
+    }
+    this.endpointEntries.set(prefix, next);
     this.persist();
   }
 

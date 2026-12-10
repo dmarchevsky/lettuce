@@ -218,6 +218,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         scope: info.scope ?? "local",
         baseUrl: info.baseUrl ?? "",
         models: info.models ?? [],
+        // What the operator unticked and kept: the edit sheet re-lists these, the
+        // published list above does not contain them.
+        hidden: info.hidden ?? [],
         hasKey: Boolean(info.apiKey),
         // Names only: a header value is a secret like a key, and this list is
         // what the edit form shows before anything is typed.
@@ -329,6 +332,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       scope: parsed.scope,
       baseUrl: parsed.baseUrl,
       models: parsed.models,
+      // The complete held-back set from this form, so re-ticking a model never needs
+      // another probe of the endpoint (`store.ts` `hidden`).
+      hidden: parsed.hidden,
       ...(parsed.apiKey ? { apiKey: parsed.apiKey } : {}),
       ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
     });

@@ -502,6 +502,12 @@ never add or drop one on its own. **Fetch models** in the provider's edit window
 the same probe, shown before anything is written: what the endpoint dropped sits
 under *No longer served*, unticked, and saving stops offering it.
 
+Unticking a model in that window holds it back rather than deleting it: the row stays
+in the form, unticked, so changing your mind is one click and not another probe, and
+the provider keeps the id without offering it. A refresh will not publish a model you
+held back — the endpoint serving it is not you asking for it back — and ticking it
+again on the next save publishes it and clears it from the held list.
+
 The **default model** is what an agent is moved onto when the model it points at
 stops existing — after a provider was removed, or its endpoint dropped that id.
 It is one handle for the whole deployment (an agent's own model is that agent's

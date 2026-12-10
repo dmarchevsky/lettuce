@@ -38,6 +38,11 @@ export interface Provider {
   scope: "local" | "cloud";
   baseUrl: string;
   models: string[];
+  /**
+   * Ids kept on the provider but unticked, so the edit sheet can re-list them without
+   * probing again. Not offered to an agent, and not in `models`.
+   */
+  hidden: string[];
   hasKey: boolean;
   /** Stored custom-header names. Values are write-only, like the key. */
   headerNames: string[];
@@ -53,6 +58,8 @@ export interface ProviderDraft {
   baseUrl: string;
   apiKey: string;
   models: string[];
+  /** The complete held-back set: what the form shows unticked. Absent keeps nothing. */
+  hidden?: string[];
   /**
    * The complete header set, sent only when the form touched headers at all
    * (`undefined` keeps the stored set, like a blank key keeps the stored one).
@@ -97,7 +104,12 @@ export async function fetchProviders(): Promise<{
   }>;
   return {
     types: body.types ?? [],
-    providers: body.providers ?? [],
+    // `hidden` defaulted here rather than at every reader: a list the sheet is holding
+    // unticked is never a decision the caller should have to re-derive from absence.
+    providers: (body.providers ?? []).map((provider) => ({
+      ...provider,
+      hidden: provider.hidden ?? [],
+    })),
     connections: body.connections ?? {},
     defaultModel: body.defaultModel ?? null,
     defaultModelPublished: body.defaultModelPublished ?? true,

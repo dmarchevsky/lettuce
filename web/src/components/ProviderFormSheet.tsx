@@ -29,6 +29,8 @@ interface Draft {
   baseUrl: string;
   apiKey: string;
   models: string[];
+  /** Unticked but kept: listed in the sheet, not published (`store.ts` `hidden`). */
+  hidden: string[];
   /** The header rows in the form; may hold half-filled rows, dropped on save. */
   headerRows: HeaderRow[];
 }
@@ -45,6 +47,7 @@ function draftFrom(provider: Provider | null, types: ProviderType[]): Draft {
     baseUrl: provider?.baseUrl ?? (provider ? "" : (type?.baseUrl ?? "")),
     apiKey: "",
     models: provider?.models ? [...provider.models] : [],
+    hidden: provider?.hidden ? [...provider.hidden] : [],
     headerRows: (provider?.headerNames ?? []).map((name) => ({
       id: headerRowId(),
       name,
@@ -117,16 +120,27 @@ export function ProviderFormSheet({
 
   const modelChoices = (): string[] => {
     const seen = new Set(draft.models);
-    return [...draft.models, ...(listed ?? []).filter((id) => !seen.has(id))];
+    // What was left unticked last time stays in the list under the published ones, so
+    // changing your mind is a click and not a re-probe of the endpoint.
+    const kept = draft.hidden.filter((id) => !seen.has(id));
+    const extras = (listed ?? []).filter((id) => !seen.has(id) && !kept.includes(id));
+    return [...draft.models, ...kept, ...extras];
   };
 
   const toggleModel = (id: string) => {
-    setDraft({
-      ...draft,
-      models: draft.models.includes(id)
-        ? draft.models.filter((model) => model !== id)
-        : [...draft.models, id],
-    });
+    // Three cases, and the middle one is the whole point: an untick does not delete,
+    // it holds the model back, and ticking it again takes it out of the held list.
+    setDraft(
+      draft.models.includes(id)
+        ? { ...draft, models: draft.models.filter((m) => m !== id), hidden: [...draft.hidden, id] }
+        : draft.hidden.includes(id)
+          ? {
+              ...draft,
+              models: [...draft.models, id],
+              hidden: draft.hidden.filter((h) => h !== id),
+            }
+          : { ...draft, models: [...draft.models, id] },
+    );
   };
 
   // The one action that proves an endpoint: reach it, ask what it serves, and make
@@ -154,12 +168,19 @@ export function ProviderFormSheet({
       setListed(found.models);
       setSkipped(found.skipped);
       const served = new Set(found.models);
-      setGained(found.models.filter((id) => !before.includes(id)));
+      // A model held back on purpose stays held back: what the endpoint serves is not
+      // the operator asking for it back. What is gone from both lists is the quarantine.
+      const heldBack = draft.hidden.filter((id) => served.has(id));
+      setGained(found.models.filter((id) => !before.includes(id) && !heldBack.includes(id)));
       setDropped(before.filter((id) => !served.has(id)));
       // Everything it serves is picked: ticking ten models is not a decision worth
       // forcing on a first add, and on an edit this is the operator asking what the
       // endpoint serves *now*. A model they want left out gets unticked before Save.
-      setDraft((current) => ({ ...current, models: [...found.models] }));
+      setDraft((current) => ({
+        ...current,
+        models: found.models.filter((id) => !heldBack.includes(id)),
+        hidden: heldBack,
+      }));
     } catch (cause) {
       toast(errorMessage(cause), "bad");
     } finally {
@@ -192,6 +213,10 @@ export function ProviderFormSheet({
         baseUrl: draft.baseUrl.trim(),
         apiKey: draft.apiKey.trim(),
         models,
+        // The held-back list travels with the published one: the form is the only
+        // thing that knows what it left unticked. Manual entry is the whole truth,
+        // so it holds nothing back.
+        hidden: manual ? [] : draft.hidden,
         ...(Object.keys(typed).length > 0 || rowNames !== storedNames ? { headers: typed } : {}),
         ...(editing ? { prefix: editing.prefix } : {}),
       });
@@ -475,7 +500,9 @@ export function ProviderFormSheet({
                   description={
                     gained.includes(id)
                       ? "new on this endpoint — published when you save"
-                      : undefined
+                      : draft.hidden.includes(id)
+                        ? "left out — kept here so you can take it back; not offered"
+                        : undefined
                   }
                   mark="checkbox"
                   selected={draft.models.includes(id)}

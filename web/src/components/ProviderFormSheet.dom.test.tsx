@@ -20,6 +20,7 @@ const EDITING = {
   scope: "local" as const,
   baseUrl: "http://host.docker.internal:8080/v1",
   models: ["qwen3-14b", "qwen2-7b"],
+  hidden: [] as string[],
   hasKey: true,
   headerNames: [],
 };
@@ -62,6 +63,10 @@ const row = (h: RenderHandle, id: string) =>
 const desc = (el: Element | undefined) =>
   el?.querySelector(".menu-row-desc")?.textContent?.trim() ?? "";
 
+/** Whether a model row is ticked (the chip box, not a native checkbox). */
+const ticked = (h: RenderHandle, id: string) =>
+  row(h, id)?.querySelector(".menu-row-box")?.classList.contains("on") ?? false;
+
 const text = (h: RenderHandle) =>
   h
     .all("*")
@@ -98,5 +103,99 @@ describe("Fetch models in the provider form", () => {
     expect(row(h, "qwen3-14b")).toBeDefined();
     expect(row(h, "qwen2-7b")).toBeDefined();
     expect(text(h)).not.toContain("No longer served");
+  });
+
+  test("a model serving again after being held back stays held back", async () => {
+    // The operator unticked it and saved. The endpoint still serves it, so a fetch must
+    // not publish it behind their back: it is the one row they said no to.
+    stubProbe({ ok: true, body: { models: ["qwen3-14b", "qwen2-7b"], skipped: [] } });
+    const handle = await mount(
+      <>
+        <ProviderFormSheet
+          types={[]}
+          editing={{ ...EDITING, models: ["qwen3-14b"], hidden: ["qwen2-7b"] }}
+          onClose={() => {}}
+          onSaved={() => {}}
+          onConnected={() => {}}
+        />
+        <ToastLayer />
+      </>,
+    );
+    await settle();
+
+    await click(button(handle, "Fetch models")!);
+    await settle();
+
+    expect(ticked(handle, "qwen3-14b")).toBe(true);
+    expect(ticked(handle, "qwen2-7b")).toBe(false);
+    expect(desc(row(handle, "qwen2-7b"))).toContain("left out");
+  });
+});
+
+describe("A model left unticked stays on the provider", () => {
+  /** The save body, captured the way the sheet sends it. */
+  let saved: Record<string, unknown> | null = null;
+
+  function stubSave(): void {
+    saved = null;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof init?.body === "string") saved = JSON.parse(init.body) as Record<string, unknown>;
+      return Response.json({ provider: { ...EDITING }, mod: "reloaded" });
+    }) as unknown as typeof globalThis.fetch;
+  }
+
+  const held = () =>
+    mount(
+      <>
+        <ProviderFormSheet
+          types={[]}
+          editing={{ ...EDITING, models: ["qwen3-14b"], hidden: ["qwen2-7b"] }}
+          onClose={() => {}}
+          onSaved={() => {}}
+          onConnected={() => {}}
+        />
+        <ToastLayer />
+      </>,
+    );
+
+  test("it is still in the list, unticked, with no probe asked for it", async () => {
+    stubSave();
+    const h = await held();
+    await settle();
+
+    // The complaint this answers: unchecking used to delete the row, so changing your
+    // mind meant fetching the whole list again.
+    expect(row(h, "qwen2-7b")).toBeDefined();
+    expect(ticked(h, "qwen2-7b")).toBe(false);
+    expect(desc(row(h, "qwen2-7b"))).toContain("left out");
+    expect(ticked(h, "qwen3-14b")).toBe(true);
+  });
+
+  test("ticking it again publishes it, and the save says so", async () => {
+    stubSave();
+    const h = await held();
+    await settle();
+
+    await click(row(h, "qwen2-7b")!);
+    await settle();
+    await click(button(h, "Save")!);
+    await settle();
+
+    expect(saved).not.toBeNull();
+    expect(saved?.models).toEqual(["qwen3-14b", "qwen2-7b"]);
+    expect(saved?.hidden).toEqual([]);
+  });
+
+  test("leaving it unticked saves it as held back, not as published or gone", async () => {
+    stubSave();
+    const h = await held();
+    await settle();
+
+    await click(button(h, "Save")!);
+    await settle();
+
+    expect(saved?.models).toEqual(["qwen3-14b"]);
+    // Not offered, and not deleted: the record keeps it so the next Edit lists it.
+    expect(saved?.hidden).toEqual(["qwen2-7b"]);
   });
 });

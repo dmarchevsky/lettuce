@@ -46,6 +46,25 @@ function prober(answer: (prefix: string) => string[] | Error) {
 }
 
 describe("reconcileProviders — the endpoint is the existence check", () => {
+  test("a model held back in the edit sheet is not published by a refresh", async () => {
+    // The distinction the held-back list exists for: the endpoint serving a model is not
+    // the operator asking for it back. They unticked it, and it stays un-offered.
+    const modelCaps = store();
+    provider(modelCaps, "llm", ["alpha"]);
+    modelCaps.setEndpoint("llm", { hidden: ["beta"] });
+
+    const result = await reconcileProviders({
+      modelCaps,
+      probe: prober(() => ["alpha", "beta"]).probe,
+    });
+
+    expect(result).toEqual([{ prefix: "llm", name: "llm", added: [], removed: [] }]);
+    expect(modelCaps.endpoint("llm")?.models).toEqual(["alpha"]);
+    // And the refresh does not eat the memory either: the next edit sheet still lists it.
+    expect(modelCaps.endpoint("llm")?.hidden).toEqual(["beta"]);
+    expect(reconcileChanged(result)).toBe(false);
+  });
+
   test("publishes a model the endpoint gained and retires one it stopped serving", async () => {
     const modelCaps = store();
     provider(modelCaps, "llm", ["alpha", "gone"]);

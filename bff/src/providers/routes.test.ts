@@ -302,6 +302,68 @@ describe("load errors reach the operator", () => {
   });
 });
 
+describe("a model left unticked stays on the provider", () => {
+  type Row = { prefix: string; models: string[]; hidden: string[] };
+  const row = async (app: Hono<TestEnv>, prefix: string): Promise<Row | undefined> => {
+    const json = (await (await send(app, "GET", "/api/providers")).json()) as {
+      providers: Row[];
+    };
+    return json.providers.find((entry) => entry.prefix === prefix);
+  };
+
+  test("the published list holds the ticked ones; the other is kept apart", async () => {
+    const { app, modelCaps } = await setup();
+    const response = await send(app, "POST", "/api/providers", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha"],
+      // Duplicated and one already published: the list is a set, and a published id is
+      // not also held back.
+      hidden: ["alpha", "beta", "beta"],
+    });
+    expect(response.status).toBe(200);
+    const saved = await row(app, "llm");
+    expect(saved?.models).toEqual(["alpha"]);
+    expect(saved?.hidden).toEqual(["beta"]);
+    expect(modelCaps.endpoint("llm")?.hidden).toEqual(["beta"]);
+  });
+
+  test("a save that says nothing keeps the list; an empty one clears it", async () => {
+    const { app, modelCaps } = await setup();
+    modelCaps.setEndpoint("llm", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha"],
+      hidden: ["beta"],
+    });
+    // A client that never mentions the held-back list is not saying "un-hide them".
+    await send(app, "POST", "/api/providers", {
+      prefix: "llm",
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "",
+      models: ["alpha", "gamma"],
+    });
+    expect((await row(app, "llm"))?.hidden).toEqual(["beta"]);
+    // The form always sends it, so empty is the operator taking every one back.
+    await send(app, "POST", "/api/providers", {
+      prefix: "llm",
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "",
+      models: ["alpha", "gamma"],
+      hidden: [],
+    });
+    expect((await row(app, "llm"))?.hidden).toEqual([]);
+  });
+});
+
 describe("PUT /api/model-caps", () => {
   test("a connection serving any unregistrable id cannot be shadowed by a declaration", async () => {
     const { app, modelCaps } = await setup({
