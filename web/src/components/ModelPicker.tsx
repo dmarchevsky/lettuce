@@ -73,6 +73,7 @@ export function ModelChoices({
   gone = false,
   defaultHandle = null,
   notes = {},
+  unavailable,
 }: {
   /** The live list: loading, availability and empty states come with it. */
   models: ModelsApi;
@@ -98,6 +99,12 @@ export function ModelChoices({
    * row says where it came from.
    */
   notes?: Record<string, string>;
+  /**
+   * Handles the caller knows nothing is serving, so their rows cannot be picked. The
+   * caller has to say: the list on screen proves nothing on its own, because a model a
+   * connection left out of its picks is missing from it and still answers.
+   */
+  unavailable?: Set<string>;
 }) {
   const [query, setQuery] = useState("");
   const list = models.models;
@@ -232,7 +239,7 @@ export function ModelChoices({
                 }
                 mark="check"
                 selected={model.handle === currentHandle}
-                disabled={disabled}
+                disabled={disabled || (unavailable?.has(model.handle) ?? false)}
                 onClick={() => onPick(model.handle)}
               />
             ))}

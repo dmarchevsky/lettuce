@@ -517,12 +517,13 @@ nothing: a restart and a slow endpoint are not evidence that a model is gone.
 
 A handle qualifies two ways, and the pane says which one you have: **an endpoint is
 serving it right now**, or **one of your providers publishes it** while nothing is
-connected to it — which is the state you are in when you set a default on the way to
-wiring a provider up, so it has to be settable. What is refused is a handle no
-provider publishes and nothing serves: a fallback that answers nothing, forever, is
-worse than no fallback. An agent is only ever moved onto a default something is
-serving at that moment, so a default on a provider that is down stands and waits
-rather than stranding the agent on a model that cannot answer.
+connected to it. The sheet only lets you pick the first: a published model nothing
+answers is listed, says that nothing is serving it, and cannot be chosen, because a
+fallback that is dead when it is needed is no better than none. What the API refuses
+outright is a handle no provider publishes and nothing serves at all — a fallback that
+answers nothing, forever, is worse than no default. An agent is only ever moved onto a
+default something is serving at that moment, so a default on a provider that goes down
+stands and waits rather than stranding the agent on a model that cannot answer.
 
 ```
 DEFAULT_MODEL_FILE=/app/data/default-model.json

@@ -196,7 +196,7 @@ describe("The default model row", () => {
   test("it shows the stored handle and offers Change", async () => {
     stubFetch({ defaultModel: "llama.cpp/qwen3-14b" });
     const h = await pane();
-    expect(rows(h)).toContain("llama.cpp / qwen3-14b");
+    expect(rows(h)).toContain("llama.cpp/qwen3-14b");
     expect(button(h, "Change")).toBeDefined();
   });
 
@@ -234,7 +234,7 @@ describe("The default model row", () => {
     });
     const h = await pane();
     expect(h.text(".warning")).toBe("");
-    expect(rows(h)).toContain("anthropic / claude-sonnet-4");
+    expect(rows(h)).toContain("anthropic/claude-sonnet-4");
   });
 
   test("with none set it says so and offers Set", async () => {
@@ -244,10 +244,12 @@ describe("The default model row", () => {
     expect(button(h, "Set")).toBeDefined();
   });
 
-  test("the sheet lists what the providers publish, saying they are not serving it yet", async () => {
+  test("the sheet lists what the providers publish and refuses what nothing serves", async () => {
     // The operator's case exactly: a provider is registered, nothing has connected to
     // it, and the served list is empty — a sheet fed only the served list said "no
-    // models" and the setting could not be made at all.
+    // models" and the setting could not be made at all. It is listed now, and it cannot
+    // be picked: a fallback nothing answers is no fallback, which is the other half of
+    // why this row exists.
     stubFetch({ defaultModel: null });
     const h = await pane();
     await click(button(h, "Set")!);
@@ -255,6 +257,12 @@ describe("The default model row", () => {
     // The sheet is a portal outside the mounted host, so it is read off the document.
     const sheet = (document.body.textContent ?? "").replace(/\s+/g, " ");
     expect(sheet).toContain("qwen3-14b");
-    expect(sheet).toContain("Your provider publishes it; nothing is serving it right now");
+    expect(sheet).toContain("nothing is serving it right now");
+    // Every sheet this file has opened is still a portal on the body, so the newest
+    // match is the one on screen.
+    const rows = [...document.querySelectorAll("button.menu-row")].filter(
+      (el) => el.querySelector(".menu-row-title")?.textContent === "qwen3-14b",
+    );
+    expect(rows[rows.length - 1]?.hasAttribute("disabled")).toBe(true);
   });
 });

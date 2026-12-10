@@ -551,11 +551,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           <li>
             <div className="row static">
               <span className="grow-text">
-                {defaultModel ? (
-                  defaultModel.replace("/", " / ")
-                ) : (
-                  <span className="muted">None</span>
-                )}
+                {defaultModel ?? <span className="muted">None</span>}
               </span>
               <button
                 type="button"

@@ -4593,6 +4593,13 @@ textarea.mono {
 .main.closable .filters {
   padding-right: 52px;
 }
+/* Settings is the exception: its first row is the section switcher, which *is* a
+   `.pane-bar` (`.section-tabs`) and takes the clearance, so every bar a section
+   renders below it is already clear of the X. Giving them the room again pushed a
+   right-aligned action — Providers' `Refresh models` — a thumb's width off the edge. */
+.settings-pane .pane-bar:not(.section-tabs) {
+  padding-right: var(--space-3);
+}
 
 .auth-warning {
   flex: none;

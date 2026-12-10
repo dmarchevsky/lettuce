@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { fetchModelStatus } from "../lib/provider-registry.ts";
 import type { ModelEntry, ModelsApi } from "../state/use-models.ts";
 import { ModelChoices } from "./ModelPicker.tsx";
 import { Sheet } from "./Sheet.tsx";
@@ -42,11 +43,10 @@ export function DefaultModelSheet({
 }) {
   /**
    * The served list plus anything a provider publishes that the served list has no
-   * row for, each of those carrying its own sentence. Built once per change of
-   * either input, because the rows are what the picker sorts and filters.
+   * row for. Built once per change of either input, because the rows are what the
+   * picker sorts and filters.
    */
-  const { list, notes } = useMemo(() => {
-    const notes: Record<string, string> = {};
+  const extras = useMemo(() => {
     const seen = new Set(models.models.map((model) => model.handle));
     const extra: ModelEntry[] = [];
     for (const entry of published) {
@@ -61,22 +61,70 @@ export function DefaultModelSheet({
         reasoningEffort: null,
         levels: [],
       });
-      notes[handle] = "Your provider publishes it; nothing is serving it right now.";
     }
-    return {
-      list: extra.length === 0 ? models : { ...models, models: [...models.models, ...extra] },
-      notes,
-    };
+    return extra;
   }, [models, published]);
+
+  /**
+   * Of those extras, the ones no endpoint answers — which is the whole reason a
+   * fallback exists, so a handle that is merely published is not enough to pick. The
+   * BFF is asked per handle (the served list in the browser cannot tell an unpublished
+   * model from one a connection merely left out of its picks). While an answer is out,
+   * or after one fails, the row stays pickable: refusing a model on a failed probe is
+   * worse than letting a dead one through, and the pane says so when the default dies.
+   */
+  const [dead, setDead] = useState<Set<string> | null>(null);
+  const keys = extras.map((entry) => entry.handle).join("\n");
+  useEffect(() => {
+    const handles = keys === "" ? [] : keys.split("\n");
+    if (handles.length === 0) {
+      setDead(new Set());
+      return;
+    }
+    let live = true;
+    setDead(null);
+    void Promise.all(
+      handles.map(async (handle) => {
+        try {
+          const status = await fetchModelStatus(handle);
+          return status.served || status.hidden ? null : handle;
+        } catch {
+          return null; // no answer is not an answer about this model
+        }
+      }),
+    ).then((answers) => {
+      if (live) setDead(new Set(answers.filter((h): h is string => h !== null)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [keys]);
+
+  const notes = useMemo(() => {
+    const notes: Record<string, string> = {};
+    for (const entry of extras) {
+      notes[entry.handle] =
+        dead === null
+          ? "your provider publishes it"
+          : dead.has(entry.handle)
+            ? "nothing is serving it right now, so it cannot be the fallback yet"
+            : "your provider publishes it and an endpoint answers it";
+    }
+    return notes;
+  }, [extras, dead]);
+
+  const list = extras.length === 0 ? models : { ...models, models: [...models.models, ...extras] };
+
   return (
     <Sheet title="Default model" onClose={onClose}>
       <p className="muted small pad">
-        An agent whose model is no longer served is moved onto this one. Pick a model your providers
-        publish or an endpoint serves.
+        An agent whose model is no longer served is moved onto this one. It has to be a model an
+        endpoint answers now.
       </p>
       <ModelChoices
         models={list}
         notes={notes}
+        unavailable={dead ?? undefined}
         currentHandle={current}
         emptyLabel={current === null ? undefined : "No fallback"}
         onPick={onPick}
