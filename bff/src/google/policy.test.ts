@@ -48,13 +48,13 @@ describe("scopes", () => {
   });
 });
 
-// The mirror of workspace-mcp 2.9.0's own `SERVICE_PERMISSION_LEVELS`
+// The mirror of workspace-mcp 2.10.0's own `SERVICE_PERMISSION_LEVELS`
 // (`auth/permissions.py`), pinned level by level so a bump cannot drift it in
 // silence. gmail, calendar and tasks are upstream's rows verbatim; the contacts
 // `readonly` row is the one deliberate difference — upstream adds
 // `contacts.other.readonly` there from 2.7.0 and we do not ask for it, for the
 // reason written on `PERMISSION_LEVELS`.
-test("the level table is workspace-mcp 2.9.0's except the contacts read-only row", () => {
+test("the level table is workspace-mcp 2.10.0's except the contacts read-only row", () => {
   expect(scopesForLevel("gmail", "readonly")).toEqual([`${G}gmail.readonly`]);
   expect(scopesForLevel("gmail", "organize")).toEqual([
     `${G}gmail.readonly`,

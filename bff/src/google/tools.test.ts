@@ -9,8 +9,8 @@ import {
 } from "../mcp-bridge/catalog.ts";
 import type { ListedTool, McpClientPort } from "../mcp-bridge/client.ts";
 import { bridgeHandlers, resolveTool, toolsForAgent } from "../mcp-bridge/tools.ts";
-import fullFixture from "./fixtures/workspace-mcp-2.9.0.full.json";
-import readonlyFixture from "./fixtures/workspace-mcp-2.9.0.readonly.json";
+import fullFixture from "./fixtures/workspace-mcp-2.10.0.full.json";
+import readonlyFixture from "./fixtures/workspace-mcp-2.10.0.readonly.json";
 import {
   availableGoogleTools,
   CURATED_GOOGLE_TOOLS,
@@ -47,7 +47,7 @@ async function catalogOf(listing: ListedTool[], servers: McpServer[] = [google])
 // ── The fixture is the contract with workspace-mcp ──────────────────────────
 // Recorded from the pinned image (WORKSPACE_MCP_VERSION) — refresh it on every
 // bump; these tests are what then say whether the curated mappings still fit.
-describe("curated Google tools against workspace-mcp 2.9.0", () => {
+describe("curated Google tools against workspace-mcp 2.10.0", () => {
   const byName = new Map(full.map((t) => [t.name, t]));
 
   test("every tool a curated tool needs exists", () => {
@@ -232,7 +232,7 @@ describe("curated Google tools against workspace-mcp 2.9.0", () => {
 // What the curated surface takes from the sidecar, one test per behaviour a user can point at.
 // The silent/safe defaults are the substance: RSVPs and moves mail nobody unless asked, a delete
 // refuses an event with guests, and an Out of Office window never declines on its own.
-describe("what the curated tools take from workspace-mcp 2.9.0", () => {
+describe("what the curated tools take from workspace-mcp 2.10.0", () => {
   function curated(name: string) {
     const found = CURATED_GOOGLE_TOOLS.find((c) => c.spec.name === name);
     if (!found) throw new Error(`no curated tool named ${name}`);

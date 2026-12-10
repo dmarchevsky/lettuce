@@ -427,7 +427,7 @@ services:
       # picks the tag two services below, never a second copy of it.
       SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.6-410179429}
       DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.7.0}
-      WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.9.0}
+      WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.10.0}
       CLOUDFLARED_VERSION: ${CLOUDFLARED_VERSION:-2026.12.0}
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
@@ -694,7 +694,7 @@ services:
     build:
       context: google-mcp
       args:
-        WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.9.0}
+        WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.10.0}
     image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.58.3-letta_0.34.98}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}

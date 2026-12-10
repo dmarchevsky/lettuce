@@ -108,6 +108,9 @@ class GmailOtherTest(unittest.TestCase):
         for method, path in [
             ("POST", "drafts"),
             ("PUT", "drafts/d1"),
+            # 2.10.0 made `action="delete"` reachable through the general tools, so this verb — which
+            # permanently deletes a draft and mails nobody — is pinned here, not just implied by the table.
+            ("DELETE", "drafts/d1"),
             ("POST", "labels"),
             ("DELETE", "labels/l1"),
             ("POST", "messages/m1/modify"),

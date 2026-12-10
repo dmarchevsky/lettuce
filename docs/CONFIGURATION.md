@@ -281,7 +281,7 @@ the app-server's own handshake, the sidecars from the tag compose pulled.
 | `CODEX_VERSION` | `0.174.0` | the Codex CLI worker |
 | `CLAUDE_CODE_VERSION` | `2.1.337` | the Claude Code CLI worker |
 | `GH_VERSION` | `2.106.1` | GitHub CLI, used by the `WatchPR` tool |
-| `WORKSPACE_MCP_VERSION` | `2.9.0` | the workspace MCP server |
+| `WORKSPACE_MCP_VERSION` | `2.10.0` | the workspace MCP server |
 | `SEARXNG_VERSION` | `2026.12.6-410179429` | `searxng/searxng` image tag |
 | `DDG_MCP_VERSION` | `0.7.0` | `duckduckgo-mcp-server` release |
 | `CLOUDFLARED_VERSION` | `2026.12.0` | the tunnel container |
