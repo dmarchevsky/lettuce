@@ -618,6 +618,20 @@ describe("ContextSizer, model switch", () => {
     expect(h.logs.join(" ")).toContain("cannot claim");
   });
 
+  test("a window typed after ours is not mistaken for our own legacy write", async () => {
+    // The shortcut reads a window matching some declared model as ours **only** when
+    // no record exists. Once this BFF has recorded writing 242 432 and something else
+    // has since put the old model's 108 288 in its place, that number was typed on
+    // purpose, and a switch may not overwrite a decision made after its own write.
+    const h = switchHarness({
+      conversation: { id: "c1", model: "model/new", context_window_limit: 108_288 },
+      agent: { id: "a1", model: "model/new" },
+    });
+    h.store.rememberWindow("conv:c1", 242_432);
+    expect(await h.sizer.retuneAfterModelSwitch("a1", "c1")).toBe(false);
+    expect(h.written).toEqual([]);
+  });
+
   test("a hand-set size survives the switch that follows it", async () => {
     // The size is a fact about the server's slot, not about the model: typing 128 000
     // and then switching models must not quietly raise what every request has to

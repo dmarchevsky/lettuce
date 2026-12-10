@@ -168,15 +168,17 @@ async function main(): Promise<void> {
       });
       return session.waitFor((f) => f.request_id === `ctx-switch-${handle}`, 30_000);
     };
-    /** Read the sheet until it settles on `compactAt`, or give up after ~10 s. */
-    const until = async (compactAt: number): Promise<Sheet> => {
+    /** Read the sheet until `settled` says it has, or give up after ~10 s. */
+    const poll = async (settled: (s: Sheet) => boolean): Promise<Sheet> => {
       let last = (await sheet()).body;
-      for (let i = 0; i < 20 && last.compactAt !== compactAt; i += 1) {
+      for (let i = 0; i < 20 && !settled(last); i += 1) {
         await sleep(500);
         last = (await sheet()).body;
       }
       return last;
     };
+    const until = (compactAt: number) => poll((s) => s.compactAt === compactAt);
+    const untilContext = (context: number) => poll((s) => s.context === context);
 
     // 1. Size it for the model it starts on.
     const sized = await setSize(OLD.contextWindow);
@@ -212,36 +214,46 @@ async function main(): Promise<void> {
       auto,
     );
 
-    // …and back the other way: the window follows the model, not the last switch.
+    // …and back the other way. Upstream may preserve the window here or write the old
+    // model's raw declaration, and the BFF only narrows a declaration it can point at,
+    // so this asserts what is deterministic — the size follows the model — and then
+    // does what the sheet's verb does, one explicit write, and asserts the numbers
+    // agree. That is the operator's repair path, not a bet on upstream's branch.
     const back = await switchTo(OLD_MODEL);
     check("the switch back lands too", back.success === true, back);
-    const again = await sheet();
+    const repried = await untilContext(OLD.contextWindow);
     check(
-      "switching back prices it at the old model's room again",
-      again.body.context === OLD.contextWindow && again.body.mismatch === null,
-      again.body,
+      "switching back prices the conversation at the old model's declaration",
+      repried.context === OLD.contextWindow,
+      repried,
+    );
+    await setSize(OLD.contextWindow);
+    const repaired = await until(OLD_COMPACTS_AT);
+    check(
+      "one write at the new declaration makes the numbers agree again",
+      repaired.compactAt === OLD_COMPACTS_AT && repaired.mismatch === null,
+      repaired,
     );
   } finally {
-    // Only what this check made. The conversation goes with the agent; the provider
-    // and its two declarations are this run's alone. `removed` is asserted because
-    // the route answers 200 whether or not anything was there.
-    if (agentId) session.send({ type: "agent_delete", request_id: "ctx-clean", agent_id: agentId });
-    await sleep(1_500);
+    // Only what this check made. The conversation goes with the agent — its answer is
+    // asserted because a frame that never arrives would otherwise look like cleanup.
+    if (agentId) {
+      session.send({ type: "agent_delete", request_id: "ctx-clean", agent_id: agentId });
+      await session.waitFor((f) => f.request_id === "ctx-clean", 30_000).catch(() => null);
+    }
     session.close();
+    // Deleting the provider takes its declarations with it (`removeProvider` sweeps
+    // every `<prefix>/…` model), so what is provable afterwards is that neither handle
+    // is declared any more — not that a caps DELETE on its own reports removing one.
     const gone = await api(cookie, `/api/providers?prefix=${encodeURIComponent(PREFIX)}`, {
       method: "DELETE",
     });
-    const oldGone = await api(cookie, `/api/model-caps?handle=${encodeURIComponent(OLD_MODEL)}`, {
-      method: "DELETE",
-    });
-    const newGone = await api(cookie, `/api/model-caps?handle=${encodeURIComponent(NEW_MODEL)}`, {
-      method: "DELETE",
-    });
-    check(
-      "the throwaway provider and both declarations are gone",
-      gone.body.removed === true && oldGone.body.removed === true && newGone.body.removed === true,
-      { gone: gone.body, oldGone: oldGone.body, newGone: newGone.body },
+    check("the throwaway provider is gone", gone.body.removed === true, gone.body);
+    const declared = await api<{ models?: Record<string, unknown> }>(cookie, "/api/model-caps");
+    const left = Object.keys(declared.body.models ?? {}).filter((handle) =>
+      handle.startsWith(`${PREFIX}/`),
     );
+    check("and both of its declarations with it", left.length === 0, left);
   }
 
   console.log(

@@ -375,7 +375,9 @@ export class ContextSizeStore {
     this.persist();
   }
 
-  /** The window this BFF last wrote for a scope; null when it never wrote one. */
+  /** The window this BFF last wrote for a scope; null when it never wrote one. It
+   * grows with the typed sizes above and for the same reason: nothing in the protocol
+   * says a conversation was deleted, so there is no moment to forget it at. */
   writtenGet(key: string): number | null {
     return this.written.get(key) ?? null;
   }
@@ -862,17 +864,16 @@ export class ContextSizer {
     // Everything else may only be widened, and only on evidence.
     if (own > want) return false;
     if (this.sizes.writtenGet(key) === own) return true;
-    if (caps !== null) {
-      if (own === harnessWindow(caps.contextWindow, caps.maxTokens)) return true;
-    }
-    // The one shortcut, and it is the same one `handSetWindow` documents: a window
-    // this BFF wrote under a declaration that has since been edited leaves no other
-    // trace, so any window matching **some** model this BFF prices counts as ours.
-    // Without it the ticket's own conversation — sized when its model declared
-    // 128 000, before this record existed — would never be retuned automatically.
-    // A hand-set window that coincidentally matches another model's window is
-    // therefore widened, which costs compaction headroom and nothing else; the
-    // narrow direction never fires on this shortcut, and `Use automatic` undoes it.
+    // The one shortcut, and it is only for the world before the record existed: a
+    // window this BFF wrote under a declaration that has since been edited leaves
+    // no other trace — that is how the ticket's conversation got its 108 288, sized
+    // while its model declared 128 000 and then re-declared at 262 144, which
+    // retunes agents and never conversations. So once this BFF has recorded writing
+    // a window for a scope and the number in force is not it, **someone else typed
+    // that number after us**, and no coincidence entitles a switch to overwrite it.
+    // With no record, any window matching some model this BFF prices, raw or derived,
+    // counts as ours.
+    if (this.sizes.writtenGet(key) !== null) return false;
     for (const other of Object.values(this.deps.caps())) {
       if (
         own === other.contextWindow ||
@@ -881,6 +882,12 @@ export class ContextSizer {
         return true;
       }
     }
+    // What the shortcut cannot cover stays true: a hand-set window that happens to be
+    // another model's window gets widened to what the size now in force implies, so
+    // the scope compaction-tight instead of leaving room on the table. That is only
+    // safe because a switch may not narrow on this evidence — the one case where a
+    // widen really does cost an operator is an overstated typed size over a smaller
+    // real slot, and typing the smaller size is what keeps the window where it was.
     return false;
   }
 
