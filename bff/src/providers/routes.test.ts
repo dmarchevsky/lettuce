@@ -330,6 +330,28 @@ describe("a model left unticked stays on the provider", () => {
     expect(modelCaps.endpoint("llm")?.heldBack).toEqual(["beta"]);
   });
 
+  test("a model left out on its provider is refused as the fallback", async () => {
+    // The endpoint answering for the id is not the operator asking for it back: they
+    // unticked it, and the fallback is not the place to slip it in through the back.
+    const { app } = await setup({ served: { llm: ["alpha", "beta"] } });
+    await send(app, "POST", "/api/providers", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha"],
+      heldBack: ["beta"],
+    });
+    const refused = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("left out on llm");
+    // and the ticked one still goes through
+    const ok = (await (
+      await send(app, "PUT", "/api/providers/default-model", { handle: "llm/alpha" })
+    ).json()) as { default: string; published: boolean; served: boolean };
+    expect(ok).toMatchObject({ default: "llm/alpha", published: true, served: true });
+  });
+
   test("unticking a model says who it moved onto the default", async () => {
     // The model stops being offered, so anyone pointing at it moved — and unlike a
     // fire-and-forget heal, the save answers with that count so the sheet can say it.

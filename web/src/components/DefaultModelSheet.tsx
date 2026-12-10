@@ -30,6 +30,7 @@ export interface PublishedModel {
 export function DefaultModelSheet({
   models,
   published,
+  heldBack,
   current,
   onPick,
   onClose,
@@ -37,23 +38,32 @@ export function DefaultModelSheet({
   models: ModelsApi;
   /** What the operator's providers publish, from the same load as the list. */
   published: PublishedModel[];
+  /**
+   * Handles the operator left unticked on one of their providers (`store.ts`
+   * `heldBack`). They are not listed at all: an endpoint still answering for the id is
+   * not them asking for it back, and the fallback is not where a model they excluded
+   * slips in through the back.
+   */
+  heldBack: string[];
   /** The handle in force; null when none is set yet. */
   current: string | null;
   /** `null` is "no fallback" — the row that clears it. */
   onPick: (handle: string | null) => void;
   onClose: () => void;
 }) {
+  const held = useMemo(() => new Set(heldBack), [heldBack]);
+
   /**
    * The served list plus anything a provider publishes that the served list has no
-   * row for. Built once per change of either input, because the rows are what the
-   * picker sorts and filters.
+   * row for, with everything left out on a provider gone from both. Built once per
+   * change of the inputs, because the rows are what the picker sorts and filters.
    */
   const extras = useMemo(() => {
     const seen = new Set(models.models.map((model) => model.handle));
     const extra: ModelEntry[] = [];
     for (const entry of published) {
       const handle = `${entry.prefix}/${entry.model}`;
-      if (seen.has(handle)) continue;
+      if (seen.has(handle) || held.has(handle)) continue;
       seen.add(handle);
       extra.push({
         id: handle,
@@ -65,7 +75,7 @@ export function DefaultModelSheet({
       });
     }
     return extra;
-  }, [models, published]);
+  }, [models, published, held]);
 
   /**
    * Of those extras, the ones no endpoint answers. The BFF says, in one request for the
@@ -121,13 +131,19 @@ export function DefaultModelSheet({
     return notes;
   }, [extras, probe]);
 
-  const list = extras.length === 0 ? models : { ...models, models: [...models.models, ...extras] };
+  const list: ModelsApi =
+    held.size === 0 && extras.length === 0
+      ? models
+      : {
+          ...models,
+          models: [...models.models.filter((model) => !held.has(model.handle)), ...extras],
+        };
 
   return (
     <Sheet title="Default model" onClose={onClose}>
       <p className="muted small pad">
-        An agent whose model is no longer served is moved onto this one. It has to be a model an
-        endpoint answers now.
+        An agent whose model is no longer served is moved onto this one, so it lists the models your
+        providers offer and an endpoint answers now.
       </p>
       <ModelChoices
         models={list}

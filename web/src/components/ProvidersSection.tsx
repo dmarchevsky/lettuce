@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import { KEEP_STORED_HINT } from "../lib/field-hints.ts";
 import { fetchModelCaps, type ModelCapsStore } from "../lib/model-caps.ts";
@@ -139,6 +139,14 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [form, setForm] = useState<{ editing: Provider | null } | null>(null);
   const [editingConnection, setEditingConnection] = useState<ConnectionEntry | null>(null);
   const [editingModel, setEditingModel] = useState<ModelEditTarget | null>(null);
+
+  /** Every handle left out on one of the operator's providers, as `prefix/model`. */
+  const heldBack = useMemo(
+    () => new Set(providers.flatMap((p) => p.heldBack.map((m) => `${p.prefix}/${m}`))),
+    [providers],
+  );
+  /** When the fallback itself is one of them, the row has to say so: it was excluded. */
+  const defaultHeldBack = defaultModel !== null && heldBack.has(defaultModel);
 
   const load = useCallback(async () => {
     setProgress("Loading providers…");
@@ -574,6 +582,14 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           <p className="warning small" role="alert">
             No provider publishes this model any more, so nothing would be moved onto it.
           </p>
+        ) : defaultModel && defaultHeldBack ? (
+          // The mirror says it is served, because the endpoint does answer for it — the
+          // operator is the one who said it should not be offered, and an agent moved
+          // onto it would land on a model they had just excluded.
+          <p className="warning small" role="status">
+            You left it out on its provider, so it is not offered — tick it there or pick another
+            fallback.
+          </p>
         ) : defaultModel && defaultModelPublished && !defaultModelServed ? (
           // The other half: a model a provider publishes while its endpoint is not answering.
           // The default stands and will work when it does; saying nothing would leave the
@@ -649,6 +665,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           published={providers.flatMap((provider) =>
             provider.models.map((model) => ({ prefix: provider.prefix, model })),
           )}
+          heldBack={[...heldBack]}
           current={defaultModel}
           onPick={(handle) => void chooseDefault(handle)}
           onClose={() => setChoosingDefault(false)}

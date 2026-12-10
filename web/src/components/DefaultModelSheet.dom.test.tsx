@@ -68,12 +68,17 @@ const isDisabled = (el: Element | undefined) => el?.hasAttribute("disabled") ?? 
 /** Let the per-handle probes land. */
 const wait = () => settle();
 
-async function sheet(published: { prefix: string; model: string }[], picks: string[]) {
+async function sheet(
+  published: { prefix: string; model: string }[],
+  picks: string[],
+  heldBack: string[] = [],
+) {
   const picked: (string | null)[] = [];
   const h = await mount(
     <DefaultModelSheet
       models={api(picks)}
       published={published}
+      heldBack={heldBack}
       current={null}
       onPick={(handle) => {
         picked.push(handle);
@@ -86,6 +91,21 @@ async function sheet(published: { prefix: string; model: string }[], picks: stri
 }
 
 describe("Choosing the default model", () => {
+  test("a model left out on the provider is not in the list at all", async () => {
+    // The operator's complaint, twice over: the endpoint still answers for a model they
+    // unticked, so the served list offered it as a fallback. Leaving it out on the
+    // provider is a decision, and the fallback is not where it slips back in.
+    stubServed(["proxy/kept"]);
+    const { h } = await sheet(
+      [{ prefix: "proxy", model: "kept" }],
+      ["proxy/kept", "proxy/dropped"],
+      ["proxy/dropped"],
+    );
+    await wait();
+    expect(row(h, "dropped")).toBeUndefined();
+    expect(row(h, "kept")).toBeDefined();
+  });
+
   test("a model nothing serves is listed, says so, and cannot be picked", async () => {
     stubServed([]);
     const { h, picked } = await sheet([{ prefix: "proxy", model: "ghost" }], ["llama/qwen"]);

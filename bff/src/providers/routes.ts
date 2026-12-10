@@ -676,6 +676,17 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       return c.text('A model must be picked from the list ("provider/model")', 400);
     }
     const published = publishedHandle(modelCaps, handle);
+    // A model the operator left unticked on its provider is not a fallback waiting to be
+    // picked. They said that provider should not offer it, and an endpoint that still
+    // answers for the id is not them asking for it back (`store.ts` `heldBack`); it is
+    // said apart from the refusal below because the two ask for different fixes.
+    const parts = splitHandle(handle);
+    if (parts && (modelCaps.endpoints()[parts.prefix]?.heldBack?.includes(parts.model) ?? false)) {
+      return c.text(
+        `${handle} is left out on ${parts.prefix}, so it is not offered — tick it on the provider first`,
+        409,
+      );
+    }
     // Only a loaded mirror may say "nothing is serving it": before the first list
     // lands an empty mirror excludes nothing, and refusing there would make the
     // setting unusable right after a restart — the opposite of why the check exists.

@@ -517,9 +517,12 @@ nothing: a restart and a slow endpoint are not evidence that a model is gone.
 
 A handle qualifies two ways, and the pane says which one you have: **an endpoint is
 serving it right now**, or **one of your providers publishes it** while nothing is
-connected to it. The sheet only lets you pick the first: a published model nothing
-answers is listed, says that nothing is serving it, and cannot be chosen, because a
-fallback that is dead when it is needed is no better than none. What the API refuses
+connected to it. The sheet only lets you pick the first, and only among the models you
+have ticked on: a model you left out of a provider is not offered as the fallback at
+all — an endpoint still answering for it is not you asking for it back — and a published
+model nothing answers is listed but says nothing is serving it and cannot be chosen. If
+the fallback in force is one you have since left out, the row says so rather than
+trusting you to remember. What the API refuses
 outright is a handle no provider publishes and nothing serves at all — a fallback that
 answers nothing, forever, is worse than no default. An agent is only ever moved onto a
 default something is serving at that moment, so a default on a provider that goes down

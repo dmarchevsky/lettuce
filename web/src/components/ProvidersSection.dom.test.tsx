@@ -237,6 +237,35 @@ describe("The default model row", () => {
     expect(rows(h)).toContain("anthropic/claude-sonnet-4");
   });
 
+  test("a default the operator left out on its provider is said as excluded", async () => {
+    // The endpoint answers for it, so `served` is true and the other two warnings would
+    // stay silent — while the model is one they had just ticked off.
+    stubFetch({
+      defaultModel: "llama/qwen2-7b",
+      defaultModelPublished: false,
+      defaultModelServed: true,
+      providers: [{ ...PROVIDER, models: ["qwen3-14b"], heldBack: ["qwen2-7b"] }],
+    });
+    const h = await pane();
+    expect(h.text(".warning")).toContain("left it out on its provider");
+  });
+
+  test("the sheet does not offer a model left out on the provider", async () => {
+    stubFetch({
+      defaultModel: null,
+      providers: [{ ...PROVIDER, models: ["qwen3-14b"], heldBack: ["qwen2-7b"] }],
+    });
+    const h = await pane();
+    await click(button(h, "Set")!);
+    await settle();
+    // The newest sheet on the body — earlier tests leave their portals behind, and they
+    // mention this model.
+    const sheets = document.querySelectorAll(".sheet");
+    const text = (sheets[sheets.length - 1]?.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("qwen3-14b");
+    expect(text).not.toContain("qwen2-7b");
+  });
+
   test("with none set it says so and offers Set", async () => {
     stubFetch({ defaultModel: null });
     const h = await pane();
