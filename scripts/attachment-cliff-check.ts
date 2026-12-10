@@ -143,13 +143,50 @@ const summary = {
   replyBytes: wire.length,
   elapsedMs: elapsed,
 };
-console.log(JSON.stringify(summary));
-if (list.length < messages) {
-  console.error(`FAILED: asked for the window and got ${list.length} of ${messages} messages back`);
-  process.exit(1);
+// One stitched answer is one bounded reply: what does not fit is reached with the cursor, the way a
+// person's "Load older" reaches it. So the claim is not "all five at once" but "all five, and every
+// hop on the way small enough to be a reply".
+let seen = list.length;
+let hopsPictures = pictures;
+let cursor = typeof page.next_before === "string" ? page.next_before : null;
+let more = page.has_more === true;
+let hops = 0;
+let biggestHop = biggest;
+while (more && seen < messages && hops < 10) {
+  hops += 1;
+  const hop = await rpc(
+    {
+      type: "conversation_messages_list",
+      conversation_id: conversationId,
+      query: { limit: 100, before: cursor },
+    },
+    110_000,
+  );
+  if (hop.__timeout) {
+    console.error(
+      `FAILED: page ${hops + 1} of the same conversation never came back (${conversationId})`,
+    );
+    process.exit(1);
+  }
+  const hopWire = JSON.stringify(hop);
+  const hopList = Array.isArray(hop.messages) ? (hop.messages as unknown[]) : [];
+  if (hopList.length === 0) {
+    console.error(
+      `FAILED: the cursor named more, and the next page was empty — ${seen} of ${messages} messages are reachable`,
+    );
+    process.exit(1);
+  }
+  seen += hopList.length;
+  hopsPictures += (hopWire.match(/"type":"image"/g) ?? []).length;
+  biggestHop = Math.max(
+    biggestHop,
+    ...Array.from(hopWire.matchAll(/"data":"([^"]+)"/g), (m) => m[1]?.length ?? 0),
+  );
+  cursor = typeof hop.next_before === "string" ? hop.next_before : null;
+  more = hop.has_more === true;
 }
-if (pictures < messages) {
-  console.error(`FAILED: ${pictures} pictures in the reply, expected at least ${messages}`);
+if (seen < messages) {
+  console.error(`FAILED: ${seen} of ${messages} messages reachable before the cursor ran out`);
   process.exit(1);
 }
 // The BFF gives a history page eight seconds before it switches to reading in pages, so a reply
@@ -161,11 +198,17 @@ if (elapsed < 5_000) {
   );
   process.exit(1);
 }
-if (biggest > 65_536) {
-  console.error(`FAILED: a picture arrived unbounded (${biggest} base64 chars)`);
+console.log(JSON.stringify({ ...summary, pages: hops + 1, biggestHop, reachable: seen }));
+if (hopsPictures < messages) {
+  console.error(`FAILED: ${hopsPictures} pictures across the pages, expected at least ${messages}`);
+  process.exit(1);
+}
+if (biggestHop > 65_536) {
+  console.error(`FAILED: a picture arrived unbounded on some page (${biggestHop} base64 chars)`);
   process.exit(1);
 }
 socket.close();
 console.log(
-  `ok: ${messages} pictures over the one-page cliff arrived in ${elapsed} ms, largest ${biggest} base64 chars`,
+  `ok: ${messages} pictures over the one-page cliff arrived in ${hops + 1} bounded page(s), ` +
+    `${elapsed} ms to the first, largest ${biggestHop} base64 chars`,
 );
