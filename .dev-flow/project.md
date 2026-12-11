@@ -21,8 +21,8 @@ confirm \bdocker\s+(?:container\s+)?(?:restart|stop|kill|rm)\b[^\n]*(?:lettuce|a
 deny    \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b(?!.*--no-deps)                                    :: an unscoped `up` can recreate app-server and kill every turn in flight — redeploy bff with `docker compose -f docker/compose.yml up -d --no-deps bff`, or route it through `flow verify`; a test instance is `scripts/review-instance.sh up` (## implement, "Test instances"); a full `up` of the machine's own stack is the operator's to run by hand
 confirm \bdocker\b[^\n]*\bcompose\b(?:(?!\bexec\b)[^\n])*?\b(?:rm|down|stop|kill)\b        :: stops running containers — a command `exec`ed INSIDE the owning container is exempt (removing root-owned residue there is the sanctioned cleanup shape), so keep the word `exec` out of the rest of the command
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\brestart\b                                              :: drops the permanent upstream connection and any turn in flight
-confirm \bdocker\s+(?:container\s+)?exec\s+(?:-\S+\s+)*lettuce-(?:app-server|bff)-1\b              :: the machine's running stack is not this flow's to probe — use the flow's own instance (`lettuce-<slug>-…`) or `docker run --rm` on the image
-confirm \bdocker\s+cp\s+\S+\s+lettuce-(?:app-server|bff)-1:                                        :: copying a probe into the operator's running container changes it; run it on the flow's own instance
+confirm \bdocker\s+(?:container\s+)?exec\s+(?:-\S+(?:\s+\S+)?\s+)*lettuce-(?:app-server|bff)-1\b   :: the machine's running stack is not this flow's to probe — use the flow's own instance (`lettuce-<slug>-…`) or `docker run --rm` on the image
+confirm \bdocker\s+cp\s+\S+\s+lettuce-(?:app-server|bff)-1:                                      :: copying a probe into the operator's running container changes it; run it on the flow's own instance
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b[^\n]*(?:^|\s)app-server(?=\s|$)                    :: recreating app-server drops the network namespace bff and channel-gateway live in and kills every turn in flight
 protect docker/.env*                                                                               :: gitignored live secrets and their backups — never echo the values
 forbid  docker/secrets                                                                             :: gitignored secret storage
@@ -74,7 +74,9 @@ password into a variable or file descriptor, never print it or put it in argv.
 `lettuce-bff-1` or a *sibling flow's* `lettuce-<other>-…` are out of bounds, read-only or not: the answer they
 return describes a build nobody is shipping, and a `docker cp` in is a write to the operator's stack. Ask the
 flow's own instance (`lettuce-<slug>-…`), `docker run --rm <image> …` for an image fact, or the operator. This
-covers a review worker told it has no operator to ask — that is when the shortcut is tempting.
+covers a review worker told it has no operator to ask — that is when the shortcut is tempting. The guard catches
+the machine's own container names; a *sibling flow's* `lettuce-<other>-…` looks the same to a regex, so that half
+is the rule's, not the pattern's.
 
 **What a `yolo` buys**: the operator's word for every later checkpoint of **its own flow** (Verified?,
 Release?, Finish?), so the gates run back to back. Not bought:
@@ -169,8 +171,9 @@ specs = openspec
   clothes, not a broken stack.
 
 **An OpenSpec requirement is a short one.** Over ~500 characters `openspec validate --strict` refuses it at
-`flow approve`, and there is no sanctioned way to pre-check a plan copy, so keep `### Requirement:` text to the
-obligation and put the examples in the scenarios.
+`flow approve`. Run **`flow spec check` before Approve?** — it is the sanctioned dry run, `openspec validate
+--strict` on the plan copy in dev-flow's own scratch tree, and it is what will refuse the approve. Keep
+`### Requirement:` text to the obligation and put the examples in the scenarios.
 
 **`plan/tasks.md` holds implementation only.** A task like "at pre-release, `flow spec sync`…" or "write the
 changelog entry" is refused at plan (`flow spec check`) and no later gate can tick it: release prep is the gate's
@@ -201,7 +204,7 @@ pi has auto-compacted mid-flow, and the gates read files, not the transcript.
 - **A trigger this machine cannot force** (an app-server reconnect) gets its container pass defined in words at
   plan time: unit proof plus a probe, the live trigger named unreachable.
 - **A promised red-before-green run** is scheduled before the commit that greens it, or dropped at Approve?.
-- **A terminal UI gets a PTY, not a excuse.** "Could not be exercised without a PTY" is not an answer the plan
+- **A terminal UI gets a PTY, not an excuse.** "Could not be exercised without a PTY" is not an answer the plan
   may carry: `script -qec "<cmd>" /dev/null < keystrokes` drives an arrow-key menu here, and the one session that
   wrote that note shipped its only HIGH bug (a number-answered menu swallowing the next question). Either prove
   the interaction in a real PTY or name it unverified — the twin of the render-or-say-unverified rule.
@@ -347,8 +350,9 @@ swaps a retagged image). Compare `servedBuild` to HEAD, say which, re-run `flow 
 `.pi/local-secrets/test-password.md` in the main checkout; if missing, ask the operator to write it (`mkdir -p
 .pi/local-secrets`, value, `chmod 600`) and never accept the value in chat (if sent anyway, write it and say to
 rotate it). Raw curl: `POST /auth/login` with JSON `-d "{\"password\":\"$PW\"}"` and a cookie jar (a form post
-gets 400) — and `bun scripts/dev-login.ts` prints a 0600 cookie jar plus the agent ids, which is the shape to
-use instead of `sed`-ing `LETTUCE_TEST_PASSWORD` out of `docker/.env` into a shell variable twelve times.
+gets 400) — and `bun scripts/dev-login.ts` prints a 0600 cookie jar (add `--agent-ids` for the agent ids), which
+is the shape to use instead of `sed`-ing `LETTUCE_TEST_PASSWORD` out of `docker/.env` into a shell variable
+twelve times.
 With no password held, record your container probes under the PR's *What was clicked* and say a human sign-in
 pass is owed — `/readyz` is not it. A branch editing `scripts/ui-check.ts` owes one operator `bun run ui-check`
 run (CI runs it off), and **a review fix that touches `ui-check.ts` or its entrypoint owes one hand run of that
@@ -397,8 +401,9 @@ test …`. `docker compose run --rm --no-deps bff` shares `app-server`'s netns w
 surface, run it (`--list`, `--section <name>`) — do not hand-write a probe for something the suite already
 walks. If nothing covers it, write the probe in the worktree on `scripts/harness.ts` (`devSignIn`,
 `requireTestPassword`, `openPane`) or take a signed-in cookie jar from `bun scripts/dev-login.ts`, which prints
-one along with the agent ids. Never `sed` `LETTUCE_TEST_PASSWORD` out of `docker/.env` into a shell variable, and
-never park a probe in `scripts/` — it is gate code and it gets committed. To reach the instance from a shell of
+one (and the agent ids with `--agent-ids`). Never `sed` `LETTUCE_TEST_PASSWORD` out of `docker/.env` into a shell
+variable; never park a probe in `scripts/` — it is gate code and it gets committed. To reach the instance from a
+shell of
 your own, the same three variables `flow verify` sets are what `scripts/review-instance.sh` wants
 (`DEV_FLOW_PORT`, `DEV_FLOW_SUFFIX`, `DEV_FLOW_DATA`); without them it says so. And a `look` the instance cannot
 carry (it is already down, the profile is refused) is recorded **owed**, never as seen.
@@ -406,15 +411,18 @@ carry (it is already down, the profile is refused) is recorded **owed**, never a
 **Scratch lives in the worktree, always.** `…/worktree/scripts/scratch.ts`, run with `bun`, deleted before
 `flow check`: `bun` resolves imports from where the *file* sits, so a probe in `/tmp` or in the feature's tmp dir
 cannot find Playwright, `happy-dom`, `react` or `./harness.ts`, and a symlink to the root `node_modules` still
-misses what only `web/node_modules` has. A scratch DOM test runs from the worktree with
-`ln -sfn ../worktree/web/node_modules` beside it, or goes in `web/` itself and is deleted after. Before approve
+misses what only `web/node_modules` has. A scratch DOM test is the one
+exception with a recipe worth spelling out: put the test in the feature's tmp dir, create
+`.dev-flow/<slug>/tmp/node_modules` as a symlink to `../worktree/web/node_modules`, and run
+`bun test ../tmp/x.dom.test.tsx` **from the worktree** — `bun` resolves from the test file's own directory, so
+without the symlink react is simply not there. Before approve
 there is no worktree, so plan-stage probes go in `.dev-flow/<slug>/tmp/` and move into the worktree at implement;
 if a worker is told to use that tmp dir and the guard refuses it, it was handed the wrong instruction.
 
 **Use the harness, do not re-derive it.** `scripts/harness.ts`: `devSignIn` / `signInPage` /
 `requireTestPassword`, `openPane`, `servedBuild` / `assertServedBuild` / `requireServedBuild`,
-`cookieJarLine`, `headlessRenderArgs`, `captureSurface`; `scripts/dev-login.ts` prints a 0600 cookie jar and
-agent ids. Run one `ui-check` section (`--list`, `--section <name>`) or one screenshot (`scripts/screenshots.ts
+`cookieJarLine`, `headlessRenderArgs`, `captureSurface`; `scripts/dev-login.ts` prints a 0600 cookie jar (and
+the agent ids with `--agent-ids`). Run one `ui-check` section (`--list`, `--section <name>`) or one screenshot (`scripts/screenshots.ts
 --shot <name>`) instead of the whole suite. Call `assertServedBuild()` right before measuring. A new script
 wrapping an incantation a skill documents copies it verbatim and proves the wrapped form once (a rewrite from
 memory shipped unstyled desktop mocks).
@@ -433,7 +441,7 @@ offset from the scroller) and re-finds it by identity — "topmost row found" an
 **Prove a test is load-bearing by editing the file, not scripting it.** Change the source by hand (the same tool
 you edit with), watch the test go red, then `git checkout -- <file>`. A `python3 - <<PY` line-splice on source
 has eaten braces, duplicated a condition into `if (x) if (x)`, and mangled a generated `catalog.html` into parse
-errors — three times in one flow. Same rule for the plan's `tasks.md`: tick each task in the commit that lands
+errors — once per flow, three flows. Same rule for the plan's `tasks.md`: tick each task in the commit that lands
 it, never with a `sed -i 's/^- \[ \]/- [x]/'` sweep, because a bulk tick is a record that proves nothing.
 
 **Diagnostics are a hint, typecheck is the arbiter.** pi-lens reports the tree as it was *before* your last edit

@@ -6,11 +6,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
-- **The playbook learned 31 lessons its own flows kept re-paying.** Each came from a reflection a flow hit again
-  after being told once: the release tail that could not be closed on a docs-only or down-stack flow (so flows
-  died mid-finish), claims a review fix rewrote without a source, a review worker probing the operator's live
-  containers, and the rest of the queue at `.dev-flow/reflections.md` — each now has a line where the next flow
-  will read it.
+- **The playbook learned 31 lessons its own flows kept re-paying.** Most were reflections a flow hit again after
+  being told once — some a dozen times; the rest had been filed and never acted on. They cover the release tail
+  that could not be closed on a docs-only or down-stack flow (so flows died mid-finish), claims a review fix
+  rewrote without a source, a review worker probing the operator's live containers, and the rest of the queue at
+  `.dev-flow/reflections.md` — each now has a line where the next flow will read it.
 - **Fail a flow that puts a raw colour, font size or spacing value back on a migrated surface.** All six
   surfaces of the stylesheet reached zero in v0.58.7, so `flow-check tokens` now runs the scanner strict
   across every one of them; what stays raw on purpose is still listed with its reason by
