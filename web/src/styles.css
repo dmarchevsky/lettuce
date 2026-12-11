@@ -4320,7 +4320,7 @@ p.warning code,
    the operator called it. */
 .pane-section {
   border-top: 1px solid var(--border);
-  padding: 10px 0 12px;
+  padding: var(--space-2_5) 0 var(--space-3);
 }
 .pane-section:first-of-type {
   border-top: 0;
@@ -4328,9 +4328,9 @@ p.warning code,
 .pane-section-title {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 0 12px 6px;
-  font-size: 12px;
+  gap: var(--space-2);
+  margin: 0 var(--space-3) var(--space-1_5);
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -4353,9 +4353,9 @@ p.warning code,
    `--accent` mixed down, as `--ring` does in tokens.css: the raw blue here would be a
    second, drifting copy of the accent. */
 .pane-status {
-  margin: 6px 12px 0;
-  padding: 6px 9px;
-  font-size: 13px;
+  margin: var(--space-1_5) var(--space-3) 0;
+  padding: var(--space-1_5) 9px;
+  font-size: var(--text-sm);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-left: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
 }
