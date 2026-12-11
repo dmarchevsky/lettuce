@@ -5,6 +5,13 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **The design-token check is a gate now.** All six surfaces of the stylesheet reached zero raw values in
+  v0.58.7, so the playbook's `tokens` check gained `--strict --surface` for every one of them: a new raw
+  colour, font size or spacing value on a migrated surface fails a flow's checks instead of appearing as a
+  line in a report nobody reads. What stays raw on purpose is unchanged and still printed with its reason by
+  `bun run design-audit`.
+
 ## [v0.58.7-letta_0.34.98] - 2026-12-11
 
 ### Fixed
