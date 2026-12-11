@@ -5,6 +5,25 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.7-letta_0.34.98] - 2026-12-11
+
+### Fixed
+- **A name inside a tag keeps its own spelling**: in Files → History a branch reads `main` and a ref
+  `trip/itinerary`, where every tag used to shout them in caps.
+- **The delete-mark over a saved avatar is a filled red disc** like every other destructive control, and
+  the armed tile reads "Sure?" — it used to be a bare ring nobody read as a delete.
+- **Two UI sizes that had drifted off the type scale are back on it**: the desktop rail's group words
+  (9.5px → 10px) and the avatar grid's glyph (21px → 22px). Nothing else on screen moved by a pixel.
+- **Raw design values had crept back into the stylesheet, and the report-only gate let them through.**
+  Every colour, font and spacing value now reads from a named token in `web/src/tokens.css`, and
+  `bun run check-tokens` fails on a new raw value instead of listing it; a second script expands every
+  token and compares the painted rules against the pre-migration stylesheet, so a token swap that
+  quietly changed a colour or a size is caught before it ships.
+- **The design catalog could show controls the app no longer has, because it was hand-copied.** It is
+  generated now: `bun scripts/design-catalog.ts` drives the app's own fixture and writes the token table
+  and the captured specimens — the remote-Pi run card, the lightbox, the context gauge, the Memory tree,
+  the skill groups, the Settings panes and the phone half — into `web/design-system/catalog.html`.
+
 ## [v0.58.6-letta_0.34.98] - 2026-12-10
 
 ### Added
