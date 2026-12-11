@@ -144,14 +144,14 @@ and each specimen names its source in a `from` comment of its own.
 | `#states-transcript` | generated | the remote-Pi run card (running and failed), the channel-send card (sent and failed), a message image and the lightbox, the context gauge and its sheet, and the states only a live turn has (`.streaming`, `.thinking`, `.undelivered`, `.queued.paused`, the permission-mode colours) |
 | `#states-panes` | generated | the Memory pane (including a row whose frame carries no size), the skill source groups, and the Settings sections no README image opens: Remote Pi, Claude Code, Telegram, Image generation, About |
 | `#states-touch` | generated | the composer, a bottom sheet and the phone bar, captured at 390 **with a coarse pointer** — the only way `--control-h`, `--control-font` and the bottom sheet appear at their phone values |
-| `#settings` | hand-written | a section's list and pane bar, toggle rows, buttons and links, fields, tags and lights, callouts, key-value rows, a code block, the skills list, the About update row, the Settings rail (desktop), the section chips (phone) |
+| `#settings` | hand-written | a section's list and pane bar, a provider's model list (published, held back, no longer served), toggle rows, buttons and links, fields, tags and lights, callouts, key-value rows, a code block, the skills list, the About update row, the Settings rail (desktop), the section chips (phone) |
 | `#conversation` | hand-written | the header band (desktop) and phone header, the transcript with a tool's In/Out rail, the question card, the approval sheet, the composer idle, working and with attachments, queued messages, the drawer, the conversation menu, the main rail (desktop), the bottom bar (phone) |
 | `#workspace` | hand-written | Files (path bar, search, sortable list), the file viewer, git history, the branch picker, the task list and its edit sheet, the run list and a run transcript |
 | `#agent` | hand-written | the section tabs and General, tool chip pairs, secrets, the memory tree, the avatar sheet |
 | `#sheets` | hand-written | the model picker, the transcript filter, the permission sheet, the agent menu, toasts (ok, warn, bad), the phone switcher |
 
 `bun run design-audit --coverage` lists the styled classes the page does not show at all;
-319 of 484 are shown. Most of the rest are component innards of a pane the catalog shows only
+331 of 487 are shown. Most of the rest are component innards of a pane the catalog shows only
 in whole (the Pi session panel's rows, the memory graph, the git diff, the avatar library),
 which a specimen per class would not improve.
 

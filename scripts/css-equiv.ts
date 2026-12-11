@@ -249,12 +249,6 @@ console.log(
 );
 
 /**
- * The stylesheet as a map of selector → what it paints, per condition. Comparing the two
- * sides as text made a merge from `main` unreadable — one new rule splices every later
- * character — while the claim a migration makes is about *rules*: this selector paints
- * what it painted, this one paints what the flow approved it to change.
- */
-/**
  * The stylesheet as one map of selector → the declarations it paints, per condition.
  * Comparing the sides as text made a merge from `main` unreadable — one new rule splices
  * every later character — while the claim a migration makes is about rules: this selector

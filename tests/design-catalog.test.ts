@@ -110,6 +110,28 @@ describe("the generated half", () => {
     expect(orphans).toEqual([]);
   });
 
+  test("the catalog is one document, not a splice of two", () => {
+    // A graft that pastes a specimen in twice, or half a specimen, leaves HTML a browser
+    // forgives and a reader cannot trust — and every other check in this file walks straight
+    // past it. Only the body: the head's <style> block is CSS, whose `>` combinators read as
+    // tags, and all the specimen markup a bad splice damages lives under <body>.
+    const html = CATALOG.slice(CATALOG.indexOf("<body"), CATALOG.lastIndexOf("</body>") + 7);
+    const voids = new Set(["br", "img", "input", "meta", "link", "hr", "source", "path"]);
+    const stack: string[] = [];
+    for (const m of html.matchAll(/<\/?([a-zA-Z][\w-]*)([^>]*)>/g)) {
+      const name = m[1].toLowerCase();
+      if (voids.has(name) || m[0].endsWith("/>")) continue;
+      if (m[0][1] === "/") expect(stack.pop(), `</${name}> closes nothing`).toBe(name);
+      else stack.push(name);
+    }
+    expect(stack, "unclosed elements in the catalog").toEqual([]);
+    // Two specimens under one caption is one specimen pasted twice.
+    const captions = [...html.matchAll(/<figcaption><strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
+    expect(
+      captions.filter((c, i) => captions.indexOf(c) !== i),
+      "duplicate specimens",
+    ).toEqual([]);
+  });
   test("no undefined token survives in the generated markup", () => {
     const region = CATALOG.slice(start, end);
     const defined = new Set(tokenNames(TOKENS));
