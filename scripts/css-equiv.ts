@@ -254,37 +254,12 @@ console.log(
  * character — while the claim a migration makes is about *rules*: this selector paints
  * what it painted, this one paints what the flow approved it to change.
  */
-function ruleMap(css: string): Map<string, string> {
-  const map = new Map<string, string>();
-  const push = (selector: string, body: string) => {
-    const key = selector.trim();
-    if (!key || !body.trim()) return;
-    map.set(key, `${map.get(key) ?? ""}${body};`);
-  };
-  let depth = 0;
-  let buf = "";
-  for (const ch of css) {
-    if (ch === "{") {
-      if (depth === 0) push(buf, "");
-      else push(buf, "");
-      depth++;
-      buf = "";
-      continue;
-    }
-    if (ch === "}") {
-      depth--;
-      // A rule's own declarations, or an @media wrapper closing: only the first is a body.
-      if (depth >= 0)
-        push(lastSelector, depth === 0 && !lastSelector.startsWith("@media") ? buf : "");
-      buf = "";
-      continue;
-    }
-    buf += ch;
-  }
-  return map;
-}
-// A second pass with the selectors remembered: the walk above needs the name at `{`,
-// which is the text before it.
+/**
+ * The stylesheet as one map of selector → the declarations it paints, per condition.
+ * Comparing the sides as text made a merge from `main` unreadable — one new rule splices
+ * every later character — while the claim a migration makes is about rules: this selector
+ * paints what it painted, this one paints what the flow approved it to change.
+ */
 function ruleMapOf(css: string): Map<string, string> {
   const map = new Map<string, string>();
   const parts = css.split("}");
