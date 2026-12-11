@@ -186,7 +186,7 @@ function ListView({
     <>
       <p className="muted small git-repo-line">
         <code>{meta.root}</code>
-        <span className="tag">{meta.branch === "HEAD" ? "detached HEAD" : meta.branch}</span>
+        <span className="tag type">{meta.branch === "HEAD" ? "detached HEAD" : meta.branch}</span>
       </p>
       {status ? <p className="muted small">{status}</p> : null}
 
@@ -198,7 +198,7 @@ function ListView({
                 <span className="git-commit-text">{commit.subject}</span>
                 {commit.isCurrent ? <span className="tag">current</span> : null}
                 {commit.refs.map((ref) => (
-                  <span key={ref} className="tag muted">
+                  <span key={ref} className="tag muted type">
                     {ref}
                   </span>
                 ))}

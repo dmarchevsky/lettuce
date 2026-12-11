@@ -358,7 +358,7 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
       <label className="field">
         Base system prompt (managed by letta-code)
         <textarea
-          className="deny-reason"
+          className="textarea-tall"
           value={draft.system}
           rows={8}
           onChange={(event) => setDraft({ ...draft, system: event.target.value })}

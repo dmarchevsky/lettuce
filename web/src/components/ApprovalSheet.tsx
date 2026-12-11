@@ -127,7 +127,7 @@ export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
 
           {denying ? (
             <textarea
-              className="deny-reason"
+              className="textarea-tall"
               placeholder="Why? (optional — the agent sees this)"
               value={reason}
               onChange={(event) => setReason(event.target.value)}

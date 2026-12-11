@@ -39,7 +39,13 @@ interface MemoryEntry {
   is_system: boolean;
   description: string | null;
   content: string;
-  size: number;
+  /**
+   * A text block's length, or an image's bytes. Upstream always sends one
+   * (`letta-code src/websocket/listener/commands/memory.ts` sets it from `statSync`
+   * or `body.length`), but the frame is read untyped, so a row without a usable
+   * number says nothing rather than printing "NaNk chars".
+   */
+  size?: number;
   /**
    * The files this one links to with `[[wiki links]]`, resolved by upstream to
    * paths that exist (letta-code `websocket/listener/commands/memory.ts`). Only
@@ -260,12 +266,14 @@ export function MemoryTab({ session, agentId }: Props) {
             <span className="muted small">{args.entry.description}</span>
           ) : null}
         </span>
-        <span className="muted small memory-size">
-          {/* Upstream reports a text block's length and an image's bytes. */}
-          {args.entry.content === "" && args.entry.size > 0
-            ? formatBytes(args.entry.size)
-            : formatChars(args.entry.size)}
-        </span>
+        {typeof args.entry.size === "number" && Number.isFinite(args.entry.size) ? (
+          <span className="muted small memory-size">
+            {/* Upstream reports a text block's length and an image's bytes. */}
+            {args.entry.content === "" && args.entry.size > 0
+              ? formatBytes(args.entry.size)
+              : formatChars(args.entry.size)}
+          </span>
+        ) : null}
       </button>
     </li>
   );

@@ -222,14 +222,30 @@ export function normalizeValue(raw: string): string {
 const SPACING_PROPS =
   /^(?:padding|margin|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?$/;
 
+/**
+ * `var(--name, fallback)` paints the fallback when the name is missing, so the fallback is
+ * a hand-picked value like any other: unwrapped, `var(--pad, 13px)` is a 13px with a
+ * token-shaped excuse. Nested `var()` inside a fallback stays a `var()`, which is the
+ * system and is not counted.
+ */
+function unwrapFallbacks(value: string): string {
+  let out = value;
+  for (let guard = 0; guard < 6; guard++) {
+    const next = out.replace(/var\(\s*--[a-z0-9_-]+\s*,\s*([^()]*(?:\([^()]*\)[^()]*)*)\)/gi, "$1");
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 /** The raw values one declaration hand-picks. `var(--…)` and `calc()` built from tokens are the system. */
 export function declarationHits(
   prop: string,
-  value: string,
+  rawValue: string,
 ): { category: Category; value: string }[] {
   const p = prop.trim().toLowerCase();
   if (p.startsWith("--")) return []; // a token's own definition is not a raw use
-  const v = value.replace(/!important/i, "").trim();
+  const v = unwrapFallbacks(rawValue.replace(/!important/i, "").trim());
   const out: { category: Category; value: string }[] = [];
   if (p === "font-family") {
     if (!/^(?:var\(|inherit\b|initial\b|unset\b)/i.test(v))
@@ -328,6 +344,138 @@ export function scanWeb(root: string, opts: { includeTokens?: boolean } = {}): H
   for (const path of walk(src, (n) => n.endsWith(".tsx") && !n.includes(".test.")))
     hits.push(...scanTsx(readFileSync(path, "utf-8"), relative(root, path)));
   return hits;
+}
+
+/**
+ * A value the system keeps on purpose, with the reason the audit prints beside it.
+ *
+ * This is what lets `check-tokens --strict` mean *zero* rather than *nothing
+ * anybody bothered to migrate*: a hairline and a 5px optical nudge are decisions,
+ * and a report that counts them as debt is a report nobody can finish. The rule is
+ * that a decision is written down here, once, with its reason — never that it is
+ * allowed silently. An unlisted off-scale value is raw and fails the gate.
+ */
+export interface DeclaredUse {
+  values: string[];
+  why: string;
+}
+
+export const DECLARED_EXCEPTIONS: Partial<Record<Category, DeclaredUse[]>> = {
+  spacing: [
+    { values: ["1px"], why: "a hairline's own weight, not spacing rhythm" },
+    {
+      values: ["3px", "5px", "7px", "9px", "11px"],
+      why: "an optical nudge chosen against the 2px scale",
+    },
+    {
+      // The README's line: 18px and up are layout sizes, not the spacing scale.
+      // 24px is on the scale (`--space-6`), so it is not listed here.
+      values: ["18px", "20px", "26px", "32px", "34px", "52px", "74px", "880px"],
+      why: "a layout size, not the spacing scale",
+    },
+  ],
+  "font-size": [
+    {
+      values: ["1em", "1.05em", "1.1em", "0.9em", "0.85rem", "0.9rem"],
+      why: "relative to the markdown it sits in, on purpose",
+    },
+  ],
+  shadow: [
+    {
+      values: [
+        "0 2px 5px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18)",
+        "0 4px 10px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18)",
+      ],
+      why: "the send button's bevel: its own elevation, named in the stylesheet",
+    },
+    {
+      values: ["0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent)"],
+      why: "the `.link-dot.ok` halo: a status ring, not elevation",
+    },
+    {
+      values: ["0 4px 14px rgba(0,0,0,0.4)", "0 10px 30px rgba(0,0,0,0.5)"],
+      why: "its own elevation; folding it into `--shadow-pop` changes pixels and waits for a visible flow",
+    },
+    {
+      values: [
+        "inset 0 0 0 1px color-mix(in srgb, var(--bad) 45%, transparent)",
+        "inset 0 0 0 1px var(--border)",
+        "inset 0 2px 0 var(--accent)",
+        "inset 3px 0 0 var(--accent)",
+      ],
+      why: "an inset rule that paints a border or an accent bar, not depth",
+    },
+  ],
+};
+
+const DECLARED_BY_VALUE = new Map<string, string>(
+  (["colour", "font-family", "font-size", "spacing", "radius", "shadow"] as Category[]).flatMap(
+    (category) =>
+      (DECLARED_EXCEPTIONS[category] ?? []).flatMap((use) =>
+        use.values.map((value) => [`${category}:${value}`, use.why] as [string, string]),
+      ),
+  ),
+);
+
+/** Why a counted value is a decision rather than debt — or null, so it is debt. */
+export function declaredReason(hit: Hit): string | null {
+  return DECLARED_BY_VALUE.get(`${hit.category}:${hit.value}`) ?? null;
+}
+
+/** The values `check-tokens` counts: raw debt only, declared exceptions apart. */
+export function splitDeclared(hits: Hit[]): { debt: Hit[]; declared: Hit[] } {
+  const debt: Hit[] = [];
+  const declared: Hit[] = [];
+  for (const hit of hits) (declaredReason(hit) ? declared : debt).push(hit);
+  return { debt, declared };
+}
+
+/**
+ * Every `var(--…)` a stylesheet or component reads that nothing defines, and that
+ * carries no fallback. An invalid custom property silently drops the declaration
+ * that used it — which is how a delete button lost its background and nobody
+ * noticed. A use with a fallback (`var(--x, 4px)`) is honest about its own default.
+ */
+export function undefinedTokens(
+  files: { file: string; text: string }[],
+): { name: string; file: string; line: number }[] {
+  const defined = new Set<string>();
+  for (const f of files)
+    for (const m of f.text.matchAll(/(--[a-z0-9_-]+)\s*:/gi)) defined.add(m[1] as string);
+  const missing: { name: string; file: string; line: number }[] = [];
+  for (const f of files) {
+    // A comment that names a token is prose about it, not a use of it.
+    const text = f.text
+      .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+      .replace(/^\s*\/\/.*$/gm, " ");
+    for (const m of text.matchAll(/var\(\s*(--[a-z0-9_-]+)\s*(,|\))/gi)) {
+      const name = m[1] as string;
+      if (defined.has(name)) continue;
+      // `,` means a fallback followed: the rule said what it would do anyway. A name set
+      // only at runtime is legitimate (`--d` on a memory row's style) and only ever reaches
+      // this path with a fallback, so the fallback keeps its exemption — the value inside
+      // it is counted as a raw value by `declarationHits` instead.
+      if (m[2] === ",") continue;
+      missing.push({ name, file: f.file, line: text.slice(0, m.index).split("\n").length });
+    }
+  }
+  return missing;
+}
+
+/** The files the scanners read: every stylesheet and every non-test component. */
+export function webSourceFiles(
+  root: string,
+  opts: { includeTokens?: boolean } = {},
+): { file: string; text: string }[] {
+  const src = join(root, "web", "src");
+  const out: { file: string; text: string }[] = [];
+  for (const path of walk(src, (n) => n.endsWith(".css"))) {
+    if (!opts.includeTokens && path.endsWith(join("web", "src", "tokens.css"))) continue;
+    out.push({ file: relative(root, path), text: readFileSync(path, "utf-8") });
+  }
+  for (const path of walk(src, (n) => n.endsWith(".tsx") && !n.includes(".test.")))
+    out.push({ file: relative(root, path), text: readFileSync(path, "utf-8") });
+  return out;
 }
 
 /** value → hits, most used first. */

@@ -811,7 +811,7 @@ export function Composer({
                 >
                   <strong>
                     /{command.id}
-                    {command.args ? <span className="tag">{command.args}</span> : null}
+                    {command.args ? <span className="tag type">{command.args}</span> : null}
                   </strong>
                   {command.description ? (
                     <span className="menu-row-desc">{command.description}</span>

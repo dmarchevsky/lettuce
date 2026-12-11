@@ -173,7 +173,7 @@ export function McpEditor({ session }: { session: SessionApi }) {
                   {tags.length > 0 ? (
                     <div className="hdr-stored mcp-tags">
                       {tags.map((tag) => (
-                        <span key={tag} className="tag muted">
+                        <span key={tag} className="tag muted type">
                           {tag}
                         </span>
                       ))}

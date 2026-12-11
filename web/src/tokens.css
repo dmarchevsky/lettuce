@@ -29,6 +29,14 @@
   /* The desktop composer's send/stop: a rounded square is the one shape that
      reads as “press me” inside the flat input line, so it too is a name. */
   --radius-send: 10px;
+  /* The exceptions to "square everywhere", each named for the thing that is not
+     square and why: four of these exist because a control small enough to tap has
+     corners that read as chipped paint, and the bars exist because a 3px-tall bar
+     with square ends reads as a cut-off rather than a gauge. */
+  --radius-control: 4px;
+  --radius-bar: 2px;
+  --radius-bar-large: 3px;
+  --radius-pop: 10px;
   /* One dimming for a control that cannot be used, wherever it lives. */
   --disabled: 0.45;
   /* Density. These are the DESKTOP numbers — the touch restore at the end of this
@@ -109,6 +117,10 @@
   --text-ui: 14px;
   --text-body: 15px;
   --text-title: 16px;
+  /* The floor an input's text never goes under: iOS Safari zooms the page when a
+     focused field's text is smaller, whatever the pointer is. It happens to share
+     16px with the heading size and means something else, so it is its own name. */
+  --text-input: 16px;
   --leading: 1.5;
   /* Glyph sizes: an emoji or icon set as text (icon buttons, avatar glyphs, the
      context gauge's big number), which is not reading text and does not belong on
@@ -143,6 +155,13 @@
   --scrim-strong: rgba(6, 8, 12, 0.92);
   /* A code chip inside a light-ink paragraph (section copy, a key-value row). */
   --inset-shade: rgba(0, 0, 0, 0.28);
+  /* The controls that sit over somebody's photograph rather than the theme: an
+     attachment's remove chip, the lightbox's close glyph. They are not themed —
+     a dark plate and light ink are what make a control readable on an unknown
+     image — so they are named here and never re-themed with the rest. */
+  --on-image: #ffffff;
+  --on-image-dim: #e6e9f0;
+  --on-image-bg: rgba(0, 0, 0, 0.65);
   /* Menus, toasts, the jump-to-latest pill: small things that float. */
   --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45);
   /* A desktop sheet panel over the scrim. */

@@ -202,3 +202,19 @@ find neither.
 - **WHEN** the SPA writes or reads memory
 - **THEN** the command carries `agent_id` and a path inside that agent's memory tree, and a command the
   BFF's browser allowlist does not admit is refused before it reaches the app-server
+
+### Requirement: A memory row's size always reads as a size
+
+The Memory listing SHALL render a size only when the listing carried a usable one: a row whose entry
+has no `size` shows no size at all rather than `NaNk chars`. Upstream always sends `size` today, so
+this is a guard on a frame the client reads untyped, not a fix for a reachable bug.
+
+#### Scenario: A size is missing
+
+- **WHEN** a listed memory entry carries no usable `size`
+- **THEN** its row renders the name and description with no size text
+
+#### Scenario: A size is present
+
+- **WHEN** an entry reports a text length or an image's bytes
+- **THEN** the row reads `343 chars`, `1.2k chars` or the byte form, as it does today

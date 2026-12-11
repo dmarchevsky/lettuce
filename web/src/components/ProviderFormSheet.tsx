@@ -364,13 +364,7 @@ export function ProviderFormSheet({
         Type
         <button
           type="button"
-          className="row static"
-          style={{
-            border: "1px solid var(--border)",
-            background: "var(--surface-2)",
-            padding: "0 10px",
-            height: "var(--control-h)",
-          }}
+          className="row static picker-trigger"
           onClick={() => setPicking(true)}
         >
           <span className="grow-text" style={{ fontWeight: 600 }}>
@@ -425,7 +419,7 @@ export function ProviderFormSheet({
           {editing && editing.headerNames.length > 0 ? (
             <div className="hdr-stored">
               {editing.headerNames.map((name) => (
-                <span key={name} className="tag muted">
+                <span key={name} className="tag muted type">
                   {name}
                 </span>
               ))}

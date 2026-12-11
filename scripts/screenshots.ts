@@ -62,6 +62,12 @@
  * The shots marked *(opt-in)* render only when named with `--shot`, so a plain
  * `bun run screenshots` still writes exactly the README's PNGs.
  *
+ * ## Serving the fixture without rendering (--serve)
+ *
+ * `--serve` starts the same server and stops there: it prints `fixture: <origin>` on stdout
+ * and waits to be killed. That is how `scripts/design-catalog.ts` captures specimens from
+ * this fixture — one fixture, one answer set, no fork of it in the catalog generator.
+ *
  * ## The demo GIF (--shot demo)
  *
  * `docs/images/demo.gif`, the README's hero, is the same mock with one addition:
@@ -80,6 +86,7 @@ import { GifRecorder } from "./lib/gif.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const WEB_DIST = join(ROOT, "web", "dist");
+const SERVE_ONLY = process.argv.slice(2).includes("--serve");
 const {
   positional,
   shots: SHOT_FILTER,
@@ -95,6 +102,36 @@ const SHOTS = [
   {
     name: "agent-memory",
     label: "the Memory pane over whatever --fixture injected (opt-in: not a README image)",
+    optIn: true,
+  },
+  {
+    name: "files-history",
+    label: "the Files pane with its git history sheet open (opt-in)",
+    optIn: true,
+  },
+  {
+    name: "agent-skills",
+    label: "the Agent tab's Skills section, grouped by scope (opt-in)",
+    optIn: true,
+  },
+  {
+    name: "agent-secrets",
+    label: "the Agent tab's Secrets section (opt-in)",
+    optIn: true,
+  },
+  {
+    name: "settings-telegram",
+    label: "Settings, opened on Telegram with an account and a pending pairing (opt-in)",
+    optIn: true,
+  },
+  {
+    name: "settings-images",
+    label: "Settings, opened on Image generation (opt-in)",
+    optIn: true,
+  },
+  {
+    name: "settings-about",
+    label: "Settings, opened on About with an update available (opt-in)",
     optIn: true,
   },
   {
@@ -214,6 +251,20 @@ const LETTA_CODE_VERSION =
   readFileSync(join(ROOT, "VERSION"), "utf8")
     .match(/-letta_(.+)$/)?.[1]
     ?.trim() ?? "0.0.0";
+
+/**
+ * This build's release tag, read straight from `VERSION` — the About panel
+ * prints it, so it has to be the truth about this checkout.
+ */
+const APP_VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
+
+/** The same tag with its patch bumped: what "an update is available" looks like. */
+function nextReleaseTag(tag: string): string {
+  return tag.replace(
+    /(\d+)(-letta_)/,
+    (_all, patch: string, suffix: string) => `${Number(patch) + 1}${suffix}`,
+  );
+}
 
 const AGENT_ASSISTANT = "agent-01";
 const AGENT_RESEARCH = "agent-02";
@@ -437,6 +488,481 @@ const PROVIDERS = [
   },
 ];
 
+/**
+ * ── The panes beyond the chat ───────────────────────────────────────────────
+ *
+ * The three README images need none of this, but the catalog is captured from
+ * the same app, and a pane that renders empty there specimens nothing. Every
+ * shape below is read off the browser client that asks for it — named beside the
+ * block — because a wrong key renders a blank pane exactly like a missing route
+ * does, and is harder to notice. `web/src` is the only source of truth here.
+ */
+
+/** The Files pane's folder for the assistant (`lib/workspace.ts`: `/work/<agent-id>`). */
+const WORKSPACE = `/work/${AGENT_ASSISTANT}`;
+
+/**
+ * A public-safe picture for the file viewer and the face library: the app's own
+ * icon, already published, read from the checkout rather than base64-littered
+ * into this file. `read_file` answers images as base64 (`lib/download.ts`) and
+ * `/api/avatars/:id` answers bytes, which is the same buffer two ways.
+ */
+function pictureBase64(): string {
+  try {
+    return readFileSync(join(ROOT, "web", "public", "icon-512.png")).toString("base64");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * `get_tree` with `depth: 1` (`tabs/FilesTab.tsx`): `path` is relative to the
+ * requested root, `type` is `file` or `dir`, and `modified`/`size` are the epoch
+ * ms and bytes the BFF merges in from its own stat (`bff/src/files/`). Only the
+ * root is ever listed, so only the root has an answer.
+ */
+const FILE_TREE = [
+  {
+    path: "lisbon-itinerary.md",
+    type: "file",
+    size: 2_140,
+    modified: Date.parse("2026-09-28T15:20:00Z"),
+  },
+  {
+    path: "sintra-day-trip.md",
+    type: "file",
+    size: 1_480,
+    modified: Date.parse("2026-09-28T14:02:00Z"),
+  },
+  { path: "budget.csv", type: "file", size: 412, modified: Date.parse("2026-09-26T08:41:00Z") },
+  {
+    path: "alfama-view.png",
+    type: "file",
+    size: 51_904,
+    modified: Date.parse("2026-09-27T19:12:00Z"),
+  },
+  { path: "notes", type: "dir", modified: Date.parse("2026-09-28T09:30:00Z") },
+  { path: "generated", type: "dir", modified: Date.parse("2026-09-25T11:05:00Z") },
+];
+
+/** `read_file` (`components/FileViewer.tsx`): `{ content }`, base64 for an image. */
+const FILE_CONTENT: Record<string, () => string> = {
+  [`${WORKSPACE}/lisbon-itinerary.md`]: () =>
+    [
+      "# Lisbon, first week of October",
+      "",
+      "## Day 1 — Alfama and the miradouro loop",
+      "",
+      "- Morning: Sé Cathedral, then up through Alfama to Miradouro de Santa Luzia",
+      "- Lunch at the neighbourhood tasca, grilled fish, no reservations needed",
+      "- Evening in Graça, the viewpoint at sunset",
+      "",
+      "## Day 2 — Belém, then LX Factory",
+      "",
+      "- Tram 15 early, the monastery before the tour groups",
+      "- Afternoon at LX Factory; the bookshop is worth the walk in",
+      "",
+      "## Day 3 — Sintra",
+      "",
+      "- Book the Pena Palace slot the week before; the Sintra line is crowded by 10:00",
+      "",
+      "## Open questions",
+      "",
+      "- One rainy-day plan (the coaches museum has worked before)",
+      "",
+    ].join("\n"),
+  [`${WORKSPACE}/budget.csv`]: () =>
+    ["item,eur", "flights,520", "accommodation,610", "food,340", "sintra day,85"].join("\n"),
+  [`${WORKSPACE}/sintra-day-trip.md`]: () =>
+    "# Sintra, one day\n\nTrain from Rossio at 08:30, Pena at 09:30, seafood in Setúbal on the way back.\n",
+};
+
+/** The repository the Files pane finds in the workspace (`lib/git.ts`). */
+const GIT_BRANCH = "trip/itinerary";
+
+/**
+ * `GET /api/git/log` (`lib/git.ts` `GitLogResponse`). The refs keep their exact
+ * spelling on purpose: a branch named `trip/itinerary` is exactly the case the
+ * stylesheet must not title-case, so this fixture is what proves it.
+ */
+const GIT_COMMITS = [
+  {
+    sha: "9f2c1a7b4d8e6f0a1b2c3d4e5f60718293a4b5c6",
+    shortSha: "9f2c1a7",
+    author: "Operator",
+    date: "2026-09-28T15:21:04+01:00",
+    refs: ["HEAD -> trip/itinerary", "origin/trip/itinerary"],
+    isCurrent: true,
+    subject: "Add the Sintra day trip and the palace booking note",
+  },
+  {
+    sha: "4a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7",
+    shortSha: "4a7b8c9",
+    author: "Operator",
+    date: "2026-09-28T11:47:22+01:00",
+    refs: ["main"],
+    isCurrent: false,
+    subject: "Swap the second-hand bookshop for LX Factory on day 2",
+  },
+  {
+    sha: "e1d2c3b4a5968778695a4b3c2d1e0f9a8b7c6d5e",
+    shortSha: "e1d2c3b",
+    author: "Assistant",
+    date: "2026-09-27T20:05:51+01:00",
+    refs: [],
+    isCurrent: false,
+    subject: "Note the tasca for day 1 and the sunset viewpoint",
+  },
+  {
+    sha: "0badc0ffee0ddf00d1c2b3a4958677685a4b3c2d",
+    shortSha: "0badc0f",
+    author: "Assistant",
+    date: "2026-09-26T08:44:10+01:00",
+    refs: ["budget"],
+    isCurrent: false,
+    subject: "Budget: flights, bed, food, one day trip",
+  },
+  {
+    sha: "11223344556677889900aabbccddeeff00112233",
+    shortSha: "1122334",
+    author: "Operator",
+    date: "2026-09-25T18:30:00+01:00",
+    refs: [],
+    isCurrent: false,
+    subject: "Start the itinerary with the three days we talked about",
+  },
+];
+
+/** One commit's detail view (`lib/git.ts` `GitCommitInfo`): stats, no patch. */
+const GIT_COMMIT_DETAIL = {
+  sha: "9f2c1a7b4d8e6f0a1b2c3d4e5f60718293a4b5c6",
+  shortSha: "9f2c1a7",
+  author: "Operator",
+  date: "2026-09-28T15:21:04+01:00",
+  message:
+    "Add the Sintra day trip and the palace booking note.\n\nPena needs a timed slot, so it moves to day 3 and the\nrainy-day plan goes under open questions.",
+  messageTruncated: false,
+  files: [
+    { status: "M", path: "lisbon-itinerary.md", oldPath: null, additions: 18, deletions: 3 },
+    { status: "A", path: "sintra-day-trip.md", oldPath: null, additions: 9, deletions: 0 },
+    { status: "M", path: "budget.csv", oldPath: null, additions: 1, deletions: 0 },
+  ],
+  fileCount: 3,
+  filesTruncated: false,
+};
+
+/** `search_branches` (`components/BranchSheet.tsx`). */
+const GIT_BRANCHES = [
+  { name: GIT_BRANCH, is_current: true, is_remote: false },
+  { name: "main", is_current: false, is_remote: false },
+  { name: "budget", is_current: false, is_remote: false },
+  { name: `origin/${GIT_BRANCH}`, is_current: false, is_remote: true },
+  { name: "origin/main", is_current: false, is_remote: true },
+];
+
+/** Agent secrets (`components/SecretsSection.tsx` reads `secrets[]` of `{key,value}`). */
+const AGENT_SECRETS = [
+  { key: "TRANSIT_API_KEY", value: "transit-demo-key-000000" },
+  { key: "WEATHER_EMAIL", value: "you@example.com" },
+];
+
+/**
+ * The Memory tree, from `list_memory` (`tabs/MemoryTab.tsx`): `relative_path`
+ * builds the tree, `size` prints beside the row and `references` builds the
+ * graph. `--fixture` merges over this, so a scale proof still wins.
+ */
+const MEMORY_ENTRIES = [
+  {
+    relative_path: "system/persona.md",
+    is_system: true,
+    description: "Who I am and how I work",
+    size: 900,
+    content: "# Persona\n\nI plan carefully and write short.\n",
+    references: ["system/human.md"],
+  },
+  {
+    relative_path: "system/human.md",
+    is_system: true,
+    description: "What I know about you",
+    size: 1_400,
+    content: "# Human\n\nLikes walking, food markets and one day trip per trip.\n",
+    references: ["projects/lisbon-trip.md"],
+  },
+  {
+    relative_path: "projects/lisbon-trip.md",
+    is_system: false,
+    description: "Dates, budget and bookings for October",
+    size: 2_100,
+    content: "# Lisbon, October\n\nThree days, one day trip, see [[preferences/food.md]].\n",
+    references: ["preferences/food.md", "projects/transit-notes.md"],
+  },
+  {
+    relative_path: "projects/transit-notes.md",
+    is_system: false,
+    description: "Trams, the Sintra line, and what to book ahead",
+    size: 780,
+    content: "# Transit\n\nThe Sintra line fills by 09:30.\n",
+    references: [],
+  },
+  {
+    relative_path: "preferences/food.md",
+    is_system: false,
+    description: "Markets, seafood, no early dinners",
+    size: 620,
+    content: "# Food\n\nMarkets over restaurants. Dinner after 20:00.\n",
+    references: [],
+  },
+];
+
+/** The Memory pane's history list (`memory_history`: `commits[]`). */
+const MEMORY_COMMITS = [
+  {
+    sha: "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+    message: "Add the Sintra booking note",
+    timestamp: "2026-09-28T15:22:00Z",
+    author_name: "Assistant",
+  },
+  {
+    sha: "7a8b9c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f607",
+    message: "Record the market preference",
+    timestamp: "2026-09-26T07:10:00Z",
+    author_name: "Assistant",
+  },
+];
+
+/** Settings → Telegram (`lib/channels.ts` `TelegramStatus`). */
+const TELEGRAM_STATUS = {
+  configured: true,
+  account: {
+    accountId: "default",
+    displayName: "Lettuce",
+    enabled: true,
+    dmPolicy: "pairing",
+    groupMode: "mentions",
+    tokenTail: "8f2a",
+    updatedAt: "2026-09-27T18:04:00Z",
+  },
+  routes: [
+    {
+      chatId: "4471902",
+      agentId: AGENT_ASSISTANT,
+      conversationId: CONVERSATION_TRIP,
+      enabled: true,
+    },
+  ],
+  pending: [
+    {
+      code: "K7M2QP",
+      senderId: "9912004",
+      senderName: "Ana",
+      chatId: "9912004",
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    },
+  ],
+};
+
+/** Settings → About's update row (`lib/updates.ts` `UpdateStatus`). */
+const UPDATE_STATUS = {
+  state: "available",
+  enabled: true,
+  running: APP_VERSION,
+  tag: APP_VERSION,
+  latest: nextReleaseTag(APP_VERSION),
+  url: "https://github.com/example/lettuce/releases/latest",
+  checked_at: "2026-09-28T15:00:00Z",
+  error: null,
+  asked: false,
+};
+
+/** Runs pane: subagent task logs (`lib/task-runs.ts` `TaskRunListPage`). */
+const TASK_RUNS = [
+  {
+    taskId: "subagent-01",
+    kind: "subagent",
+    subagentType: "researcher",
+    description: "Compare October weather for Lisbon and Porto",
+    runDir: "/var/lettuce/task-logs/run-01",
+    startedAt: "2026-09-28T15:19:04Z",
+    lastActivityAt: "2026-09-28T15:19:38Z",
+    bytes: 18_432,
+    events: 24,
+    status: "completed",
+  },
+  {
+    taskId: "subagent-02",
+    kind: "codex",
+    subagentType: "codex",
+    description: "Tidy the budget spreadsheet formulas",
+    runDir: "/var/lettuce/task-logs/run-02",
+    startedAt: "2026-09-28T15:18:02Z",
+    lastActivityAt: "2026-09-28T15:21:44Z",
+    bytes: 9_120,
+    events: 15,
+    status: "running",
+  },
+  {
+    taskId: "subagent-03",
+    kind: "claude-code",
+    subagentType: "claude-code",
+    description: "Draft the Sintra day-trip page",
+    runDir: "/var/lettuce/task-logs/run-03",
+    startedAt: "2026-09-27T19:41:00Z",
+    lastActivityAt: "2026-09-27T19:44:31Z",
+    bytes: 4_096,
+    events: 9,
+    status: "failed",
+  },
+];
+
+/** Settings → Claude Code (`lib/claude.ts` `ClaudeSettings`). */
+const CLAUDE_SETTINGS = {
+  enabled: true,
+  mode: "endpoint",
+  baseUrl: "http://host.docker.internal:8080/v1",
+  model: "claude-sonnet-4",
+  subscriptionModel: "",
+  hasAuthToken: true,
+  hasOauthToken: false,
+};
+
+const CLAUDE_RUN_TIP = {
+  sessionId: "3f2a1b0c-9d8e-7f60-5142-a3b4c5d6e7f8",
+  cwd: `${WORKSPACE}/notes`,
+  agentId: AGENT_ASSISTANT,
+  model: "claude-sonnet-4",
+  status: "completed",
+  startedAt: "2026-09-27T19:41:00Z",
+  lastActivityAt: "2026-09-27T19:44:31Z",
+  prompt: "Draft the Sintra day-trip page from the itinerary.",
+};
+
+/** The Claude runs list (`lib/claude.ts` `ClaudeRunSummary`). */
+const CLAUDE_RUNS = [CLAUDE_RUN_TIP];
+
+/**
+ * One Claude transcript (`lib/claude.ts` `ClaudeRun`): the summary less the
+ * owner, plus duration, steps and usage. Served only for the session id above.
+ */
+const CLAUDE_RUN_DETAIL = {
+  sessionId: CLAUDE_RUN_TIP.sessionId,
+  cwd: CLAUDE_RUN_TIP.cwd,
+  model: CLAUDE_RUN_TIP.model,
+  status: "completed",
+  startedAt: CLAUDE_RUN_TIP.startedAt,
+  lastActivityAt: CLAUDE_RUN_TIP.lastActivityAt,
+  prompt: CLAUDE_RUN_TIP.prompt,
+  durationMs: 211_000,
+  steps: [
+    { kind: "prompt", text: CLAUDE_RUN_TIP.prompt, at: CLAUDE_RUN_TIP.startedAt },
+    {
+      kind: "command",
+      callId: "claude-call-1",
+      tool: "Read",
+      input: "sintra-day-trip.md",
+      output: "# Sintra, one day",
+      truncated: false,
+      at: "2026-09-27T19:42:10Z",
+    },
+    {
+      kind: "message",
+      text: "Wrote the day-trip page: Pena at 09:30, the Sintra line before 08:30, seafood in Setúbal on the way back.",
+      at: "2026-09-27T19:44:31Z",
+    },
+  ],
+  usage: { inputTokens: 3_120, cachedInputTokens: 1_024, outputTokens: 480 },
+};
+
+/** Settings → Remote Pi (`lib/pi.ts` `PiSettingsPayload`), configured but unprobed. */
+const PI_SETTINGS = {
+  settings: {
+    enabled: true,
+    host: "lab.example.com",
+    port: 22,
+    user: "letta",
+    publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJletucedemokeylettucedemokeyde 000",
+    keySource: "generated",
+    pathPrepend: "/home/letta/.local/bin",
+    command: "pi",
+    workdir: "/home/letta/work",
+    model: null,
+    hasKey: true,
+  },
+  check: null,
+  agents: [],
+};
+
+/** Settings → Image generation (`lib/images.ts`): settings wrapped, status bare. */
+const IMAGES_SETTINGS = {
+  settings: {
+    enabled: true,
+    api: "openai",
+    baseUrl: "http://host.docker.internal:7860/v1",
+    hasKey: true,
+    model: "sd_xl_base_1.0",
+    size: "1024x1024",
+    defaults: { steps: null, cfg: null, sampler: null, scheduler: null },
+    previewSize: "512x512",
+    timeoutMs: 120_000,
+  },
+};
+const IMAGES_STATUS = {
+  enabled: true,
+  api: "openai",
+  configured: true,
+  baseUrl: IMAGES_SETTINGS.settings.baseUrl,
+  model: IMAGES_SETTINGS.settings.model,
+  size: IMAGES_SETTINGS.settings.size,
+  hasKey: true,
+  modErrors: [],
+  modInstalled: true,
+};
+
+/**
+ * Settings → Skills (`lib/skills.ts` `SkillList`): every scope in `SKILL_SCOPES`
+ * so the grouped listing has something to group, one global skill disableable
+ * (`link`), one the BFF reinstalls (`managedBy`).
+ */
+const SKILLS = [
+  {
+    id: "trip-planner",
+    name: "trip-planner",
+    description: "Plan a multi-day trip: days, travel time, and what to book ahead",
+    path: `${WORKSPACE}/skills/trip-planner/SKILL.md`,
+    source: "project",
+  },
+  {
+    id: "budget-notes",
+    name: "budget-notes",
+    description: "Keep a trip budget as a plain CSV and say what changed",
+    path: "agent:memfs/skills/budget-notes/SKILL.md",
+    source: "agent",
+  },
+  {
+    id: "mcp-servers",
+    name: "mcp-servers",
+    description: "Add and check MCP servers from the shared list",
+    path: "/root/.letta/skills/mcp-servers/SKILL.md",
+    source: "global",
+    link: "mcp-servers",
+  },
+  {
+    id: "serving-web-apps",
+    name: "serving-web-apps",
+    description: "Serve a small web app the user can open from their phone",
+    path: "/root/.letta/skills/serving-web-apps/SKILL.md",
+    source: "global",
+    managedBy: "lettuce",
+    overrides: ["bundled"],
+  },
+  {
+    id: "pdf-forms",
+    name: "pdf-forms",
+    description: "Fill and flatten a PDF form",
+    path: "/opt/letta-code/skills/pdf-forms/SKILL.md",
+    source: "bundled",
+  },
+];
+
 // ── Demo turn (the `demo` GIF only) ────────────────────────────────────────
 
 /**
@@ -646,11 +1172,45 @@ function builtinResponseTo(command: Record<string, unknown>): Record<string, unk
         tasks: demoActive && demoTaskCreated ? [DEMO_TASK, ...CRON_TASKS] : CRON_TASKS,
       };
     case "list_memory":
-      // Only the demo models memory; every other shot keeps its old empty answer,
-      // which is what `--fixture` merges onto for the agent-memory shot.
-      return demoActive
-        ? { ...base, type: "list_memory_response", memfs_enabled: true, entries: DEMO_MEMORY }
-        : { ...base, type: "list_memory_response" };
+      // The tree the Memory pane lists; `--fixture` merges over it, which is how
+      // a surface gets proved at scale without editing this file.
+      return {
+        ...base,
+        type: "list_memory_response",
+        memfs_enabled: true,
+        entries: demoActive ? DEMO_MEMORY : MEMORY_ENTRIES,
+      };
+    case "memory_history":
+      return { ...base, type: "memory_history_response", commits: MEMORY_COMMITS };
+    case "get_tree": {
+      // Only the agent's own workspace is ever listed; anything else answers the
+      // empty tree a real empty folder gets, rather than failing the render.
+      const path = String(command.path ?? "");
+      return {
+        ...base,
+        type: "get_tree_response",
+        entries: path === WORKSPACE || path === `${WORKSPACE}/` ? FILE_TREE : [],
+      };
+    }
+    case "read_file": {
+      const path = String(command.path ?? "");
+      if (path.endsWith(".png")) {
+        return {
+          ...base,
+          type: "read_file_response",
+          encoding: "base64",
+          content: pictureBase64(),
+        };
+      }
+      const reader = FILE_CONTENT[path];
+      return reader
+        ? { ...base, type: "read_file_response", content: reader() }
+        : { ...base, type: "read_file_response", success: false, error: `no such file: ${path}` };
+    }
+    case "search_branches":
+      return { ...base, type: "search_branches_response", branches: GIT_BRANCHES };
+    case "secret_list":
+      return { ...base, type: "secret_list_response", secrets: AGENT_SECRETS };
     case "app_server_info":
       return { ...base, type: "app_server_info_response", ...APP_SERVER_INFO };
     default:
@@ -719,6 +1279,107 @@ async function handleHttp(request: Request): Promise<Response> {
   return json(mergeOnto(body, override));
 }
 
+/** A URL's query, or an empty one when the URL cannot be parsed. */
+function paramsOf(url: string): URLSearchParams {
+  try {
+    return new URL(url).searchParams;
+  } catch {
+    return new URLSearchParams();
+  }
+}
+
+/**
+ * The answers behind the panes the README images do not open — git history, the
+ * file tree, runs, skills, Telegram, image generation, updates, the face
+ * library. Kept in one map rather than scattered through `builtinHttp`, because
+ * each entry exists for one client in `web/src`, named beside it: this is the
+ * half of the fixture the catalog is captured from, so a pane missing here is a
+ * specimen of nothing.
+ *
+ * Null means "not mine", and the caller falls through to the unmodelled-route
+ * refusal that names the gap.
+ */
+function paneRoutes(pathname: string, params: URLSearchParams): Response | null {
+  if (pathname === "/api/git/repo") {
+    // `{ repo, root, branch }` (`lib/git.ts`), and the folder the Files pane has
+    // open is always the agent workspace here.
+    return json({ repo: true, root: WORKSPACE, branch: GIT_BRANCH });
+  }
+  if (pathname === "/api/git/log") {
+    return json({
+      repo: true,
+      root: WORKSPACE,
+      branch: GIT_BRANCH,
+      commits: GIT_COMMITS,
+      hasMore: false,
+      skip: 0,
+      limit: GIT_COMMITS.length,
+    });
+  }
+  if (pathname === "/api/git/commit") {
+    return json({ repo: true, root: WORKSPACE, commit: GIT_COMMIT_DETAIL });
+  }
+  if (pathname === "/api/skills/content") {
+    // The browser names a skill by id + source and never a path, so the answer
+    // echoes what was asked (`lib/skills.ts` `SkillContent`).
+    const id = params.get("id") ?? "trip-planner";
+    return json({
+      id,
+      name: id,
+      source: params.get("source") ?? "project",
+      path: `skills/${id}/SKILL.md`,
+      frontmatter: [
+        ["name", id],
+        ["description", "Plan the work, then do it in the order written."],
+      ],
+      body: `\n# ${id}\n\nSteps:\n\n1. Read what is already there.\n2. Change one thing at a time.\n3. Say what the result was.\n`,
+      shownBytes: 180,
+      totalBytes: 180,
+      truncated: false,
+    });
+  }
+  if (pathname === "/api/task-runs") {
+    // The Runs pane's subagent list (`lib/task-runs.ts`); `runs` must be an array.
+    return json({ runs: TASK_RUNS, next: null, has_more: false });
+  }
+  if (pathname === "/api/claude/settings") return json({ settings: CLAUDE_SETTINGS });
+  if (pathname === "/api/claude/runs") return json({ runs: CLAUDE_RUNS, other: 0 });
+  if (pathname.startsWith("/api/claude/runs/")) {
+    return json({ run: { ...CLAUDE_RUN_DETAIL, sessionId: pathname.split("/").pop() } });
+  }
+  if (pathname === "/api/pi/settings") return json(PI_SETTINGS);
+  if (pathname === "/api/images/settings") return json(IMAGES_SETTINGS);
+  if (pathname === "/api/images/status") return json(IMAGES_STATUS);
+  if (pathname === "/api/channels/telegram") return json(TELEGRAM_STATUS);
+  if (pathname === "/api/updates") return json(UPDATE_STATUS);
+  if (pathname === "/api/avatars") {
+    // The face library (`lib/agent-flags.ts` `FaceLibrary`): the tiles are the
+    // ids, and `/api/avatars/:id` below serves the bytes.
+    return json({
+      images: [
+        {
+          id: "alfama-view.png",
+          bytes: 51_904,
+          mtime: Date.parse("2026-09-27T19:12:00Z"),
+          usedBy: [AGENT_ASSISTANT],
+        },
+        { id: "icon-512.png", bytes: 8_100, mtime: Date.parse("2026-09-20T10:00:00Z"), usedBy: [] },
+      ],
+      recents: ["🥬", "📚", "🧭"],
+    });
+  }
+  if (pathname === "/api/avatars/recents") return json({ recents: ["🥬", "📚", "🧭"] });
+  if (pathname.startsWith("/api/avatars/")) {
+    // A saved face's bytes; the same public-safe picture every other surface uses.
+    const base64 = pictureBase64();
+    if (base64 === "") return json({ error: "no picture to serve" }, 404);
+    return new Response(Buffer.from(base64, "base64"), {
+      headers: { "content-type": "image/png" },
+    });
+  }
+  return null;
+}
+
 async function builtinHttp(request: Request): Promise<Response> {
   const pathname = pathnameOf(request.url);
 
@@ -731,6 +1392,10 @@ async function builtinHttp(request: Request): Promise<Response> {
       access: "cloudflared",
       signin: "cf-access",
       setup_required: false,
+      // The About pane's fact sheet reads its version rows off `/api/status`
+      // itself (`bff/src/deployment.ts`), not off the update check.
+      version: APP_VERSION,
+      components: [{ name: "letta-code", version: LETTA_CODE_VERSION }],
       user: { email: "you@example.com" },
       upstream: {
         state: "connected",
@@ -814,7 +1479,7 @@ async function builtinHttp(request: Request): Promise<Response> {
       endpoints: {},
     });
   }
-  if (pathname === "/api/skills") return json({ skills: [], errors: [] });
+  if (pathname === "/api/skills") return json({ skills: SKILLS, errors: [] });
   if (pathname === "/api/native-tools") {
     return json({ google: [], bridge: { servers: [], tools: 0, failures: {} } });
   }
@@ -877,6 +1542,8 @@ async function builtinHttp(request: Request): Promise<Response> {
   if (pathname.startsWith("/api/agents/tool-access/")) {
     return json({ codex: false, google: "off" });
   }
+  const pane = paneRoutes(pathname, paramsOf(request.url));
+  if (pane) return pane;
   if (pathname === "/push/vapid-key") return json({ key: "" });
   if (pathname.startsWith("/api/") || pathname.startsWith("/push/")) {
     // Anything else this run does not model. Naming the route is the point: a
@@ -990,6 +1657,17 @@ const makeServer = (port: number) =>
   });
 
 const { server } = serveOnFreePort(makeServer, 8200, 40);
+
+if (SERVE_ONLY) {
+  if (!existsSync(join(WEB_DIST, "index.html"))) {
+    console.error(`No build at ${WEB_DIST}. Run \`bun run build\` first.`);
+    process.exit(1);
+  }
+  // The contract `scripts/design-catalog.ts` reads: the origin on stdout, then nothing.
+  // Nothing else prints, so a caller can wait for this line and nothing else.
+  console.log(`fixture: ${server.url.origin}`);
+  await new Promise<never>(() => {});
+}
 
 // ── Capture ────────────────────────────────────────────────────────────────
 
@@ -1217,6 +1895,49 @@ try {
     await page.close();
   }
   if (render.has("demo")) await recordDemo(browser);
+
+  /**
+   * Settings opened on one section: the same `?settings=<section>` deep link the
+   * README's Settings image uses, so no clicking and no extra state.
+   */
+  async function settingsShot(name: string, section: string): Promise<void> {
+    const page = await browser.newPage({ viewport: DESKTOP });
+    trackPageErrors(page);
+    await page.goto(`${server.url.origin}/?settings=${section}`, { waitUntil: "networkidle" });
+    await page.waitForSelector(".settings-pane", { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    await shot(page, name, ".settings-pane");
+    await page.close();
+  }
+
+  /** The Agent tab opened on one of its own sections. */
+  async function agentShot(name: string, section: string, selector: string): Promise<void> {
+    const page = await open(browser, DESKTOP);
+    await openPane(page, "Agent");
+    await page.locator(`.section-tabs button:text-is("${section}")`).click();
+    await page.waitForTimeout(600);
+    await shot(page, name, selector);
+    await page.close();
+  }
+
+  if (render.has("files-history")) {
+    // The Files pane and its History sheet together: the listing proves `get_tree`,
+    // the sheet proves the log, and the branch name in it is the case the
+    // stylesheet must not title-case.
+    const page = await open(browser, DESKTOP);
+    await openPane(page, "Files");
+    await page.waitForSelector(".file-row", { timeout: 15_000 });
+    await page.locator('button[title="Browse git history"]').click();
+    await page.waitForSelector("ul.git-commits li", { timeout: 15_000 });
+    await page.waitForTimeout(400);
+    await shot(page, "files-history", "ul.git-commits");
+    await page.close();
+  }
+  if (render.has("agent-skills")) await agentShot("agent-skills", "Skills", ".pane .section-tabs");
+  if (render.has("agent-secrets")) await agentShot("agent-secrets", "Secrets", ".section-tabs");
+  if (render.has("settings-telegram")) await settingsShot("settings-telegram", "telegram");
+  if (render.has("settings-images")) await settingsShot("settings-images", "images");
+  if (render.has("settings-about")) await settingsShot("settings-about", "about");
 } finally {
   await browser.close();
   server.stop();
