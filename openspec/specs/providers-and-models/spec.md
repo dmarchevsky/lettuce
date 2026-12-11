@@ -100,23 +100,33 @@ own, so two endpoints of one type can coexist and every model behind it is addre
 
 ### Requirement: What an endpoint serves is learned by probing it and by the live connection
 
-The operator SHALL be able to see what an endpoint says it serves before saving it, and the served list
-of a live connection SHALL come from the app-server's own model list rather than from what a browser
-last asked for.
+The operator SHALL be able to ask an endpoint what it serves, before saving it and again afterwards, and the
+served list of a live connection SHALL come from the app-server's own model list rather than from what a
+browser last asked for. A fetch SHALL replace the candidate list with what the endpoint answers **now**: an
+id the endpoint no longer lists SHALL be shown separately as no longer served, unticked, and SHALL NOT be
+silently kept.
 
 #### Scenario: Test before saving
 
-- **WHEN** the operator hits Test on an endpoint in the form
-- **THEN** the BFF asks the endpoint directly and returns its model list, split into ids a named
-  provider can register and ids it cannot
-- **AND** a failed probe answers with what the endpoint said
+- **WHEN** the operator hits the form's endpoint verb — **Fetch models** — while adding or editing a provider
+- **THEN** the BFF asks that endpoint directly and lists its models as the candidates, split into ids a named
+  provider can register and ids it cannot, ticking the ids that will be published if the form is saved as it
+  stands
+- **AND** a failed probe answers with what the endpoint said and leaves the list that was already there
+- **AND** a model the operator had left out stays left out: the fetch ticks everything served **except** what
+  they held back on purpose
+
+#### Scenario: An id the endpoint stopped serving
+
+- **WHEN** the form edits a provider whose stored list holds a model the endpoint no longer lists
+- **THEN** that model is listed under **No longer served**, unticked, saying that saving stops offering it,
+  and it is not among the ids the save publishes
 
 #### Scenario: Only a connected endpoint offers its catalog
 
 - **WHEN** the browser asks to narrow the models of a connection type the app-server does not currently
   hold live
-- **THEN** the request is refused with 409 `<prefix> is not connected` rather than silently storing a
-  pick
+- **THEN** the request is refused with 409 `<prefix> is not connected` rather than silently storing a pick
 
 ### Requirement: Connection state is `connected.is_connected`
 
@@ -419,3 +429,148 @@ the verb that makes it right.
 - **WHEN** the app-server refuses the window write
 - **THEN** the sheet reports the failure as a failure and re-reads, rather than answering with a line
   that says the size was stored
+
+### Requirement: A model left unticked stays on the provider, held back
+
+Unticking a model in the provider form SHALL hold it back rather than delete it: the id stays on the provider
+so the form lists it again, unticked, without probing the endpoint again, and it SHALL NOT be published — the
+provider's model list, the model pickers and anything an agent can be pointed at show only the published
+ids. Saving an empty held-back list SHALL take them all back; a payload that says nothing about them SHALL
+leave the stored list alone.
+
+#### Scenario: Uncheck, save, and find it still there
+
+- **WHEN** the operator unticks a model in a provider's form and saves, then opens that form again
+- **THEN** the model is in the list, in the place it was, unticked — ticking and unticking SHALL NOT
+  reorder the list
+- **AND** it is not among the provider's published models, so no model sheet and no agent can pick it
+
+#### Scenario: Changing a mind costs one click
+
+- **WHEN** the operator ticks that held-back model again and saves
+- **THEN** it is published, and it is no longer held back
+
+#### Scenario: A refresh does not publish what was held back
+
+- **WHEN** Refresh models asks an endpoint that still serves a held-back model
+- **THEN** the refresh publishes nothing about it — the endpoint serving a model is not the operator asking
+  for it back — and it stays listed, unticked, in the form
+
+### Requirement: Refreshing models reconciles what is published with what an endpoint serves
+
+Settings → Providers & models SHALL have one refresh verb that re-reads every provider the app owns from its
+own endpoint, publishes the ids an endpoint gained, retires the ids it stopped serving, reloads the providers
+mod when anything moved, and answers with what changed per provider. A provider whose endpoint cannot be
+reached keeps its list and is named unreachable, never emptied.
+
+#### Scenario: The endpoint gained a model
+
+- **WHEN** an endpoint serving `alpha` starts serving `beta` and the operator presses Refresh models
+- **THEN** the provider's stored list gains `beta`, the providers mod registers it, the model becomes
+  selectable, and the answer names it as newly published
+
+#### Scenario: The endpoint dropped a model
+
+- **WHEN** a refresh finds an endpoint no longer serving a published model
+- **THEN** that id leaves the provider's list and the providers mod, and its capability declaration goes
+  with it — a declaration would otherwise re-publish the very id it describes
+- **AND** the answer names it as no longer served
+
+#### Scenario: The endpoint is down
+
+- **WHEN** a provider's endpoint does not answer during a refresh
+- **THEN** that provider keeps every model it had, is reported as unreachable with what it said, and the
+  other providers are still reconciled
+
+#### Scenario: Refresh reports, in words
+
+- **WHEN** a refresh is running and then finishes
+- **THEN** the control is visibly busy while it runs, and the pane then shows a line saying per provider what
+  was published, what was retired, that nothing was new, or that the endpoint did not answer
+
+### Requirement: A default model is the fallback when a scope's model is gone
+
+Settings SHALL hold one global **default model**, and it SHALL be a handle this deployment currently serves.
+When the BFF has seen a handle served and then stops seeing it, an agent whose model it was SHALL be moved to
+the default through `update_model`, and a conversation found pointing at it when it is opened SHALL be moved
+the same way; each move is logged and counted in the answer of the action that triggered it.
+
+#### Scenario: Set the default
+
+- **WHEN** the operator picks a served handle as the default model and saves
+- **THEN** it is stored and echoed back on the provider list, and the pane names it as the fallback for a
+  model that is no longer served
+
+#### Scenario: The default has to be a real model
+
+- **WHEN** a default is saved
+- **THEN** it is accepted if an endpoint is serving that handle **or** one of the operator's providers
+  publishes it, because the API is not the only door and a handle can be named before its provider connects
+- **AND** the sheet offers only handles an endpoint answers now **and** the operator has not left out on its
+  provider: a model left unticked there is not in the list at all (an endpoint still answering for it is not
+  them asking for it back), and a published model nothing serves is listed, says that nothing is serving it,
+  and cannot be picked — a fallback dead when it is needed is no better than none
+- **AND** a default already stored that is later left out on its provider is said on the row, because the
+  endpoint answering for it makes every other check stay silent
+- **AND** it is refused with a sentence naming that handle when no provider publishes it and nothing serves
+  it, and the previous default stands
+- **AND** the two answers are said apart in the pane: a published model whose provider is not answering now
+  says nothing can move onto it until it does, and a handle no provider publishes any more says it is dead
+- **AND** before this process has seen its first model list, "nothing is serving it" cannot be claimed, so
+  an unserved-but-published judgement rests on the store alone
+
+#### Scenario: A model goes away
+
+- **WHEN** a provider is removed, or an endpoint stops serving a model agents point at, and a refresh or that
+  save has just run
+- **THEN** each such agent is switched to the default model, the answer and the log say how many moved and
+  from what, and their next turn — including a cron or Telegram turn nobody is watching — answers on the
+  default instead of failing on a handle that does not resolve
+
+#### Scenario: Nothing is known yet
+
+- **WHEN** the BFF has not yet seen a model list (a cold start, or the app-server is unreachable)
+- **THEN** no agent and no conversation is moved, so an endpoint that happens to be slow at boot cannot
+  switch every agent off its model
+
+#### Scenario: The default itself is gone
+
+- **WHEN** the default handle is no longer served
+- **THEN** nothing is moved, the pane says the default is not currently served, and the operator is left a
+  clear way to pick a new one
+
+### Requirement: A model sheet says when its model is not served
+
+When the model in force for a scope is not among the models being offered, the model sheet SHALL say so in
+words instead of leaving a handle that appears nowhere in the list, and SHALL put the default model one tap
+away when one is set and served. When the app-server reported no availability at all, the sheet SHALL NOT
+claim a model is unserved.
+
+#### Scenario: The handle is gone
+
+- **WHEN** the Model sheet opens for a conversation whose model no endpoint serves
+- **THEN** a line above the list names the model as no longer served and names the default, and the default
+  is a row in the list that switches to it on one tap
+
+#### Scenario: No default to fall back on
+
+- **WHEN** that model is gone and no default model is set, or the default is itself unserved
+- **THEN** the line still says the model is not served and offers whatever models are served, without
+  pretending a fallback exists
+
+#### Scenario: The server reported nothing
+
+- **WHEN** the model list came back with no availability information (a failed backend lookup)
+- **THEN** the sheet lists what it was given and says nothing about the model in force being gone
+
+#### Scenario: A handle only left out of a connection's picks
+
+- **WHEN** the handle in force is missing from the list because a connection's picks hide it, while the
+  app-server still serves it
+- **THEN** the sheet says nothing about it being gone — an absent handle on the page is not evidence, since
+  the browser is shown the served list minus those picks — and it stays selectable
+
+#### Scenario: The list has not arrived
+
+- **WHEN** the sheet opens while the model list is still loading, or it came back empty
+- **THEN** nothing is claimed about the handle in force: an empty list excludes nothing

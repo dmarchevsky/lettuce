@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import type { RuntimeScope } from "../lib/protocol.ts";
+import { fetchModelStatus, type ModelStatus } from "../lib/provider-registry.ts";
 import { groupByProvider } from "../lib/providers.ts";
 import { matchesQuery } from "../lib/text-filter.ts";
 import type { ToolsetSummary } from "../state/use-conversation.ts";
@@ -69,6 +70,11 @@ export function ModelChoices({
   emptyLabel,
   onPick,
   disabled = false,
+  gone = false,
+  defaultHandle = null,
+  notes = {},
+  unavailable,
+  suppressUnlistedCurrent = false,
 }: {
   /** The live list: loading, availability and empty states come with it. */
   models: ModelsApi;
@@ -79,6 +85,34 @@ export function ModelChoices({
   /** `null` is the `emptyLabel` row's choice. */
   onPick: (handle: string | null) => void;
   disabled?: boolean;
+  /**
+   * The BFF says this handle is gone: not served, and not merely left out of a
+   * connection's picks. The caller asks (`fetchModelStatus`); the list alone cannot
+   * tell, because the list the browser is shown is already trimmed by those picks.
+   */
+  gone?: boolean;
+  /** The fallback to offer, when the caller knows one is served. */
+  defaultHandle?: string | null;
+  /**
+   * A row's own sentence, keyed by handle: what the caller knows about that model
+   * that its name cannot say ("your provider publishes it; nothing is serving it
+   * right now"). The picker's list is one the caller assembled, so this is how a
+   * row says where it came from.
+   */
+  notes?: Record<string, string>;
+  /**
+   * Handles the caller knows nothing is serving, so their rows cannot be picked. The
+   * caller has to say: the list on screen proves nothing on its own, because a model a
+   * connection left out of its picks is missing from it and still answers.
+   */
+  unavailable?: Set<string>;
+  /**
+   * Do not offer the current handle back as "(not in the list)". The two sheets want
+   * opposite things: a conversation whose model vanished should be able to keep its name
+   * rather than be moved silently, while a fallback the operator has just excluded must
+   * not come back through that row — it is absent from the list on purpose.
+   */
+  suppressUnlistedCurrent?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const list = models.models;
@@ -92,6 +126,26 @@ export function ModelChoices({
   }, [filtering]);
   const searching = filtering && query.trim() !== "";
   const groups = filterGroups(groupByProvider(list), filtering ? query : "");
+  /**
+   * Said only when it is true twice over: the BFF's mirror does not serve the handle
+   * and does not have it hidden (`gone`), and the list in front of the user is a
+   * served list that has had its chance to arrive. An empty list, a list still on
+   * its way, `lookup-failed` or `not-reported` each say nothing about any model —
+   * a warning that fires on a healthy model is worse than no warning.
+   */
+  const unserved =
+    gone &&
+    currentHandle !== null &&
+    !served &&
+    models.availability === "filtered" &&
+    !models.loading &&
+    list.length > 0;
+  const fallback =
+    unserved && defaultHandle && list.some((model) => model.handle === defaultHandle)
+      ? defaultHandle
+      : null;
+  const labelOf = (handle: string): string =>
+    list.find((model) => model.handle === handle)?.label ?? handle;
   const notice =
     models.availability === "lookup-failed"
       ? "Could not reach the provider to check availability — showing the built-in list."
@@ -113,6 +167,19 @@ export function ModelChoices({
           {notice}
         </p>
       ) : null}
+      {unserved ? (
+        <p className="warning small" role="status">
+          <span>
+            <strong>{currentHandle}</strong> is no longer served by any endpoint.
+          </span>
+          {fallback ? (
+            <span>
+              {" "}
+              The default model is <strong>{labelOf(fallback)}</strong>.
+            </span>
+          ) : null}
+        </p>
+      ) : null}
       {models.loading ? <p className="muted">Loading models…</p> : null}
       {!models.loading && list.length === 0 ? (
         <p className="muted">
@@ -130,11 +197,12 @@ export function ModelChoices({
           />
         </ul>
       )}
-      {/* A handle missing from the list must stay selectable: the endpoint
-          stopped serving it, or it was left out of a connection's picks (and
-          still answers). Either way the agent has to be able to save its name
-          without being silently moved onto a different model. */}
-      {currentHandle && !served ? (
+      {/* A handle missing from the list must stay selectable when there is nothing to
+          move to: the endpoint may be temporarily not serving it, or it was left out
+          of a connection's picks (and still answers). The agent has to be able to
+          keep its name rather than be silently moved onto a different model. With a
+          default to offer, that offer is the row instead — one tap, one decision. */}
+      {currentHandle && !served && !fallback && !suppressUnlistedCurrent ? (
         <ul className="menu-list">
           <MenuRow
             title={`${currentHandle} (not in the list)`}
@@ -142,6 +210,17 @@ export function ModelChoices({
             selected
             disabled={disabled}
             onClick={() => onPick(currentHandle)}
+          />
+        </ul>
+      ) : null}
+      {fallback ? (
+        <ul className="menu-list">
+          <MenuRow
+            title={`Switch to ${labelOf(fallback)}`}
+            description="The default model, for a model that is no longer served"
+            mark="check"
+            disabled={disabled}
+            onClick={() => onPick(fallback)}
           />
         </ul>
       ) : null}
@@ -163,11 +242,12 @@ export function ModelChoices({
                 // under every row said the provider ten times. Kept only when it
                 // adds something the title and heading do not.
                 description={
-                  model.handle === `${provider}/${model.label}` ? undefined : model.handle
+                  notes[model.handle] ??
+                  (model.handle === `${provider}/${model.label}` ? undefined : model.handle)
                 }
                 mark="check"
                 selected={model.handle === currentHandle}
-                disabled={disabled}
+                disabled={disabled || (unavailable?.has(model.handle) ?? false)}
                 onClick={() => onPick(model.handle)}
               />
             ))}
@@ -176,6 +256,40 @@ export function ModelChoices({
       ))}
     </>
   );
+}
+
+/**
+ * What the server knows about one handle: whether it is gone (not served and not
+ * merely left out of a connection's picks — the browser's list cannot tell those
+ * apart, because it is already trimmed by the same picks) and the default it could
+ * move to. Every sheet that claims anything about a model's standing asks this; a
+ * failed request claims nothing, which is the same answer as not knowing.
+ */
+export function useModelStatus(handle: string | null): {
+  gone: boolean;
+  defaultHandle: string | null;
+} {
+  const [status, setStatus] = useState<ModelStatus | null>(null);
+  useEffect(() => {
+    if (!handle) {
+      setStatus(null);
+      return;
+    }
+    let live = true;
+    setStatus(null);
+    fetchModelStatus(handle)
+      .then((answer) => {
+        if (live) setStatus(answer);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [handle]);
+  return {
+    gone: status !== null && !status.served && !status.hidden,
+    defaultHandle: status?.defaultServed ? status.default : null,
+  };
 }
 
 /** The toolset in force, as its own label — or "Auto" while nothing is chosen. */
@@ -205,6 +319,7 @@ export function ModelPicker({
 }: Props) {
   const models = useModels(session);
   const current = currentModel;
+  const { gone, defaultHandle } = useModelStatus(current.handle);
   const [busy, setBusy] = useState(false);
   const [thinkingBusy, setThinkingBusy] = useState(false);
   const [toolsetBusy, setToolsetBusy] = useState(false);
@@ -335,6 +450,8 @@ export function ModelPicker({
       <ModelChoices
         models={models}
         currentHandle={current.handle}
+        gone={gone}
+        defaultHandle={defaultHandle}
         onPick={(handle) => {
           // No emptyLabel here, so null never arrives; the guard is the type, not
           // a fourth state.

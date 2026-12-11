@@ -463,6 +463,7 @@ register and says how many it skipped. The background is in
 | Variable | Default | Effect |
 |---|---|---|
 | `VISION_PROVIDERS` | empty | **first-boot seed only** — JSON array of provider declarations, imported into the Settings store once |
+| `DEFAULT_MODEL_FILE` | `/app/data/default-model.json` | Where the **default model** lives (on `bff-data`); set it in **Settings → Providers & models**, not here |
 
 letta-code can only detect vision from a provider's native capability schema
 (llama.cpp's `/props` / native `/models`, Ollama's `/api/tags`). A model behind a
@@ -484,6 +485,52 @@ gains its capabilities from the agents' next turn, with no restart and no
 container recreate. A connection the app-server holds itself still discovers its
 own models, and a model of one that reports nothing keeps the same **Edit**
 action.
+
+## Refreshing model lists, and the default model
+
+**Refresh models** (Settings → Providers & models) asks every provider's endpoint
+what it serves *now* and makes what is published match: an id that appeared is
+published, an id that disappeared is retired along with its capability declaration,
+and an endpoint that does not answer keeps its list whole and is named as
+unreachable. The answer is one line per provider in the pane, because a verb that
+reports nothing is a verb nobody trusts.
+
+This is the only way a model added to a llama.cpp-style endpoint reaches the
+pickers: for a provider you added, the BFF's providers mod *is* the app-server's
+model list for that prefix, and a registration is static — a forced re-read can
+never add or drop one on its own. **Fetch models** in the provider's edit window is
+the same probe, shown before anything is written: what the endpoint dropped sits
+under *No longer served*, unticked, and saving stops offering it.
+
+Unticking a model in that window holds it back rather than deleting it: the row stays
+in the form, unticked, so changing your mind is one click and not another probe, and
+the provider keeps the id without offering it. A refresh will not publish a model you
+held back — the endpoint serving it is not you asking for it back — and ticking it
+again on the next save publishes it and clears it from the held list.
+
+The **default model** is what an agent is moved onto when the model it points at
+stops existing — after a provider was removed, or its endpoint dropped that id.
+It is one handle for the whole deployment (an agent's own model is that agent's
+default), and the move happens on an action (a refresh, an edit, a removal, choosing
+the default) and never on a timer. A model this BFF process never saw served moves
+nothing: a restart and a slow endpoint are not evidence that a model is gone.
+
+A handle qualifies two ways, and the pane says which one you have: **an endpoint is
+serving it right now**, or **one of your providers publishes it** while nothing is
+connected to it. The sheet only lets you pick the first, and only among the models you
+have ticked on: a model you left out of a provider is not offered as the fallback at
+all — an endpoint still answering for it is not you asking for it back — and a published
+model nothing answers is listed but says nothing is serving it and cannot be chosen. If
+the fallback in force is one you have since left out, the row says so rather than
+trusting you to remember. What the API refuses
+outright is a handle no provider publishes and nothing serves at all — a fallback that
+answers nothing, forever, is worse than no default. An agent is only ever moved onto a
+default something is serving at that moment, so a default on a provider that goes down
+stands and waits rather than stranding the agent on a model that cannot answer.
+
+```
+DEFAULT_MODEL_FILE=/app/data/default-model.json
+```
 
 **Thinking** on that same edit is what the conversation's model sheet is made of. letta-code mints
 one catalog entry per level a model supports, and the sheet lists exactly those under **Thinking**
@@ -1042,6 +1089,25 @@ app-server itself listens `ws://` only, so "TLS" means a proxy in front of it
 speaking `wss://` to the BFF. Do not expose an app-server on a public interface
 with a token as the only thing on the port: there is no per-agent isolation
 inside it, and the agent in that process can run shells.
+
+#### Faking what an endpoint serves (development)
+
+`scripts/fake-model-endpoint.ts` is an OpenAI-compatible `/v1/models` with no model
+behind it: it answers from a text file, one id per line, read again on every
+request — so rewriting the file is how you make an endpoint **gain** or **lose** a
+model, which is the thing "Refresh models" and the default-model fallback react to.
+Add a provider in Settings pointing at it, then:
+
+```bash
+printf 'alpha\nbeta\n' > models.txt
+bun scripts/fake-model-endpoint.ts --port 8099 --models-file models.txt
+# add a provider at http://host.docker.internal:8099/v1 with model `alpha`,
+# press Refresh models → it publishes `beta`;
+# delete the `beta` line and press it again → it retires `beta`.
+```
+
+It serves `/v1/models` and nothing else, needs no key, and is dev-only: no service
+runs it, and no image ships it.
 
 ## Security model
 

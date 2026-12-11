@@ -151,6 +151,10 @@ glyph in the band — the door is a rail row.
 - In a section body `.section-note` is a **heading** (12px bold) and explanatory prose is `.section-copy`; a
   `p.warning` carrying `.section-note` renders banner text at heading weight. A section is rows, one
   statement, one provenance line.
+- A pane whose groups are **different shapes** (Settings → Providers & models: a row, a list of expandable
+  rows, a status line) instead groups each in `.pane-section` — `.pane-section-title` (one size, uppercase,
+  its count in a `.count` span), the rows, then `.section-copy` prose — with `.pane-status` for a line the
+  pane *reports* (what a refresh found). `.section-note` stays the heading for a pane that is one list.
 
 ## Design system
 

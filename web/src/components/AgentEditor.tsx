@@ -12,7 +12,7 @@ import type { SessionApi } from "../state/use-session.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AvatarSheet } from "./AvatarSheet.tsx";
 import { Icon } from "./Icon.tsx";
-import { ModelChoices } from "./ModelPicker.tsx";
+import { ModelChoices, useModelStatus } from "./ModelPicker.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -173,6 +173,10 @@ export function ModelField({
   onChange: (handle: string | null) => void;
 }) {
   const [picking, setPicking] = useState(false);
+  // Same question the conversation's sheet asks, answered by the same route: an agent
+  // whose model is gone is the case the default exists for, and the field is where it
+  // is seen. Staged or stored, the handle either resolves or it does not.
+  const status = useModelStatus(value);
   const known = models.models.find((model) => model.handle === value);
   // A handle the endpoint stopped serving shows as itself — the sheet keeps it
   // selectable so saving the name cannot silently move the agent.
@@ -215,6 +219,8 @@ export function ModelField({
           <ModelChoices
             models={models}
             currentHandle={value}
+            gone={status.gone}
+            defaultHandle={status.defaultHandle}
             emptyLabel={emptyLabel}
             onPick={(handle) => {
               onChange(handle);

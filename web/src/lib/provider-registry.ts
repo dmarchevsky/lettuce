@@ -38,6 +38,11 @@ export interface Provider {
   scope: "local" | "cloud";
   baseUrl: string;
   models: string[];
+  /**
+   * Ids kept on the provider but unticked, so the edit sheet can re-list them without
+   * probing again. Not offered to an agent, and not in `models`.
+   */
+  heldBack: string[];
   hasKey: boolean;
   /** Stored custom-header names. Values are write-only, like the key. */
   headerNames: string[];
@@ -53,6 +58,8 @@ export interface ProviderDraft {
   baseUrl: string;
   apiKey: string;
   models: string[];
+  /** The complete held-back set: what the form shows unticked. Absent keeps nothing. */
+  heldBack?: string[];
   /**
    * The complete header set, sent only when the form touched headers at all
    * (`undefined` keeps the stored set, like a blank key keeps the stored one).
@@ -81,16 +88,32 @@ export async function fetchProviders(): Promise<{
   types: ProviderType[];
   providers: Provider[];
   connections: Record<string, ConnectionModels>;
+  defaultModel: string | null;
+  /** Whether one of the operator's providers publishes that handle. */
+  defaultModelPublished: boolean;
+  /** Whether anything serves that handle right now. */
+  defaultModelServed: boolean;
 }> {
   const body = (await (await ok(await fetch("/api/providers"))).json()) as Partial<{
     types: ProviderType[];
     providers: Provider[];
     connections: Record<string, ConnectionModels>;
+    defaultModel: string | null;
+    defaultModelPublished: boolean;
+    defaultModelServed: boolean;
   }>;
   return {
     types: body.types ?? [],
-    providers: body.providers ?? [],
+    // `heldBack` defaulted here rather than at every reader: a list the sheet is holding
+    // unticked is never a decision the caller should have to re-derive from absence.
+    providers: (body.providers ?? []).map((provider) => ({
+      ...provider,
+      heldBack: provider.heldBack ?? [],
+    })),
     connections: body.connections ?? {},
+    defaultModel: body.defaultModel ?? null,
+    defaultModelPublished: body.defaultModelPublished ?? true,
+    defaultModelServed: body.defaultModelServed ?? true,
   };
 }
 
@@ -109,6 +132,8 @@ export async function saveConnectionModels(prefix: string, models: string[]): Pr
 export interface SaveResult {
   provider: Provider;
   mod: ModState;
+  /** Scopes an untick moved onto the default model; absent when the save listed nothing out. */
+  moved?: number;
   loadError?: string;
 }
 
@@ -204,4 +229,137 @@ export function customEndpointNote(type: ProviderType, url: string): string | nu
   const typed = trimmed(url);
   if (!type.endpointNote || !typed || typed === trimmed(type.baseUrl)) return null;
   return type.endpointNote;
+}
+
+/**
+ * "Refresh models": what one provider's endpoint said, and what the BFF did about
+ * it (`bff/src/providers/reconcile.ts`). `unreachable` is what the endpoint (or the
+ * network) answered — the provider keeps its list whole in that case, and the
+ * operator has to be able to tell that apart from "nothing new".
+ */
+export interface ReconciledProvider {
+  prefix: string;
+  name: string;
+  added: string[];
+  removed: string[];
+  unreachable?: string;
+}
+
+export interface RefreshResult {
+  providers: ReconciledProvider[];
+  /** How many agents the default model took off a model that went away. */
+  moved: number;
+  /** The providers mod's state after the pass ("unchanged" when nothing moved). */
+  mod: string;
+}
+
+/** Ask every provider's endpoint what it serves now, and let the BFF reconcile. */
+export async function refreshProviderModels(): Promise<RefreshResult> {
+  const response = await ok(await fetch("/api/providers/refresh", { method: "POST" }));
+  const body = (await response.json()) as Partial<RefreshResult>;
+  return { providers: body.providers ?? [], moved: body.moved ?? 0, mod: body.mod ?? "failed" };
+}
+
+/**
+ * The refresh's answer in one line, because the whole point of the verb is to be
+ * told something (`look` step: one line per provider, in words). Kept pure so the
+ * sentence the operator reads is the sentence a test asserts.
+ */
+export function refreshReport(result: RefreshResult): string {
+  const said = result.providers.map(describeProvider).filter((line) => line !== "");
+  const parts = [
+    said.length > 0 ? said.join(" · ") : "No provider of ours has an endpoint to ask.",
+  ];
+  if (result.moved > 0) {
+    parts.push(
+      `${result.moved} ${result.moved === 1 ? "agent" : "agents"} moved to the default model`,
+    );
+  }
+  return parts.join(" — ");
+}
+
+function describeProvider(provider: ReconciledProvider): string {
+  if (provider.unreachable) {
+    return `${provider.name}: its endpoint did not answer (${clip(provider.unreachable)})`;
+  }
+  const bits: string[] = [];
+  if (provider.added.length > 0) {
+    bits.push(
+      `${provider.added.length} new ${provider.added.length === 1 ? "model" : "models"} published`,
+    );
+  }
+  if (provider.removed.length > 0) {
+    bits.push(`${provider.removed.length} no longer served (${provider.removed.join(", ")})`);
+  }
+  return `${provider.name}: ${bits.length > 0 ? bits.join(", ") : "nothing new"}`;
+}
+
+/** An endpoint's own error text is for reading, not for filling the pane with. */
+function clip(text: string): string {
+  return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+}
+
+/** The fallback handle, as the pane shows it (null is "none set"). */
+export async function setDefaultModel(
+  handle: string | null,
+): Promise<{ default: string | null; moved: number; published: boolean; served: boolean }> {
+  const response = await ok(
+    await fetch("/api/providers/default-model", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle }),
+    }),
+  );
+  const body = (await response.json()) as Partial<{
+    default: string | null;
+    moved: number;
+    published: boolean;
+    served: boolean;
+  }>;
+  return {
+    default: body.default ?? null,
+    moved: body.moved ?? 0,
+    published: body.published ?? true,
+    served: body.served ?? true,
+  };
+}
+
+/**
+ * One handle's standing, from the side that can actually say: the browser is shown
+ * the served list *minus* what a connection's picks left out, so an absent handle
+ * on the page may be gone or merely unticked. `default` comes back with it, because
+ * the sheet that asks has nowhere else to learn what it can move to.
+ */
+export interface ModelStatus {
+  served: boolean;
+  hidden: boolean;
+  default: string | null;
+  defaultServed: boolean;
+}
+
+/**
+ * Which of these handles an endpoint answers now — or a connection deliberately left
+ * out of its picks, which answers too. One request for the whole list: the sheet that
+ * asks has a list of rows to judge before it can offer any of them.
+ */
+export async function fetchServedHandles(handles: string[]): Promise<Set<string>> {
+  if (handles.length === 0) return new Set();
+  const params = new URLSearchParams();
+  for (const handle of handles) params.append("handle", handle);
+  const body = (await (
+    await ok(await fetch(`/api/providers/model-served?${params.toString()}`))
+  ).json()) as { served?: string[] };
+  return new Set(body.served ?? []);
+}
+
+export async function fetchModelStatus(handle: string): Promise<ModelStatus> {
+  const body = (await (
+    await ok(await fetch(`/api/providers/model-status?handle=${encodeURIComponent(handle)}`))
+  ).json()) as Partial<ModelStatus>;
+  return {
+    served: body.served ?? false,
+    hidden: body.hidden ?? false,
+    default: body.default ?? null,
+    defaultServed: body.defaultServed ?? false,
+  };
 }

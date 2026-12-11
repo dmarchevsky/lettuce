@@ -5,6 +5,34 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.58.6-letta_0.34.98] - 2026-12-10
+
+### Added
+- **Settings → Providers & models has a "Refresh models" button.** Every provider's endpoint is asked what it
+  serves now and the published lists follow it, one line per provider saying what was published, what stopped
+  being served, that nothing was new, or that an endpoint did not answer.
+- **A default model for the whole deployment.** An agent that loses its model — the endpoint dropped the id, the
+  provider went away — is moved onto it instead of left pointing at nothing, and the move is counted in the
+  refresh report. Its sheet lists only what your providers offer and an endpoint answers now.
+- **"Fetch models" in the provider edit window** asks that one endpoint what it serves now; an id it stopped
+  serving waits under "No longer served" saying that saving stops offering it.
+- **A model sheet says when the model in force is no longer served** and puts the default one tap away, instead
+  of letting your next turn fail.
+
+### Changed
+- **Unticking a model no longer deletes it.** The row stays in the form, exactly where it was, so changing your
+  mind is a click and not another fetch; the provider keeps the id without offering it, a refresh will not
+  publish it again, and it is not offered as the default model either.
+- **Providers & models reads as one list now**: titled groups, the count where the title is, and a refresh
+  report that sits in one strip instead of scattering lines.
+
+### Fixed
+- **A provider's model list in the pane counts only what the endpoint offers**, and a model you left out no
+  longer turns up under "Other models" waiting to be edited back in.
+- `Refresh models` sits on the right edge of the bar on a phone, and the default model prints `provider/model`
+  as the one name it is.
+
+
 ## [v0.58.5-letta_0.34.98] - 2026-12-10
 
 ### Fixed

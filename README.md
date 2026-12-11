@@ -219,6 +219,8 @@ Then connect a model in Settings → Providers & models → **Add provider**:
   many endpoints of one type as you have.
 - **Custom headers** carry what an endpoint needs beyond a key: a Cloudflare
   Access service token, a proxy header.
+- **After changing an endpoint**, press **Refresh models**: it re-reads every provider, and
+  **Default model** is where an agent lands when the model it was given stops being served.
 
 Aggregators that name models `vendor/model` (OpenRouter, Together AI, Fireworks,
 Hugging Face, NVIDIA NIM, Vercel AI Gateway, Baseten, Groq) are connected by the

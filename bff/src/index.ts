@@ -144,6 +144,9 @@ import type { PiRunMeta } from "./pi/runner.ts";
 import { PI_TOOL_NAMES, PI_TOOL_SPECS, PiService } from "./pi/service.ts";
 import { installProcessGuards } from "./process-guards.ts";
 import { filterServedModels } from "./providers/allowlist.ts";
+import { DefaultModelStore } from "./providers/default-model.ts";
+import { ModelFallback } from "./providers/fallback.ts";
+import { reconcileProviders } from "./providers/reconcile.ts";
 import { registerProviderRoutes } from "./providers/routes.ts";
 import { ProviderSight } from "./providers/sight.ts";
 import { ModelCapsStore } from "./providers/store.ts";
@@ -299,6 +302,8 @@ turnOutcomeWatcher?.suppressDeleted((scopeKey) =>
 /** Set just below, once the connection it needs exists. */
 let contextWatchdog: ContextWatchdog | null = null;
 let stepLimitWatchdog: StepLimitWatchdog | null = null;
+/** Set where the served-model mirror exists; moves stranded scopes to the default. */
+let modelFallback: ModelFallback | null = null;
 
 function log(message: string): void {
   console.log(`[bff] ${new Date().toISOString()} ${message}`);
@@ -354,7 +359,12 @@ function handleFrame(frame: WsProtocolMessage): void {
       void contextSizer.retuneAfterModelSwitch(agentId, conversationId).catch(() => false);
     }
   }
+  if (frame.type === "conversation_retrieve_response") healConversationOnSight(frame);
   const sightUpdate = providerSight.observe(frame);
+  // Every handle this process has ever seen served is what the fallback is allowed
+  // to move an agent off (`providers/fallback.ts`). Fed before any heal, so the
+  // first list of a cold start arms it and nothing before it can.
+  modelFallback?.observe(handlesInMirror());
   // After the mirror saw the whole list: browsers do not get what was unticked.
   registry.handleUpstreamFrame(filterServedModels(frame, modelCaps.hiddenModels()));
   turnErrors.observe(frame);
@@ -366,9 +376,39 @@ function handleFrame(frame: WsProtocolMessage): void {
       refreshCatalog: false,
       refreshProviders: true,
     }).catch(() => {});
+    void modelFallback?.heal("a connection changed").catch(() => {});
   } else if (sightUpdate.modelsChanged) {
     void resyncMods("model list changed", { refreshCatalog: false }).catch(() => {});
+    // The mirror just moved, so this is the moment a model that went away is provably
+    // gone — which is what a fallback pass needs, and why it is here rather than timed.
+    void modelFallback?.heal("model list changed").catch(() => {});
   }
+}
+
+/** Every `prefix/model` handle on the mirror right now. */
+function handlesInMirror(): string[] {
+  const handles: string[] = [];
+  for (const [prefix, models] of providerSight.servedSnapshot()) {
+    for (const model of models) handles.push(`${prefix}/${model.id}`);
+  }
+  return handles;
+}
+
+/**
+ * A conversation the BFF just relayed, whose own model is gone: move it to the
+ * default. Opening a thread is when a dead handle stops being a stored fact and
+ * becomes the model about to be asked to answer (`providers/fallback.ts`).
+ */
+function healConversationOnSight(frame: WsProtocolMessage): void {
+  const conversation = (frame as { conversation?: unknown }).conversation as
+    | Record<string, unknown>
+    | undefined;
+  if (!conversation || !modelFallback) return;
+  const agentId = typeof conversation.agent_id === "string" ? conversation.agent_id : "";
+  const conversationId = typeof conversation.id === "string" ? conversation.id : "";
+  const handle = typeof conversation.model === "string" ? conversation.model : null;
+  if (!agentId || !conversationId) return;
+  void modelFallback.healConversation(agentId, conversationId, handle).catch(() => null);
 }
 
 // ── The one permanent upstream connection ────────────────────────────────────
@@ -967,6 +1007,31 @@ if (seeded > 0) {
 const providerSight = new ProviderSight({
   request: (command) => upstream.request(command),
   newRequestId: () => `bff-sight-${randomUUID()}`,
+  log,
+});
+
+// The fallback model, and the pass that uses it: a scope whose model stopped
+// existing is moved here instead of failing on a handle that resolves to nothing.
+// Both read the mirror above and never write it.
+const defaultModel = new DefaultModelStore(config.defaultModelFile, (error) =>
+  log(`Default model persist failed: ${errorMessage(error)}`),
+);
+modelFallback = new ModelFallback({
+  defaults: defaultModel,
+  sight: providerSight,
+  request: async (command) =>
+    (await upstream.request(command)) as { success?: boolean; error?: string },
+  newRequestId: () => randomUUID(),
+  // A turn in flight is on the model its context was built for; it moves on the
+  // next trigger instead of being switched underneath itself.
+  busy: (agentId, conversationId) =>
+    registry
+      .activeScopes()
+      .some(
+        (scope) =>
+          scope.agent_id === agentId &&
+          (conversationId === undefined || scope.conversation_id === conversationId),
+      ),
   log,
 });
 
@@ -1850,6 +1915,9 @@ registerProviderRoutes(app, {
   providerSight,
   contextSizer,
   resyncMods,
+  defaults: defaultModel,
+  fallback: { heal: (reason) => modelFallback?.heal(reason) ?? Promise.resolve([]) },
+  reconcile: () => reconcileProviders({ modelCaps, log }),
   async connect(providerId, fields) {
     // `baseUrl` is not among the fields upstream advertises for these hosts, but
     // `resolveProviderConnectionFields` reads it for every provider and stores it.
