@@ -34,8 +34,10 @@ independent re-check, so a red check after Verified? means environment drift or 
 
 **Editing an open PR body:** `gh pr edit --body-file` exits 1 with the edit unapplied here (Projects-classic
 GraphQL error). Use `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>` (or `--input <json>`),
-then `gh pr view <n> --json body` and quote what is there. Never chain a watch or report behind an edit whose
-exit code you have not read.
+then `gh pr view <n> --json body` and quote what is there. **`gh pr edit --add-label` fails the same way** and
+leaves the label off: replace them with
+`gh api -X PUT repos/<owner>/<repo>/issues/<n>/labels -f labels[]=bump:none` and read them back. Never chain a
+watch or report behind an edit whose exit code you have not read.
 
 **Hand-polling checks** (the gate handles these itself — `publish waiting`, a queued run):
 - `gh pr checks --watch` right after `gh pr create` can exit at once with "no checks reported" — poll until
