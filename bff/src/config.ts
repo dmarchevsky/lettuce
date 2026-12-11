@@ -150,6 +150,12 @@ export interface BffConfig {
    */
   modelCapsFile: string;
   /**
+   * The fallback model (`providers/default-model.ts`): the handle a scope is moved
+   * to when the model it points at stops being served. On the `bff-data` volume
+   * beside the declarations it belongs to.
+   */
+  defaultModelFile: string;
+  /**
    * Image generation (`images/`): the endpoint, model and API key the
    * `generate_image` tool draws with, written 0600 on the `bff-data` volume —
    * deliberately NOT on letta-home like the web-tools switch, because agent
@@ -899,6 +905,7 @@ export function loadConfig(): BffConfig {
     contextWatchdogRatio: optionalShare("CONTEXT_WATCHDOG_RATIO", 0.9),
     piDir: process.env.PI_DIR?.trim() || "/app/data/pi",
     modelCapsFile: process.env.MODEL_CAPS_FILE?.trim() || "/app/data/vision-models.json",
+    defaultModelFile: process.env.DEFAULT_MODEL_FILE?.trim() || "/app/data/default-model.json",
     imagesSettingsFile:
       process.env.IMAGES_SETTINGS_FILE?.trim() || "/app/data/image-generation/settings.json",
     updateSettingsFile:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import { KEEP_STORED_HINT } from "../lib/field-hints.ts";
 import { fetchModelCaps, type ModelCapsStore } from "../lib/model-caps.ts";
@@ -7,13 +7,17 @@ import {
   fetchProviders,
   type Provider,
   type ProviderType,
+  refreshProviderModels,
+  refreshReport,
   removeProvider,
+  setDefaultModel,
 } from "../lib/provider-registry.ts";
 import { handleProvider, normalizeProviderKey } from "../lib/providers.ts";
 import { SAVED_NO_AGENT, SAVED_NOW, SAVED_ON_RECONNECT } from "../lib/save-result.ts";
 import { type ModelEntry, type ModelsApi, useModels } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { ConnectionPickerSheet, type ConnectionTarget } from "./ConnectionPickerSheet.tsx";
+import { DefaultModelSheet } from "./DefaultModelSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { ModelEditSheet, type ModelEditTarget } from "./ModelEditSheet.tsx";
 import { ProviderFormSheet } from "./ProviderFormSheet.tsx";
@@ -122,10 +126,27 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [caps, setCaps] = useState<ModelCapsStore>({ models: {}, endpoints: {} });
   const [status, setStatus] = useState("");
   const [progress, setProgress] = useState("");
+  /** The refresh verb: whether it is asking, and what it came back saying. */
+  const [refreshing, setRefreshing] = useState(false);
+  const [report, setReport] = useState("");
+  const [defaultModel, setDefaultModelState] = useState<string | null>(null);
+  /** Whether one of the operator's providers still publishes it. A dead default reads as one. */
+  const [defaultModelPublished, setDefaultModelPublished] = useState(true);
+  /** Whether anything still serves it. A default nothing serves fails every fallback silently. */
+  const [defaultModelServed, setDefaultModelServed] = useState(true);
+  const [choosingDefault, setChoosingDefault] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<{ editing: Provider | null } | null>(null);
   const [editingConnection, setEditingConnection] = useState<ConnectionEntry | null>(null);
   const [editingModel, setEditingModel] = useState<ModelEditTarget | null>(null);
+
+  /** Every handle left out on one of the operator's providers, as `prefix/model`. */
+  const heldBack = useMemo(
+    () => new Set(providers.flatMap((p) => p.heldBack.map((m) => `${p.prefix}/${m}`))),
+    [providers],
+  );
+  /** When the fallback itself is one of them, the row has to say so: it was excluded. */
+  const defaultHeldBack = defaultModel !== null && heldBack.has(defaultModel);
 
   const load = useCallback(async () => {
     setProgress("Loading providers…");
@@ -134,6 +155,9 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       setTypes(registry.types);
       setProviders(registry.providers);
       setPicks(registry.connections);
+      setDefaultModelState(registry.defaultModel);
+      setDefaultModelPublished(registry.defaultModelPublished);
+      setDefaultModelServed(registry.defaultModelServed);
       const response = await session.request<{
         providers?: ConnectionEntry[];
         success?: boolean;
@@ -152,6 +176,57 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   useEffect(() => {
     if (session.ready) void load();
   }, [session.ready, load]);
+
+  /**
+   * "Refresh models": ask every provider's endpoint what it serves now, and say in
+   * words what changed — which is the whole reason the button exists. A silent
+   * re-read would leave "did it do anything?" unanswerable, and an endpoint that
+   * did not answer has to be told apart from one that has nothing new.
+   */
+  const reconcile = async () => {
+    setRefreshing(true);
+    setReport("");
+    try {
+      const result = await refreshProviderModels();
+      setReport(refreshReport(result));
+      if (result.mod !== "unchanged") {
+        void models.refresh();
+        void load();
+      }
+    } catch (cause) {
+      toast(errorMessage(cause), "bad");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  /**
+   * The fallback handle. The BFF refuses one nothing serves, so a failure here is
+   * the endpoint's answer, shown as it came back.
+   */
+  const chooseDefault = async (handle: string | null) => {
+    setChoosingDefault(false);
+    try {
+      const saved = await setDefaultModel(handle);
+      setDefaultModelState(saved.default);
+      // Both answers come back with the save, because they are two different things and
+      // the pane says them differently. Leaving either flag up from before the save would
+      // tell the operator the fix they just made is still broken.
+      setDefaultModelPublished(saved.published);
+      setDefaultModelServed(saved.served);
+      if (saved.default === null) {
+        toast("No fallback model. An agent that loses its model will keep pointing at it.");
+        return;
+      }
+      toast(
+        saved.moved > 0
+          ? `Default model set — ${saved.moved} ${saved.moved === 1 ? "agent" : "agents"} moved onto it`
+          : "Default model set",
+      );
+    } catch (cause) {
+      toast(errorMessage(cause), "bad");
+    }
+  };
 
   const modelsByPrefix = new Map<string, ModelEntry[]>();
   const other: ModelEntry[] = [];
@@ -201,13 +276,15 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     scope: provider.scope,
     // What the provider declares, plus anything already served under its prefix —
     // an endpoint seeded before this screen existed (or gained outside it) still
-    // lists its models here rather than in "Other models".
+    // lists its models here rather than in "Other models". Minus what the operator left
+    // out: the endpoint may still serve one and the app-server may still report it under
+    // this prefix, but it is not offered, and this is the list that says what is.
     models: Array.from(
       new Set([
         ...provider.models.map((id) => `${provider.prefix}/${id}`),
         ...(modelsByPrefix.get(provider.prefix) ?? []).map((entry) => entry.handle),
       ]),
-    ),
+    ).filter((handle) => !provider.heldBack.includes(handle.slice(provider.prefix.length + 1))),
     headerCount: provider.headerNames.length,
     owned: true,
     ...(provider.problem ? { problem: provider.problem } : {}),
@@ -223,6 +300,12 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const claimed = new Set<string>();
   for (const row of [...registryRows, ...connectionRows])
     for (const handle of row.models) claimed.add(handle);
+  // A held-back handle is claimed too. "Other models" is the answer to "nobody owns
+  // this", and an untick says the opposite: it is this provider's model, one they chose
+  // not to offer. Out of the row above *and* out of here is the whole point — leaving it
+  // here would also hand back the per-model Edit affordance for a model not published.
+  for (const provider of providers)
+    for (const id of provider.heldBack) claimed.add(`${provider.prefix}/${id}`);
   for (const entry of models.models) {
     if (!claimed.has(entry.handle)) other.push(entry);
   }
@@ -424,21 +507,29 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           <Icon name="plus" /> Add provider
         </button>
         <span className="spacer" />
-        <span className="muted small">
-          {providers.length + connectionRows.length}{" "}
-          {providers.length + connectionRows.length === 1 ? "provider" : "providers"}
-        </span>
         <button
           type="button"
           className="link"
-          disabled={models.loading}
-          onClick={() => void models.refresh()}
-          title="Refresh models"
-          aria-label="Refresh models"
+          disabled={refreshing}
+          onClick={() => void reconcile()}
+          title="Ask every provider's endpoint what it serves now"
         >
           <Icon name="refresh" />
+          {refreshing ? "Refreshing…" : "Refresh models"}
         </button>
       </div>
+
+      {refreshing ? (
+        <p className="pane-status" role="status">
+          Asking {providers.length} {providers.length === 1 ? "endpoint" : "endpoints"} and the
+          app-server what they serve…
+        </p>
+      ) : null}
+      {report && !refreshing ? (
+        <p className="pane-status" role="status">
+          {report}
+        </p>
+      ) : null}
 
       {progress && !status ? <p className="muted small pad">{progress}</p> : null}
       {status ? (
@@ -460,22 +551,83 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           </li>
         </ul>
       ) : null}
+      {/* The fallback handle, above the list because it is about every provider at
+          once: what an agent runs when the model it was given stops existing. */}
+      <section className="pane-section">
+        <p className="pane-section-title">Default model</p>
+        <ul className="list">
+          <li>
+            <div className="row static">
+              <span className="grow-text">
+                {defaultModel ?? <span className="muted">None</span>}
+              </span>
+              <button
+                type="button"
+                className="link"
+                onClick={() => setChoosingDefault(true)}
+                disabled={!session.ready}
+              >
+                {defaultModel ? "Change" : "Set"}
+              </button>
+            </div>
+          </li>
+        </ul>
+        {defaultModel && !defaultModelPublished && !defaultModelServed ? (
+          // Said here because nowhere else can it be said: no provider publishes this
+          // handle and nothing serves it, so every fallback from now on is a no-op that
+          // will answer success, and the handle on this row is the only sign of it.
+          // *Both* halves are required: a model on a cloud connection is published by
+          // nothing (the connection owns its list) and served, and that is a healthy
+          // default, not a dead one.
+          <p className="warning small" role="alert">
+            No provider publishes this model any more, so nothing would be moved onto it.
+          </p>
+        ) : defaultModel && defaultHeldBack ? (
+          // The mirror says it is served, because the endpoint does answer for it — the
+          // operator is the one who said it should not be offered, and an agent moved
+          // onto it would land on a model they had just excluded.
+          <p className="warning small" role="status">
+            You left it out on its provider, so it is not offered — tick it there or pick another
+            fallback.
+          </p>
+        ) : defaultModel && defaultModelPublished && !defaultModelServed ? (
+          // The other half: a model a provider publishes while its endpoint is not answering.
+          // The default stands and will work when it does; saying nothing would leave the
+          // operator trusting a fallback that is currently inert.
+          <p className="warning small" role="status">
+            Its provider is not serving it right now, so nothing can be moved onto it until it
+            answers.
+          </p>
+        ) : null}
+        <p className="section-copy">
+          The fallback for a model that is no longer served. An agent that loses its model is moved
+          onto it.
+        </p>
+      </section>
+
       {local.length > 0 ? (
-        <>
-          <p className="section-note">Local</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            {cloud.length > 0 ? "Local providers" : "Providers"}
+            <span className="count">{local.length}</span>
+          </p>
           <ul className="list">{local.map(renderRow)}</ul>
-        </>
+        </section>
       ) : null}
       {cloud.length > 0 ? (
-        <>
-          <p className="section-note">Cloud</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Cloud providers<span className="count">{cloud.length}</span>
+          </p>
           <ul className="list">{cloud.map(renderRow)}</ul>
-        </>
+        </section>
       ) : null}
 
       {other.length > 0 ? (
-        <>
-          <p className="section-note">Other models ({other.length})</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Other models<span className="count">{other.length}</span>
+          </p>
           <ul className="list">
             {other.map((entry) => (
               <li key={entry.id}>
@@ -501,10 +653,23 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
               </li>
             ))}
           </ul>
-          <p className="pad-x muted small">
+          <p className="section-copy">
             Served by a connection the app-server holds or an endpoint seeded on its host.
           </p>
-        </>
+        </section>
+      ) : null}
+
+      {choosingDefault ? (
+        <DefaultModelSheet
+          models={models}
+          published={providers.flatMap((provider) =>
+            provider.models.map((model) => ({ prefix: provider.prefix, model })),
+          )}
+          heldBack={[...heldBack]}
+          current={defaultModel}
+          onPick={(handle) => void chooseDefault(handle)}
+          onClose={() => setChoosingDefault(false)}
+        />
       ) : null}
 
       {form ? (

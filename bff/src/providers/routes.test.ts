@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import type { ContextSizer } from "../session/context-size.ts";
+import type { DefaultModelStore } from "./default-model.ts";
+import type { FallbackMove } from "./fallback.ts";
+import type { ReconciledProvider } from "./reconcile.ts";
 import { type ProviderRouteDeps, registerProviderRoutes } from "./routes.ts";
 import type { ProviderSight } from "./sight.ts";
 import { ModelCapsStore } from "./store.ts";
@@ -36,6 +39,13 @@ async function setup(
     connectError?: string;
     /** Base URLs the app-server holds for a connection (`connected.base_url`). */
     bases?: Record<string, string>;
+    /** A default already stored — the way to ask about one that stopped being served. */
+    defaultModel?: string | null;
+    /** False before the first model list has landed: nothing may be called gone then. */
+    mirrorLoaded?: boolean;
+    /** What the refresh pass returns, and what the fallback pass moves. */
+    reconcile?: ReconciledProvider[];
+    moves?: FallbackMove[];
   } = {},
 ) {
   const modelCaps = new ModelCapsStore(
@@ -45,11 +55,22 @@ async function setup(
   const connects: { providerId: string; fields: Record<string, string> }[] = [];
   /** Every connect and disconnect, in order. */
   const calls: string[] = [];
+  /** Why the fallback pass ran, and the handle it was set to. */
+  const heals: string[] = [];
+  let defaultHandle: string | null = overrides.defaultModel ?? null;
   let refreshes = 0;
   const sight = {
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
     baseUrlFor: (prefix: string) => overrides.bases?.[prefix],
     servedModels: (prefix: string) => overrides.served?.[prefix]?.map((id) => ({ id })),
+    isLoaded: () => overrides.mirrorLoaded ?? true,
+    servedSnapshot: () =>
+      new Map(
+        Object.entries(overrides.served ?? {}).map(([prefix, ids]) => [
+          prefix,
+          ids.map((id) => ({ id })),
+        ]),
+      ),
     refresh: async () => {
       refreshes += 1;
     },
@@ -69,10 +90,33 @@ async function setup(
       calls.push(`disconnect ${providerId}`);
     },
     readDiagnostics: async () => overrides.diagnostics ?? null,
+    defaults: {
+      get: () => defaultHandle,
+      set: (handle: string | null) => {
+        const changed = handle !== defaultHandle;
+        defaultHandle = handle;
+        return changed;
+      },
+    } as unknown as DefaultModelStore,
+    fallback: {
+      heal: async (reason) => {
+        heals.push(reason);
+        return overrides.moves ?? [];
+      },
+    },
+    reconcile: async () => overrides.reconcile ?? [],
   };
   const app = new Hono<TestEnv>();
   registerProviderRoutes(app, deps);
-  return { app, modelCaps, connects, calls, refreshes: () => refreshes };
+  return {
+    app,
+    modelCaps,
+    connects,
+    calls,
+    heals,
+    refreshes: () => refreshes,
+    defaultModel: () => defaultHandle,
+  };
 }
 
 function send(app: Hono<TestEnv>, method: string, path: string, body?: unknown) {
@@ -255,6 +299,115 @@ describe("load errors reach the operator", () => {
     expect(row("groq")?.problem).toContain("Provider groq");
     expect(row("groq")?.unregistrable).toBeUndefined();
     expect(row("or-2")?.unregistrable).toBe(true);
+  });
+});
+
+describe("a model left unticked stays on the provider", () => {
+  type Row = { prefix: string; models: string[]; heldBack: string[] };
+  const row = async (app: Hono<TestEnv>, prefix: string): Promise<Row | undefined> => {
+    const json = (await (await send(app, "GET", "/api/providers")).json()) as {
+      providers: Row[];
+    };
+    return json.providers.find((entry) => entry.prefix === prefix);
+  };
+
+  test("the published list holds the ticked ones; the other is kept apart", async () => {
+    const { app, modelCaps } = await setup();
+    const response = await send(app, "POST", "/api/providers", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha"],
+      // Duplicated and one already published: the list is a set, and a published id is
+      // not also held back.
+      heldBack: ["alpha", "beta", "beta"],
+    });
+    expect(response.status).toBe(200);
+    const saved = await row(app, "llm");
+    expect(saved?.models).toEqual(["alpha"]);
+    expect(saved?.heldBack).toEqual(["beta"]);
+    expect(modelCaps.endpoint("llm")?.heldBack).toEqual(["beta"]);
+  });
+
+  test("a model left out on its provider is refused as the fallback", async () => {
+    // The endpoint answering for the id is not the operator asking for it back: they
+    // unticked it, and the fallback is not the place to slip it in through the back.
+    const { app } = await setup({ served: { llm: ["alpha", "beta"] } });
+    await send(app, "POST", "/api/providers", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha"],
+      heldBack: ["beta"],
+    });
+    const refused = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("left out on llm");
+    // and the ticked one still goes through
+    const ok = (await (
+      await send(app, "PUT", "/api/providers/default-model", { handle: "llm/alpha" })
+    ).json()) as { default: string; published: boolean; served: boolean };
+    expect(ok).toMatchObject({ default: "llm/alpha", published: true, served: true });
+  });
+
+  test("unticking a model says who it moved onto the default", async () => {
+    // The model stops being offered, so anyone pointing at it moved — and unlike a
+    // fire-and-forget heal, the save answers with that count so the sheet can say it.
+    const { app, modelCaps } = await setup({
+      moves: [{ scope: "agent:agent-1", from: "llm/beta", to: "proxy/alpha" }],
+    });
+    modelCaps.setEndpoint("llm", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha", "beta"],
+    });
+    const response = await send(app, "POST", "/api/providers", {
+      prefix: "llm",
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "",
+      models: ["alpha"],
+      heldBack: ["beta"],
+    });
+    expect(((await response.json()) as { moved: number }).moved).toBe(1);
+  });
+
+  test("a save that says nothing keeps the list; an empty one clears it", async () => {
+    const { app, modelCaps } = await setup();
+    modelCaps.setEndpoint("llm", {
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "k",
+      models: ["alpha"],
+      heldBack: ["beta"],
+    });
+    // A client that never mentions the held-back list is not saying "un-hide them".
+    await send(app, "POST", "/api/providers", {
+      prefix: "llm",
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "",
+      models: ["alpha", "gamma"],
+    });
+    expect((await row(app, "llm"))?.heldBack).toEqual(["beta"]);
+    // The form always sends it, so empty is the operator taking every one back.
+    await send(app, "POST", "/api/providers", {
+      prefix: "llm",
+      name: "llm",
+      type: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8099/v1",
+      apiKey: "",
+      models: ["alpha", "gamma"],
+      heldBack: [],
+    });
+    expect((await row(app, "llm"))?.heldBack).toEqual([]);
   });
 });
 
@@ -521,5 +674,229 @@ describe("POST /api/providers/models — the stored key stays with its endpoint"
     const { sent } = await probeWith({ baseUrl: "https://other.example/v1", apiKey: "typed" });
     expect(sent).toContain("typed");
     expect(sent).not.toContain("stored-secret");
+  });
+});
+
+describe("POST /api/providers/refresh — the answer is the point", () => {
+  test("says what the endpoint changed and counts what the default moved", async () => {
+    const { app, heals } = await setup({
+      reconcile: [{ prefix: "llm", name: "llm", added: ["beta"], removed: ["alpha"] }],
+      moves: [{ scope: "agent:agent-1", from: "llm/alpha", to: "llm/beta" }],
+    });
+    const response = await send(app, "POST", "/api/providers/refresh");
+    expect(response.status).toBe(200);
+    const json = (await response.json()) as { providers: unknown[]; moved: number; mod: string };
+    expect(json.providers).toEqual([
+      { prefix: "llm", name: "llm", added: ["beta"], removed: ["alpha"] },
+    ]);
+    expect(json.moved).toBe(1);
+    // Something changed, so the mod was re-rendered once for the whole pass …
+    expect(json.mod).toBe("reloaded");
+    // … and the fallback got its chance in the same breath, not on a timer.
+    expect(heals).toEqual(["model refresh"]);
+  });
+
+  test("a pass that changed nothing re-renders nothing and moves nobody", async () => {
+    const { app, heals } = await setup({
+      reconcile: [{ prefix: "llm", name: "llm", added: [], removed: [] }],
+    });
+    const json = (await (await send(app, "POST", "/api/providers/refresh")).json()) as {
+      moved: number;
+      mod: string;
+    };
+    expect(json.mod).toBe("unchanged");
+    expect(json.moved).toBe(0);
+    expect(heals).toEqual([]);
+  });
+});
+
+describe("The default model", () => {
+  test("is stored when an endpoint serves it, and then gets to work", async () => {
+    const { app, defaultModel, heals } = await setup({
+      served: { llm: ["beta"] },
+      moves: [{ scope: "agent:agent-1", from: "llm/alpha", to: "llm/beta" }],
+    });
+    const response = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+    expect(response.status).toBe(200);
+    // The two answers the pane says apart: nothing *publishes* this one (it is served by
+    // a connection), and something is serving it.
+    expect(await response.json()).toEqual({
+      default: "llm/beta",
+      moved: 1,
+      published: false,
+      served: true,
+    });
+    expect(defaultModel()).toBe("llm/beta");
+    expect(heals).toEqual(["default model set"]);
+
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModel: string | null;
+    };
+    expect(list.defaultModel).toBe("llm/beta");
+  });
+
+  test("a default naming a handle nothing serves is refused and the previous one stands", async () => {
+    const { app, defaultModel, heals } = await setup({ served: { llm: ["beta"] } });
+    await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+
+    const refused = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/gone" });
+    expect(refused.status).toBe(409);
+    // The wording is the operator's: it has to say what is wrong with *that* model, and
+    // it says both halves — nothing publishes it, nothing serves it.
+    expect(await refused.text()).toContain("not a model any provider publishes");
+    expect(
+      (await send(app, "PUT", "/api/providers/default-model", { handle: "nonsense" })).status,
+    ).toBe(400);
+    expect(defaultModel()).toBe("llm/beta");
+    expect(heals).toEqual(["default model set"]);
+  });
+
+  test("a model a provider publishes is accepted while nothing is serving it", async () => {
+    // The order reality works in: the operator registers a provider and names its
+    // models, and nothing has connected to it yet. Refusing the default there — which
+    // the served mirror alone did — made the setting impossible to use at the moment it
+    // is most wanted, which is what the operator actually hit.
+    const { app, modelCaps, defaultModel } = await setup({ served: { other: ["x"] } });
+    modelCaps.setEndpoint("proxy", { models: ["Qwen3.8-Flash-Next"], name: "Proxy" });
+
+    const json = (await (
+      await send(app, "PUT", "/api/providers/default-model", { handle: "proxy/Qwen3.8-Flash-Next" })
+    ).json()) as { default: string; published: boolean; served: boolean };
+    expect(json).toMatchObject({
+      default: "proxy/Qwen3.8-Flash-Next",
+      published: true,
+      served: false,
+    });
+    expect(defaultModel()).toBe("proxy/Qwen3.8-Flash-Next");
+
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModelPublished: boolean;
+      defaultModelServed: boolean;
+    };
+    expect(list.defaultModelPublished).toBe(true);
+    expect(list.defaultModelServed).toBe(false);
+  });
+
+  test("clearing it is allowed and moves nobody", async () => {
+    const { app, defaultModel } = await setup({ served: { llm: ["beta"] } });
+    await send(app, "PUT", "/api/providers/default-model", { handle: "llm/beta" });
+    const json = (await (
+      await send(app, "PUT", "/api/providers/default-model", { handle: "" })
+    ).json()) as { default: string | null };
+    expect(json.default).toBeNull();
+    expect(defaultModel()).toBeNull();
+  });
+});
+
+describe("GET /api/providers/model-status", () => {
+  test("it tells gone and merely-unticked apart, and names the default", async () => {
+    const { app } = await setup({
+      served: { openrouter: ["beta", "unticked"] },
+      connected: ["openrouter"],
+    });
+    // Left out of a connection's picks: the browser never sees it, and the sheet must
+    // not call a model that still answers gone.
+    await send(app, "PUT", "/api/providers/connection-models", {
+      prefix: "openrouter",
+      models: ["beta"],
+    });
+    await send(app, "PUT", "/api/providers/default-model", { handle: "openrouter/beta" });
+
+    expect(
+      await (
+        await send(app, "GET", "/api/providers/model-status?handle=openrouter/unticked")
+      ).json(),
+    ).toEqual({ served: true, hidden: true, default: "openrouter/beta", defaultServed: true });
+    expect(
+      await (
+        await send(app, "GET", "/api/providers/model-status?handle=openrouter/nothing")
+      ).json(),
+    ).toEqual({ served: false, hidden: false, default: "openrouter/beta", defaultServed: true });
+  });
+
+  test("a stored default nothing serves is said, because every fallback from there is a no-op", async () => {
+    // Set while it was served, and the endpoint has since dropped it — the one state
+    // in which the fallback fails quietly, so the pane has to be able to say it.
+    const { app } = await setup({ served: { llm: ["beta"] }, defaultModel: "llm/gone" });
+    const json = (await (
+      await send(app, "GET", "/api/providers/model-status?handle=llm/beta")
+    ).json()) as {
+      served: boolean;
+      hidden: boolean;
+      default: string | null;
+      defaultServed: boolean;
+    };
+    expect(json).toEqual({
+      served: true,
+      hidden: false,
+      default: "llm/gone",
+      defaultServed: false,
+    });
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModelServed: boolean;
+    };
+    expect(list.defaultModelServed).toBe(false);
+  });
+});
+
+describe("GET /api/providers/model-served", () => {
+  test("it answers the whole list at once, counting a model left out of the picks", async () => {
+    const { app } = await setup({
+      served: { openrouter: ["beta", "unticked"] },
+      connected: ["openrouter"],
+    });
+    await send(app, "PUT", "/api/providers/connection-models", {
+      prefix: "openrouter",
+      models: ["beta"],
+    });
+    // `unticked` is absent from the browser's list and still answers; `nothing` is
+    // absent from both, and the default sheet must not offer it.
+    const json = (await (
+      await send(
+        app,
+        "GET",
+        "/api/providers/model-served?handle=openrouter/beta&handle=openrouter/unticked&handle=openrouter/nothing",
+      )
+    ).json()) as { served: string[] };
+    expect(json.served.sort()).toEqual(["openrouter/beta", "openrouter/unticked"]);
+  });
+
+  test("an empty mirror claims nothing, so every handle asked for comes back", async () => {
+    // Before the first model list lands, "nothing serves it" is not knowable, and a
+    // sheet that believed it would grey out every row for a moment after a restart.
+    const { app } = await setup({ served: { llm: ["beta"] }, mirrorLoaded: false });
+    const json = (await (
+      await send(app, "GET", "/api/providers/model-served?handle=llm/beta&handle=llm/gone")
+    ).json()) as { served: string[] };
+    expect(json.served.sort()).toEqual(["llm/beta", "llm/gone"]);
+  });
+});
+
+describe("Nothing is known yet — an empty served mirror", () => {
+  test("no route calls a default or a handle gone before the first list lands", async () => {
+    // The mirror is primed after connect, so on a BFF restart every handle is absent
+    // from it for a moment. Answering `false` there would put a false warning in the
+    // pane and refuse a perfectly good default.
+    const { app } = await setup({
+      served: { llm: ["beta"] },
+      defaultModel: "llm/beta",
+      mirrorLoaded: false,
+    });
+
+    const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+      defaultModelServed: boolean;
+    };
+    expect(list.defaultModelServed).toBe(true);
+    expect(
+      await (await send(app, "GET", "/api/providers/model-status?handle=llm/gone")).json(),
+    ).toEqual({ served: true, hidden: false, default: "llm/beta", defaultServed: true });
+
+    // And the save stands down too: refusing every default during that window would make
+    // the setting unusable right after a restart, which is the opposite of why the
+    // refusal exists. (What the pane says once the mirror loads is the loaded-mirror
+    // tests' claim, not this one's — this fixture never transitions the mirror.)
+    const saved = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/unsure" });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ default: "llm/unsure" });
   });
 });

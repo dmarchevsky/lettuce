@@ -29,6 +29,14 @@ interface Draft {
   baseUrl: string;
   apiKey: string;
   models: string[];
+  /** Unticked but kept: listed in the sheet, not published (`store.ts` `heldBack`). */
+  heldBack: string[];
+  /**
+   * The order the list renders in, kept apart from both lists on purpose: ticking and
+   * unticking move a model between them, and a row that jumps to the bottom because you
+   * pressed it is a row you then press twice.
+   */
+  order: string[];
   /** The header rows in the form; may hold half-filled rows, dropped on save. */
   headerRows: HeaderRow[];
 }
@@ -45,6 +53,8 @@ function draftFrom(provider: Provider | null, types: ProviderType[]): Draft {
     baseUrl: provider?.baseUrl ?? (provider ? "" : (type?.baseUrl ?? "")),
     apiKey: "",
     models: provider?.models ? [...provider.models] : [],
+    heldBack: provider?.heldBack ? [...provider.heldBack] : [],
+    order: [...new Set([...(provider?.models ?? []), ...(provider?.heldBack ?? [])])],
     headerRows: (provider?.headerNames ?? []).map((name) => ({
       id: headerRowId(),
       name,
@@ -95,6 +105,10 @@ export function ProviderFormSheet({
   const [listed, setListed] = useState<string[] | null>(null);
   /** What the last Test found that a provider you name cannot register. */
   const [skipped, setSkipped] = useState<string[]>([]);
+  /** Served now but not on this provider yet: published the moment the form saves. */
+  const [gained, setGained] = useState<string[]>([]);
+  /** Stored and no longer served. Unticked, and saying so — saving stops offering them. */
+  const [dropped, setDropped] = useState<string[]>([]);
   const [manual, setManual] = useState(false);
   const [manualText, setManualText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -112,26 +126,44 @@ export function ProviderFormSheet({
   const pickedTypes = types.filter((type) => type.scope === chosenType?.scope);
 
   const modelChoices = (): string[] => {
-    const seen = new Set(draft.models);
-    return [...draft.models, ...(listed ?? []).filter((id) => !seen.has(id))];
+    // The stored order first — published and held-back rows in the sequence the operator
+    // left them in — then anything a fetch found that neither list has yet.
+    const ordered = draft.order.length > 0 ? draft.order : [...draft.models, ...draft.heldBack];
+    const seen = new Set(ordered);
+    return [...ordered, ...(listed ?? []).filter((id) => !seen.has(id))];
   };
 
   const toggleModel = (id: string) => {
-    setDraft({
-      ...draft,
-      models: draft.models.includes(id)
-        ? draft.models.filter((model) => model !== id)
-        : [...draft.models, id],
-    });
+    // Three cases, and the middle one is the whole point: an untick does not delete, it
+    // holds the model back, and ticking it again takes it out of the held list. None of
+    // them touches `order`, so a row stays exactly where it was clicked.
+    setDraft(
+      draft.models.includes(id)
+        ? {
+            ...draft,
+            models: draft.models.filter((m) => m !== id),
+            heldBack: [...draft.heldBack, id],
+          }
+        : draft.heldBack.includes(id)
+          ? {
+              ...draft,
+              models: [...draft.models, id],
+              heldBack: draft.heldBack.filter((h) => h !== id),
+            }
+          : { ...draft, models: [...draft.models, id], order: [...draft.order, id] },
+    );
   };
 
-  // The one action that proves an endpoint: reach it, ask what it serves, and
-  // fill the list from the answer. Nothing is asked of a model — a provider is
-  // set up once its URL answers and names its models. The answer is a toast, not
-  // a line in the form: the operator is about to act on it, not read it back.
+  // The one action that proves an endpoint: reach it, ask what it serves, and make
+  // the list say that. For a connection the answer only proves the key — its model
+  // list is the app-server's own catalog. A named provider's list is the endpoint's,
+  // so what it says replaces what was here: ids it gained come in ticked, ids it
+  // dropped sit below unticked saying that saving stops offering them. Nothing is
+  // asked of a model — a provider is set up once its URL answers and names its models.
   const checkEndpoint = async () => {
     setBusy(true);
     try {
+      const before = draft.models;
       const found = await probeModels({
         api: chosenType?.api ?? "openai-completions",
         baseUrl: endpoint,
@@ -146,11 +178,23 @@ export function ProviderFormSheet({
       if (connection) return; // its catalog is the model list; nothing to pick
       setListed(found.models);
       setSkipped(found.skipped);
-      // A first add picks everything it can register — ticking ten models is not
-      // a decision worth forcing, and a model can be unticked.
-      setDraft((current) =>
-        current.models.length > 0 ? current : { ...current, models: [...found.models] },
-      );
+      const served = new Set(found.models);
+      // A model held back on purpose stays held back: what the endpoint serves is not
+      // the operator asking for it back. What is gone from both lists is the quarantine.
+      const heldBack = draft.heldBack.filter((id) => served.has(id));
+      setGained(found.models.filter((id) => !before.includes(id) && !heldBack.includes(id)));
+      setDropped(before.filter((id) => !served.has(id)));
+      // Everything it serves is picked: ticking ten models is not a decision worth
+      // forcing on a first add, and on an edit this is the operator asking what the
+      // endpoint serves *now*. A model they want left out gets unticked before Save.
+      setDraft((current) => ({
+        ...current,
+        models: found.models.filter((id) => !heldBack.includes(id)),
+        heldBack,
+        // A fetch replaces the list, so its order becomes the order: this is the one
+        // moment where reordering is the answer rather than a row running away.
+        order: [...found.models],
+      }));
     } catch (cause) {
       toast(errorMessage(cause), "bad");
     } finally {
@@ -183,6 +227,10 @@ export function ProviderFormSheet({
         baseUrl: draft.baseUrl.trim(),
         apiKey: draft.apiKey.trim(),
         models,
+        // The held-back list travels with the published one: the form is the only
+        // thing that knows what it left unticked. Manual entry is the whole truth,
+        // so it holds nothing back.
+        heldBack: manual ? [] : draft.heldBack,
         ...(Object.keys(typed).length > 0 || rowNames !== storedNames ? { headers: typed } : {}),
         ...(editing ? { prefix: editing.prefix } : {}),
       });
@@ -200,6 +248,13 @@ export function ProviderFormSheet({
       if (result.loadError) {
         setError(`Saved, but the app-server did not load it: ${result.loadError}`);
         return;
+      }
+      // Leaving a model out moves whoever was pointing at it. Said out loud because the
+      // alternative is an agent quietly answering on a model nobody chose.
+      if (result.moved) {
+        toast(
+          `${result.moved} ${result.moved === 1 ? "agent" : "agents"} moved to the default model`,
+        );
       }
       onSaved(result.mod);
     } catch (cause) {
@@ -289,7 +344,7 @@ export function ProviderFormSheet({
             disabled={busy || !endpoint}
             onClick={() => void checkEndpoint()}
           >
-            Test
+            {connection ? "Test" : "Fetch models"}
           </button>
           <button type="button" className="button ghost" onClick={onClose}>
             Cancel
@@ -457,6 +512,11 @@ export function ProviderFormSheet({
                 <MenuRow
                   key={id}
                   title={id}
+                  description={
+                    gained.includes(id)
+                      ? "new on this endpoint — published when you save"
+                      : undefined
+                  }
                   mark="checkbox"
                   selected={draft.models.includes(id)}
                   onClick={() => toggleModel(id)}
@@ -466,10 +526,32 @@ export function ProviderFormSheet({
           ) : (
             <p className="muted small pad">
               {listed === null
-                ? "Nothing yet — Test the endpoint, or type the ids in."
+                ? "Nothing yet — fetch the endpoint's models, or type the ids in."
                 : "The endpoint reported nothing."}
             </p>
           )}
+          {/* The quarantine. They are not in the list, so this is where the form says
+              why an id it used to offer is gone — and what saving does about it. */}
+          {!manual && dropped.length > 0 ? (
+            <>
+              <p className="section-note" style={{ marginLeft: 0 }}>
+                No longer served
+              </p>
+              <ul className="menu-list">
+                {dropped.map((id) => (
+                  <MenuRow
+                    key={id}
+                    title={id}
+                    description="the endpoint stopped serving it — it stops being offered when you save"
+                    mark="checkbox"
+                    selected={false}
+                    disabled
+                    onClick={() => {}}
+                  />
+                ))}
+              </ul>
+            </>
+          ) : null}
           {!manual && skipped.length > 0 ? (
             <p className="muted small">
               {skipped.length} more not listed:{" "}

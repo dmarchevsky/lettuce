@@ -16,6 +16,10 @@ import type { Context, Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import type { ContextSizer } from "../session/context-size.ts";
+import type { DefaultModelStore } from "./default-model.ts";
+import type { FallbackMove } from "./fallback.ts";
+import { isHandleServed } from "./fallback.ts";
+import { type ReconciledProvider, reconcileChanged } from "./reconcile.ts";
 import {
   type ParsedProvider,
   PROVIDER_TYPES,
@@ -47,6 +51,15 @@ export interface ProviderRouteDeps {
   disconnect: (providerId: string) => Promise<void>;
   /** letta-code's mod diagnostics report (`MOD_DIAGNOSTICS_PATH`), or null. */
   readDiagnostics: () => Promise<string | null>;
+  /** The fallback handle (`providers/default-model.ts`). */
+  defaults: DefaultModelStore;
+  /**
+   * Moves scopes off models that stopped existing (`providers/fallback.ts`). Only
+   * `heal` is asked of it here, so the route is not tied to the class behind it.
+   */
+  fallback: { heal(reason: string): Promise<FallbackMove[]> };
+  /** One pass over every provider's endpoint (`providers/reconcile.ts`). */
+  reconcile: () => Promise<ReconciledProvider[]>;
 }
 
 /**
@@ -73,6 +86,24 @@ function providerProblem(
   return loadError ? { message: loadError, unregistrable: false } : undefined;
 }
 
+/**
+ * Whether a provider we publish declares this handle — endpoint answering or not.
+ *
+ * The served mirror answers "can an agent answer on this right now", and it is empty
+ * for a provider that is registered but not connected: adding a provider and naming
+ * its models is exactly what happens before anything is connected, so a default
+ * gated on the mirror alone could not be set at the moment it is most wanted. What a
+ * provider publishes is ours to know (`store.ts` `models`), and a refresh *removes*
+ * an id the endpoint stopped serving, so "no provider publishes it" stays the claim
+ * that a handle is gone for good.
+ */
+function publishedHandle(modelCaps: ModelCapsStore, handle: string): boolean {
+  const cut = handle.indexOf("/");
+  if (cut <= 0) return false;
+  const prefix = handle.slice(0, cut).toLowerCase();
+  return (modelCaps.endpoints()[prefix]?.models ?? []).includes(handle.slice(cut + 1));
+}
+
 export function registerProviderRoutes<Env extends RouteEnv>(
   app: Hono<Env>,
   deps: ProviderRouteDeps,
@@ -86,6 +117,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     connect,
     disconnect,
     readDiagnostics,
+    defaults,
+    fallback,
+    reconcile,
   } = deps;
 
   // What the operator declares about models behind endpoints that report no
@@ -184,6 +218,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         scope: info.scope ?? "local",
         baseUrl: info.baseUrl ?? "",
         models: info.models ?? [],
+        // What the operator unticked and kept: the edit sheet re-lists these, the
+        // published list above does not contain them.
+        heldBack: info.heldBack ?? [],
         hasKey: Boolean(info.apiKey),
         // Names only: a header value is a secret like a key, and this list is
         // what the edit form shows before anything is typed.
@@ -210,7 +247,26 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         ];
       }),
     );
-    return c.json({ types: PROVIDER_TYPES, providers, connections });
+    // The fallback handle, so the pane renders it without a second request, and
+    // whether anything serves it *now* — a default that has since disappeared has to
+    // be said in the pane, because every fallback from then on is a no-op.
+    const defaultHandle = defaults.get();
+    const published = defaultHandle === null || publishedHandle(modelCaps, defaultHandle);
+    // "Nothing is known yet" is its own answer, and it is a process-wide one: the
+    // mirror flips loaded on the first list that lands, so this covers a restart (every
+    // handle absent from an empty mirror) and not one endpoint being slower than another.
+    // The pane's warning and this route's refusal both stand down while nothing is known,
+    // which is the whole point: an empty mirror excludes nothing.
+    const known = providerSight.isLoaded();
+    return c.json({
+      types: PROVIDER_TYPES,
+      providers,
+      connections,
+      defaultModel: defaultHandle,
+      defaultModelPublished: published,
+      defaultModelServed:
+        defaultHandle === null || !known || isHandleServed(providerSight, defaultHandle),
+    });
   });
 
   // The models picked from a connection the app-server holds. What is stored is the
@@ -276,17 +332,28 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       scope: parsed.scope,
       baseUrl: parsed.baseUrl,
       models: parsed.models,
+      // The complete held-back set from this form, so re-ticking a model never needs
+      // another probe of the endpoint (`store.ts` `hidden`).
+      heldBack: parsed.heldBack,
       ...(parsed.apiKey ? { apiKey: parsed.apiKey } : {}),
       ...(parsed.headers !== undefined ? { headers: parsed.headers } : {}),
     });
     // Nothing here declares what a model can do — vision, reasoning and the real
     // context window are per model and set on the model, so a save here must not
     // write (or flatten) a single capability.
+    // Models this edit no longer lists: any agent left pointing at one of them is
+    // moved to the default, off the response's way (`providers/fallback.ts`).
+    const dropped = (stored?.models ?? []).filter((id) => !parsed.models.includes(id));
     const reloadStarted = Date.now();
     const mod = await resyncMods("Settings → providers", {
       refreshCatalog: false,
       refreshProviders: true,
     }).catch(() => null);
+    // Leaving a model out can strand an agent that was pointing at one of them, and an
+    // edit owes what a refresh already says: that it moved someone, or that nothing did
+    // because no default is set. Fire-and-forget here read as a save that did nothing.
+    const moved =
+      dropped.length > 0 ? (await fallback.heal("provider edited").catch(() => [])).length : 0;
     // A reload answers success even when the app-server refused the registration;
     // only its diagnostics report says so, and only one written by this reload counts.
     const loadError =
@@ -309,6 +376,8 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         ).sort(),
       },
       mod: mod ?? "failed",
+      // Scopes the untick moved onto the default model — see above.
+      moved,
       ...(loadError ? { loadError } : {}),
     });
   });
@@ -392,6 +461,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       refreshCatalog: false,
       refreshProviders: true,
     }).catch(() => null);
+    // Every agent on one of its models is now pointing at nothing. Their moves are
+    // logged, not returned: removing one provider should not wait on a list.
+    if (removed) void fallback.heal("provider removed").catch(() => {});
     return c.json({ removed, mod: mod ?? "failed" });
   });
 
@@ -489,5 +561,147 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     } catch (error) {
       return c.text(providerText(error), 400);
     }
+  });
+
+  /**
+   * "Refresh models": ask every provider's endpoint what it serves now, and make
+   * what is published match (`providers/reconcile.ts`). Read-only for a provider
+   * whose endpoint does not answer, and it says so — the answer is the point.
+   */
+  app.post("/api/providers/refresh", async (c) => {
+    if (!isReady()) return c.text("App-server is not connected", 503);
+    let results: ReconciledProvider[];
+    try {
+      results = await reconcile();
+    } catch (error) {
+      return c.text(providerText(error), 500);
+    }
+    const changed = reconcileChanged(results);
+    const mod = changed
+      ? ((await resyncMods("Settings → providers", {
+          refreshCatalog: false,
+          refreshProviders: true,
+        }).catch(() => null)) ?? "failed")
+      : "unchanged";
+    // The mirror is refreshed *before* a render (index.ts's `resyncMods`), so after
+    // this one it still holds what the mod registered until now. Re-read it before
+    // the fallback pass, or a model retired a moment ago still looks served.
+    if (changed) await providerSight.refresh().catch(() => {});
+    // A refresh is the one moment we know a model went away for a reason we can
+    // name, so it is also when the default gets to do its work — and how many
+    // agents it moved belongs in the same report.
+    const moved = changed ? await fallback.heal("model refresh").catch(() => []) : [];
+    return c.json({ providers: results, moved: moved.length, mod });
+  });
+
+  /**
+   * The fallback handle on its own, because the model sheet needs it without the
+   * whole provider list: when a conversation's model is gone, the sheet has to be
+   * able to name what it can move to.
+   */
+  app.get("/api/providers/default-model", (c) => c.json({ default: defaults.get() }));
+
+  /**
+   * One handle's standing, for the two screens that have to say something about it:
+   * the model sheet (is the conversation's model gone, and is there a default to
+   * move to?) and nothing else. The browser cannot answer either question — it is
+   * shown the served list *minus* what a connection's picks left out, so an absent
+   * handle on the page may be gone or merely unticked, and only this side knows
+   * which. `served` is the mirror, `hidden` is the picks.
+   */
+  app.get("/api/providers/model-status", (c) => {
+    const queried = c.req.query("handle") ?? "";
+    const cut = queried.indexOf("/");
+    const hidden =
+      cut > 0 &&
+      (modelCaps
+        .hiddenModels()
+        .get(queried.slice(0, cut))
+        ?.has(queried.slice(cut + 1)) ??
+        false);
+    const fallback = defaults.get();
+    // Same rule as `GET /api/providers`: an empty mirror is not a list that excludes
+    // anything, so nothing may be called gone from one.
+    const known = providerSight.isLoaded();
+    return c.json({
+      served: !known || (cut > 0 && isHandleServed(providerSight, queried)),
+      hidden,
+      default: fallback,
+      defaultServed: !known || fallback === null || isHandleServed(providerSight, fallback),
+    });
+  });
+
+  /**
+   * The same question about a list of handles in one request, for the one screen with
+   * a list to ask about: the default-model sheet adds rows from the providers' own
+   * lists and has to judge them before offering them. Per-row requests would be one per
+   * model and would let a row be pickable while its neighbour greys over.
+   */
+  app.get("/api/providers/model-served", (c) => {
+    const asked = (c.req.queries("handle") ?? []).filter((handle) => handle.includes("/"));
+    // An empty mirror excludes nothing, so nothing may be called unserved from one.
+    if (!providerSight.isLoaded()) return c.json({ served: asked });
+    const hidden = modelCaps.hiddenModels();
+    const served = asked.filter((handle) => {
+      if (isHandleServed(providerSight, handle)) return true;
+      const cut = handle.indexOf("/");
+      return hidden.get(handle.slice(0, cut))?.has(handle.slice(cut + 1)) ?? false;
+    });
+    return c.json({ served });
+  });
+
+  /**
+   * The fallback handle.
+   *
+   * Two things make a handle eligible, and the pane cannot tell them apart on its
+   * own: something is serving it right now (the mirror), or one of the operator's
+   * providers publishes it (the store). The first is what the fallback needs at the
+   * moment it fires; the second is what the operator has when a provider is
+   * registered and not yet connected — which is exactly when they are setting a
+   * default. What is refused is a handle no provider publishes and nothing serves: a
+   * default that answers nothing, forever, is worse than no default, and the refusal
+   * is where that gets said. The sheet is stricter than this on its own — it offers
+   * only handles an endpoint answers now (`DefaultModelSheet.tsx`); this door stays
+   * wider because it is not only the sheet that walks through it.
+   */
+  app.put("/api/providers/default-model", async (c) => {
+    if (!isReady()) return c.text("App-server is not connected", 503);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const handle = typeof body?.handle === "string" ? body.handle.trim() : "";
+    if (handle === "") {
+      defaults.set(null);
+      return c.json({ default: null, moved: 0 });
+    }
+    if (!handle.includes("/")) {
+      return c.text('A model must be picked from the list ("provider/model")', 400);
+    }
+    const published = publishedHandle(modelCaps, handle);
+    // A model the operator left unticked on its provider is not a fallback waiting to be
+    // picked. They said that provider should not offer it, and an endpoint that still
+    // answers for the id is not them asking for it back (`store.ts` `heldBack`); it is
+    // said apart from the refusal below because the two ask for different fixes.
+    const parts = splitHandle(handle);
+    if (parts && (modelCaps.endpoints()[parts.prefix]?.heldBack?.includes(parts.model) ?? false)) {
+      return c.text(
+        `${handle} is left out on ${parts.prefix}, so it is not offered — tick it on the provider first`,
+        409,
+      );
+    }
+    // Only a loaded mirror may say "nothing is serving it": before the first list
+    // lands an empty mirror excludes nothing, and refusing there would make the
+    // setting unusable right after a restart — the opposite of why the check exists.
+    const served = !providerSight.isLoaded() || isHandleServed(providerSight, handle);
+    if (!published && !served) {
+      return c.text(
+        `${handle} is not a model any provider publishes, and no endpoint is serving it`,
+        409,
+      );
+    }
+    const changed = defaults.set(handle);
+    const moved = changed ? await fallback.heal("default model set").catch(() => []) : [];
+    // `published` and `served` ride back because they are two different answers, and
+    // the pane says them differently: a default on a provider that is not connected
+    // yet is fine and will start working, one nothing serves is a live problem.
+    return c.json({ default: handle, moved: moved.length, published, served });
   });
 }
