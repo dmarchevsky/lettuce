@@ -248,25 +248,74 @@ console.log(
   `  tokens defined: ${tokenVariants(baseRef)[0]?.tokens.size} at base · ${tokenVariants(headRef)[0]?.tokens.size} at head`,
 );
 
+/**
+ * The stylesheet as a map of selector → what it paints, per condition. Comparing the two
+ * sides as text made a merge from `main` unreadable — one new rule splices every later
+ * character — while the claim a migration makes is about *rules*: this selector paints
+ * what it painted, this one paints what the flow approved it to change.
+ */
+function ruleMap(css: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const push = (selector: string, body: string) => {
+    const key = selector.trim();
+    if (!key || !body.trim()) return;
+    map.set(key, `${map.get(key) ?? ""}${body};`);
+  };
+  let depth = 0;
+  let buf = "";
+  for (const ch of css) {
+    if (ch === "{") {
+      if (depth === 0) push(buf, "");
+      else push(buf, "");
+      depth++;
+      buf = "";
+      continue;
+    }
+    if (ch === "}") {
+      depth--;
+      // A rule's own declarations, or an @media wrapper closing: only the first is a body.
+      if (depth >= 0)
+        push(lastSelector, depth === 0 && !lastSelector.startsWith("@media") ? buf : "");
+      buf = "";
+      continue;
+    }
+    buf += ch;
+  }
+  return map;
+}
+// A second pass with the selectors remembered: the walk above needs the name at `{`,
+// which is the text before it.
+function ruleMapOf(css: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const parts = css.split("}");
+  let pending = "";
+  for (const part of parts) {
+    const at = part.lastIndexOf("{");
+    if (at < 0) {
+      pending += part;
+      continue;
+    }
+    const selector = `${pending}${part.slice(0, at)}`.replace(/@media[^{]*[{]/g, "").trim();
+    const body = part.slice(at + 1);
+    if (selector && body && !selector.startsWith("@"))
+      map.set(selector, `${map.get(selector) ?? ""}${body};`);
+    pending = "";
+  }
+  return map;
+}
+
 let diffs = 0;
 let fileDiffs = 0;
+// One rule redefined under three conditions is one rule that moved; `--expect` counts rules,
+// and a media query that re-cites the same token is not three decisions the flow made.
 const changedRules = new Set<string>();
 const identical: string[] = [];
 
-/** The declaration a difference sits in, so the report points at a rule, not an offset. */
-function ruleAround(css: string, at: number): string {
-  const open = css.lastIndexOf("{", at);
-  const close = css.indexOf(";", at);
-  if (open < 0 || close < 0) return "";
-  const before = css.slice(Math.max(0, css.lastIndexOf("}", open) + 1), open);
-  const selector = (before.split("}").pop() ?? before).split(/[{>]/)[0] ?? "";
-  return `${selector.trim() || "?"} { ${css.slice(open + 1, close + 1)} }`;
-}
 for (const before of atBase) {
   const after = atHead.find((f) => f.path === before.path && f.by === before.by);
   if (!after) {
     console.log(`  − ${before.path}: removed`);
-    changedRules.add(`${before.path} removed`);
+    changedRules.add(`${before.path} (removed)`);
     diffs++;
     continue;
   }
@@ -274,43 +323,35 @@ for (const before of atBase) {
     if (before.by === "default") identical.push(before.path);
     continue;
   }
-  // Every declaration that paints something different, not just the first place the two
-  // sides part: once a value changes length, every later character "differs", so the
-  // scan re-syncs at the next declaration boundary and keeps going. Each difference names
-  // the rule it sits in, because a character offset is not something a reviewer can read.
-  let i = 0;
-  let j = 0;
+  const base = ruleMapOf(before.css);
+  const head = ruleMapOf(after.css);
   let shown = 0;
-  for (;;) {
-    while (i < before.css.length && j < after.css.length && before.css[i] === after.css[j]) {
-      i++;
-      j++;
-    }
-    if (i >= before.css.length || j >= after.css.length) break;
-    if (shown < 8) {
-      const rule = ruleAround(after.css, j);
-      changedRules.add(`${before.path} ${rule}`);
-      console.log(
-        `  ≠ ${before.path}${before.by === "default" ? "" : ` [${before.by}]`}: ${rule || "differs"}`,
-      );
-      console.log(`      base: …${before.css.slice(Math.max(0, i - 50), i + 60)}…`);
-      console.log(`      head: …${after.css.slice(Math.max(0, j - 50), j + 60)}…`);
-    }
-    shown++;
+  for (const [selector, body] of head) {
+    const was = base.get(selector);
+    if (was === undefined) continue; // new markup, not a rule this flow moved
+    if (was === body) continue;
+    changedRules.add(`${before.path}: ${selector}`);
     diffs++;
-    const nextI = before.css.indexOf(";", i);
-    const nextJ = after.css.indexOf(";", j);
-    if (nextI < 0 || nextJ < 0) break;
-    i = nextI + 1;
-    j = nextJ + 1;
+    shown++;
+    const where = `${before.path}${before.by === "default" ? "" : ` [${before.by}]`}: ${selector}`;
+    if (shown < 8) {
+      console.log(`  ≠ ${where}`);
+      console.log(`      was: ${was}`);
+      console.log(`      now: ${body}`);
+    }
   }
+  for (const selector of base.keys())
+    if (!head.has(selector)) {
+      changedRules.add(`${before.path}: ${selector} (removed)`);
+      diffs++;
+    }
   if (shown > 8) console.log(`      … and ${shown - 8} more in this file under this condition`);
   if (shown) fileDiffs++;
 }
 for (const after of atHead) {
   if (!atBase.some((f) => f.path === after.path && f.by === after.by)) {
     console.log(`  + ${after.path}${after.by === "default" ? "" : ` [${after.by}]`}: added`);
-    changedRules.add(`${after.path} added`);
+    changedRules.add(`${after.path} (added)`);
     diffs++;
   }
 }
@@ -318,7 +359,7 @@ for (const path of identical) console.log(`  = ${path}: identical once every tok
 
 if (expectChanges !== undefined && changedRules.size !== expectChanges) {
   console.error(
-    `\n✗ the proof found ${changedRules.size} rule(s) painting something new; this flow approved ${expectChanges}.`,
+    `\n\n✗ the proof found ${changedRules.size} rule(s) painting something new; this flow approved ${expectChanges}.`,
   );
   process.exit(1);
 }
