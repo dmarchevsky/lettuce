@@ -91,10 +91,11 @@ first class (`scripts/lib/css-scan.ts`), so a rule belongs to one surface and on
 
 A raw value is either **debt** (a token exists and the rule ignored it) or a **declared
 exception** (the system keeps it, and `scripts/lib/css-scan.ts` says why). Debt is zero
-everywhere, and `check-tokens --strict --surface <name>` proves it per surface — the playbook's
-`flow-check tokens` still runs the scanner as a report, so holding a surface at zero across flows is
-the one line the operator has to add. `bun run design-audit` prints
-the 84 declared uses with their reasons:
+everywhere, and `check-tokens --strict --surface <name>` proves it per surface — and the playbook's
+`flow-check tokens` runs it over all six, so a raw value landing on a migrated surface fails the flow
+that introduced it instead of sitting in a report nobody reads. `bun run design-audit` prints
+the 85 declared uses with their reasons (80 of them in the four categories the gate counts, plus the
+five shadows it leaves to judgement):
 
 | Category | Declared | Why |
 |---|---|---|
