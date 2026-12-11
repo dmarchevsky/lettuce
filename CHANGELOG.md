@@ -5,6 +5,12 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **Fail a flow that puts a raw colour, font size or spacing value back on a migrated surface.** All six
+  surfaces of the stylesheet reached zero in v0.58.7, so `flow-check tokens` now runs the scanner strict
+  across every one of them; what stays raw on purpose is still listed with its reason by
+  `bun run design-audit`.
+
 ## [v0.58.7-letta_0.34.98] - 2026-12-11
 
 ### Fixed

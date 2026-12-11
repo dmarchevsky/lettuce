@@ -222,12 +222,19 @@ noDeployPaths = docs/** *.md !docker/agent-skills/** .agents/** .pi/** scripts/*
 ```
 
 ```flow-check tokens
-bun scripts/check-tokens.ts --top 1
+bun scripts/check-tokens.ts --top 1 && bun scripts/check-tokens.ts --strict --surface shared,settings,workspace,other,conversation,navigation
 ```
 
-`tokens` is a report today (it exits 0): raw colour, font and spacing values left outside `web/src/tokens.css`,
-per surface. A UI change should not raise its surface's total. When a surface's migration
-(`web/design-system/README.md`) reaches zero, add `--strict --surface <name>` here so it stays there.
+One line joined by `&&`, because a block runs as a single shell script and the last command's exit would
+otherwise mask the first's. The first half reports, per surface, the raw colour, font and spacing values
+left outside `web/src/tokens.css`; a UI change should not raise its surface's total. The second half
+**holds all six migrated surfaces at zero** — the four counted categories; radius and shadow stay the
+audit's advice — because a migrated surface left as a report drifts back: main landing a raw value on a
+strict surface is debt *rising*, and here it goes red instead of becoming noise. Which classes belong to
+which surface is `web/design-system/README.md`; every value still raw on purpose is printed with its reason
+by `bun run design-audit`. A flow that genuinely needs a new raw value lands the exception in
+`scripts/lib/css-scan.ts` with its reason and says so in its plan — the line is not loosened here. A seventh
+surface added to the scanner is unheld until its name joins this line.
 
 **Every flow verifies on its own instance; the machine's own stack is never a review stack.** Compose project
 `lettuce` with `$LETTA_STATE_DIR` is the operator's app and data (on 8090 when it runs). Test instances use
