@@ -119,8 +119,8 @@ describe("the generated half", () => {
     const voids = new Set(["br", "img", "input", "meta", "link", "hr", "source", "path"]);
     const stack: string[] = [];
     for (const m of html.matchAll(/<\/?([a-zA-Z][\w-]*)([^>]*)>/g)) {
-      const name = m[1].toLowerCase();
-      if (voids.has(name) || m[0].endsWith("/>")) continue;
+      const name = (m[1] ?? "").toLowerCase();
+      if (!name || voids.has(name) || m[0].endsWith("/>")) continue;
       if (m[0][1] === "/") expect(stack.pop(), `</${name}> closes nothing`).toBe(name);
       else stack.push(name);
     }
