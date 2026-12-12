@@ -391,11 +391,15 @@ export function GoogleSection() {
         </label>
 
         <div className="button-row">
-          <button type="button" className="button" disabled={locked || !dirty} onClick={save}>
-            {busy ? "Working…" : "Save"}
-          </button>
-          {/* The record drafts, the verbs beside it act: the marker names the one
-              button that writes, so it sits right after it. */}
+          {/* The record drafts, the verbs beside it act. The Save is the draft's, so it
+              is only there while the draft differs; Connect, Check and Disconnect answer
+              a press rather than a draft, so they stay in sight either way. The marker
+              names the one button that writes, so it sits right after it. */}
+          {dirty ? (
+            <button type="button" className="button" disabled={locked} onClick={save}>
+              {busy ? "Working…" : "Save"}
+            </button>
+          ) : null}
           {dirty && !busy ? <span className="muted small">Unsaved changes</span> : null}
           <button
             type="button"

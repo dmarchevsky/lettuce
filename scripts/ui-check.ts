@@ -4438,13 +4438,26 @@ try {
         `the server type offers both dialects (${label})`,
         (await page.locator('.settings-pane .field select option[value="sd-cpp"]').count()) === 1,
       );
+      // The section drafts one record, so a pristine load offers no Save at all: the
+      // button belongs to the draft and arrives with it (`lettuce-ui-conventions`,
+      // rule 7). Filling the timeout dirties the draft without pressing Save, so this
+      // still reads the page rather than changing one.
       check(
-        `it has the toggle, Save and a test draw (${label})`,
+        `it has the toggle, a test draw and no Save while the draft matches (${label})`,
         (await page
           .locator('.settings-pane .menu-row:has-text("Native image generation")')
           .count()) === 1 &&
-          (await page.locator('.settings-pane button:has-text("Save")').count()) === 1 &&
-          (await page.locator('.settings-pane button:has-text("Draw")').count()) === 1,
+          (await page.locator('.settings-pane button:has-text("Draw")').count()) === 1 &&
+          (await page.locator('.settings-pane button:has-text("Save")').count()) === 0,
+      );
+      await page
+        .locator('.settings-pane .field:has-text("Request timeout") input')
+        .first()
+        .fill("181");
+      check(
+        `a change brings its Save and the marker (${label})`,
+        (await page.locator('.settings-pane button:has-text("Save")').count()) === 1 &&
+          (await page.locator(".settings-pane >> text=Unsaved changes").count()) === 1,
       );
       // The key never comes back from the server, so the field has to be a
       // password field whatever is stored — a readable key input here is a leak.

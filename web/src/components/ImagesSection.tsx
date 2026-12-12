@@ -542,17 +542,23 @@ export function ImagesSection() {
             model load can need 300 and more.
           </span>
         </label>
-        <div className="button-row">
-          <button
-            type="button"
-            className="button"
-            disabled={busy !== null || !dirty}
-            onClick={() => void save()}
-          >
-            {busy === "save" ? "Saving…" : "Save"}
-          </button>
-          {dirty && busy === null ? <span className="muted small">Unsaved changes</span> : null}
-        </div>
+        {/* The whole row is the draft's: nothing differs, so there is nothing to
+            offer — a Save that would write what is already stored is a button
+            whose press means nothing (the Codex and Pi sections, and the
+            rulebook in `lettuce-ui-conventions`, say the same). */}
+        {dirty ? (
+          <div className="button-row">
+            <button
+              type="button"
+              className="button"
+              disabled={busy !== null}
+              onClick={() => void save()}
+            >
+              {busy === "save" ? "Saving…" : "Save"}
+            </button>
+            {busy === null ? <span className="muted small">Unsaved changes</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {/* One line about the tool's state, plus the mod's own load errors in the
