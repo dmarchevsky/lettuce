@@ -5,6 +5,21 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.60.0-letta_0.34.98] - 2026-12-12
+
+### Changed
+- **All fourteen Settings screens are built from one grammar**: every group has a name, its prose is one size,
+  its count sits on its own heading, and what a section reports is a single line of one kind.
+- **A hairline means a boundary**: a section draws one line between groups and one between a list's rows, and
+  a status line is a bar like the bars beside it, so no screen crosses itself with doubled rules.
+- **A row's shape says its job**: read-only facts, objects with verbs, switches and picks each look the same
+  everywhere, so a bound chat and a provider row are read the same way.
+
+### Fixed
+- **Google's live service levels and Telegram's bound chats render as divided rows** like every other list,
+  instead of a plain bullet list and framed plates among divided rows.
+
+
 ## [v0.59.0-letta_0.34.98] - 2026-12-12
 
 ### Added
