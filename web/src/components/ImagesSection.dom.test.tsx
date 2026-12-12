@@ -1,0 +1,140 @@
+/**
+ * Image generation's four groups, and the one line the section answers in: what the
+ * host and the tool amount to is the tinted status line above the groups, not a bare
+ * sentence between the fields, and the host's own model list is a group with a count
+ * rather than a heading floating over a card.
+ *
+ * The fake `fetch` answers the four routes the section reads: the settings, the
+ * tool's status, the host's model list, and a test draw.
+ */
+import { afterEach, expect, test } from "bun:test";
+import type { ImagesModelsSummary, ImagesSettings, ImagesStatus } from "../lib/images.ts";
+import { mount, settle } from "../test/harness.tsx";
+import { ImagesSection } from "./ImagesSection.tsx";
+import { ToastLayer } from "./Toast.tsx";
+
+interface Fixture {
+  handle: Awaited<ReturnType<typeof mount>>;
+  field(label: string): HTMLElement;
+  enableToggle(): HTMLElement;
+  groupOf(el: HTMLElement): string;
+}
+
+function stored(over: Partial<ImagesSettings> = {}): ImagesSettings {
+  return {
+    enabled: true,
+    api: "sd-cpp",
+    baseUrl: "http://192.0.2.9:1234",
+    hasKey: false,
+    model: "flux",
+    size: "1024x1024",
+    defaults: { steps: null, cfg: null, sampler: null, scheduler: null },
+    previewSize: null,
+    timeoutMs: 180000,
+    ...over,
+  };
+}
+
+const STATUS: ImagesStatus = {
+  enabled: true,
+  api: "sd-cpp",
+  configured: true,
+  baseUrl: "http://192.0.2.9:1234",
+  model: "flux",
+  size: null,
+  hasKey: false,
+  modErrors: [],
+  modInstalled: true,
+};
+
+const MODELS: ImagesModelsSummary = {
+  flavor: "sdcpp",
+  current: "flux",
+  models: [{ id: "flux", label: "Flux.2 [dev]", current: true }],
+  samplers: ["euler"],
+  schedulers: ["normal"],
+  limits: { maxWidth: 1024, maxHeight: 1024, maxBatchCount: null },
+  defaults: { steps: 20, cfg: 4, sampler: "euler", scheduler: null, width: 1024, height: 1024 },
+  error: null,
+};
+
+async function setup(over: Partial<ImagesSettings> = {}): Promise<Fixture> {
+  const settings = stored(over);
+
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: unknown) => {
+    switch (String(url)) {
+      case "/api/images/status":
+        return Response.json(STATUS);
+      case "/api/images/models":
+        return Response.json({ summary: MODELS, defaultModel: null });
+      default:
+        return Response.json({ settings });
+    }
+  }) as typeof globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const handle = await mount(
+    <>
+      <ImagesSection />
+      <ToastLayer />
+    </>,
+  );
+  await settle();
+
+  return {
+    handle,
+    field: (label) =>
+      handle.all("label.field").find((el) => (el.textContent ?? "").startsWith(label)) ??
+      (() => {
+        throw new Error(`no field labelled ${label}`);
+      })(),
+    enableToggle: () =>
+      handle
+        .all("button.menu-row")
+        .find((el) => (el.textContent ?? "").includes("Native image generation")) ??
+      (() => {
+        throw new Error("no enable toggle");
+      })(),
+    groupOf: (el) =>
+      (el.closest(".pane-section")?.querySelector(".pane-section-title")?.textContent ?? "").trim(),
+  };
+}
+
+test("the host answer is the status line", async () => {
+  const f = await setup();
+
+  // The four groups the section always had, now titled — and the host's list is
+  // titled with its own count, which is the count's only place.
+  const titles = (handle: Fixture["handle"]) =>
+    handle.all(".pane-section-title").map((el) => {
+      const count = el.querySelector(".count")?.textContent ?? "";
+      return (el.textContent ?? "").replace(count, "").trim();
+    });
+  expect(titles(f.handle)).toEqual([
+    "Endpoint",
+    "Models on this host",
+    "Generation defaults",
+    "Test draw",
+  ]);
+  expect(f.groupOf(f.enableToggle())).toBe("Endpoint");
+  expect(f.groupOf(f.field("Request timeout"))).toBe("Generation defaults");
+  expect(f.groupOf(f.field("Prompt"))).toBe("Test draw");
+  expect(f.handle.all(".section-note").length).toBe(0);
+  expect(f.handle.find(".pane-section-title .count")?.textContent).toBe("1");
+
+  // The answer is the status line, and it is above the groups it reports on.
+  const flow = f.handle.all(".pane-status, .pane-section");
+  const line = f.handle.find(".pane-status");
+  expect(line?.textContent).toBe("Configured & ready.");
+  expect(flow.indexOf(line as HTMLElement)).toBe(0);
+
+  // The OpenAI kind has no host list to show, so its groups are the other three.
+  const openai = await setup({ api: "openai", model: "flux.1-dev" });
+  expect(titles(openai.handle)).toEqual(["Endpoint", "Generation defaults", "Test draw"]);
+  openai.handle.unmount();
+
+  f.handle.unmount();
+});
