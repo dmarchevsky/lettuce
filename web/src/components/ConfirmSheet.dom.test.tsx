@@ -8,7 +8,13 @@ import { useConfirmation } from "./ConfirmSheet.tsx";
  * swallowed — the three things `window.confirm` could not do.
  */
 
-function Probe({ run }: { run: () => void | Promise<unknown> }) {
+function Probe({
+  run,
+  request = {},
+}: {
+  run: () => void | Promise<unknown>;
+  request?: { confirmLabel?: string; pendingLabel?: string };
+}) {
   const { ask, element } = useConfirmation();
   return (
     <>
@@ -26,6 +32,7 @@ function Probe({ run }: { run: () => void | Promise<unknown> }) {
               </>
             ),
             run,
+            ...request,
           })
         }
       >
@@ -36,8 +43,11 @@ function Probe({ run }: { run: () => void | Promise<unknown> }) {
   );
 }
 
-async function askOne(run: () => void | Promise<unknown>) {
-  const view = await mount(<Probe run={run} />);
+async function askOne(
+  run: () => void | Promise<unknown>,
+  request: { confirmLabel?: string; pendingLabel?: string } = {},
+) {
+  const view = await mount(<Probe run={run} request={request} />);
   await settle();
   expect(view.find(".sheet")).toBeNull();
   await click(view.button("Ask")!);
@@ -104,5 +114,22 @@ describe("ConfirmSheet", () => {
     expect(view.text(".sheet-status")).toContain("something started answering here");
     expect(view.button("Delete")?.disabled).toBe(false);
     expect(view.find('[aria-label="Close"]')).not.toBeNull();
+  });
+
+  test("a refusal the caller could have swallowed still reaches the sheet", async () => {
+    // The shape three call sites used to have: the verb reported its own failure in a
+    // toast and returned quietly, so the question closed on a half-answer. A `run` that
+    // rejects is what keeps the promise — here with a label of its own, as a real
+    // delete has.
+    const view = await askOne(() => Promise.reject(new Error("the store said no")), {
+      confirmLabel: "Remove",
+      pendingLabel: "Removing…",
+    });
+    await click(view.button("Remove")!);
+    await settle();
+    expect(view.text(".sheet-status")).toBe("the store said no");
+    expect(view.find(".sheet")).not.toBeNull();
+    // And it can be asked again: the danger button is pressable, not a spent match.
+    expect(view.button("Remove")?.disabled).toBe(false);
   });
 });

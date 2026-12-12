@@ -111,20 +111,17 @@ export function SecretsSection({ session, agentId }: Props) {
         </p>
       ),
       run: async () => {
-        try {
-          const response = await session.request<{ success?: boolean; error?: string }>(
-            "secret_apply",
-            { agent_id: agentId, set: {}, unset: [key] },
-          );
-          if (response?.success === false) {
-            toast(response.error ?? `Could not delete ${key}`, "bad");
-            return;
-          }
-          toast(`Deleted ${key}.`);
-          await load();
-        } catch (cause) {
-          toast(`Could not delete ${key}: ${errorMessage(cause)}`, "bad");
+        const response = await session.request<{ success?: boolean; error?: string }>(
+          "secret_apply",
+          { agent_id: agentId, set: {}, unset: [key] },
+        );
+        if (response?.success === false) {
+          // A refusal is the sheet's to show: it stays open with the reason beside the
+          // button that was just pressed, which a toast across the screen is not.
+          throw new Error(response.error ?? `Could not delete ${key}`);
         }
+        toast(`Deleted ${key}.`);
+        await load();
       },
     });
   };

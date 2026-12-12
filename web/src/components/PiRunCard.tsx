@@ -137,10 +137,9 @@ export function PiRunCard({
       // One short beat for the ssh path to record the verdict, then re-read.
       await new Promise((resolve) => setTimeout(resolve, 500));
       setFacts(await fetchPiRunFacts(runId));
-    } catch {
-      /* the button re-enables; the state on screen is still true */
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   };
 
   /** The two stops are different verbs, so they ask differently. */
@@ -163,6 +162,8 @@ export function PiRunCard({
           <p className="muted small">The session stays resumable.</p>
         </>
       ),
+      // A failed stop rejects, so the sheet stays open with the reason; `stop` only
+      // clears its in-flight flag on the way out.
       run: () => stop(detach),
     });
   };

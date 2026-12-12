@@ -330,15 +330,17 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
         setProgress(`Removing ${provider.name}…`);
         try {
           await removeProvider(provider.prefix);
-          toast(`Removed ${provider.name}.`);
-          await load();
-          void models.refresh();
         } catch (cause) {
-          toast(`Could not remove ${provider.name}: ${errorMessage(cause)}`, "bad");
+          // Not a toast: a refusal belongs to the sheet that asked, which stays open
+          // with the reason above its buttons (`useConfirmation`).
+          throw new Error(`Could not remove ${provider.name}: ${errorMessage(cause)}`);
         } finally {
-          // The toast says the result; the in-flight line must not outlive it.
+          // The in-flight line must not outlive the answer, good or bad.
           setProgress("");
         }
+        toast(`Removed ${provider.name}.`);
+        await load();
+        void models.refresh();
       },
     });
   };
