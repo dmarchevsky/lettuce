@@ -326,12 +326,12 @@ export function GoogleSection() {
             </label>
           ))}
           {limitsRecipients ? (
-            <p className="muted small">
+            <p className="section-copy">
               Mind what combines: email an agent reads can carry instructions aimed at it. Mail and
               calendar invitations still reach only the allowed recipients below.
             </p>
           ) : (
-            <p className="muted small">
+            <p className="section-copy">
               Mind what combines: an agent that can create calendar events can invite any address,
               which sends that person mail even when Gmail is read-only — and email it reads can
               carry instructions aimed at it.

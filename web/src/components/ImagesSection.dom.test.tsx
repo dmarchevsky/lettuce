@@ -138,3 +138,35 @@ test("the host answer is the status line", async () => {
 
   f.handle.unmount();
 });
+
+function oneWhere(els: HTMLElement[], needle: string, where: string): HTMLElement {
+  const el = els.find((node) => (node.textContent ?? "").includes(needle));
+  if (!el) throw new Error(`no ${where} containing ${JSON.stringify(needle)}`);
+  return el;
+}
+
+test("a host answer is the status line, not a paragraph", async () => {
+  // Two kinds of line sit between the fields, and only one of them is a report.
+  // The saved-key note explains a policy, so it is the group's prose; what the host
+  // named, and what it wants first, are answers the section reports.
+  const f = await setup({ hasKey: true });
+
+  oneWhere(f.handle.all(".section-copy"), "A saved API key stays stored", ".section-copy");
+
+  const hints = oneWhere(f.handle.all(".pane-status"), "Samplers:", ".pane-status");
+  expect(hints.getAttribute("role")).toBe("status");
+  // The group's title carries its count, so name the group by its words alone.
+  expect(
+    hints.closest(".pane-section")?.querySelector(".pane-section-title")?.textContent,
+  ).toContain("Models on this host");
+  expect(f.handle.all("p.muted small").length).toBe(0);
+  f.handle.unmount();
+
+  // An endpoint nobody has typed yet is an answer about the host, not a hint.
+  const blank = await setup({ baseUrl: "" });
+  const ask = oneWhere(blank.handle.all(".pane-status"), "Set the endpoint URL first", "status");
+  expect(ask.closest(".pane-section")?.querySelector(".pane-section-title")?.textContent).toContain(
+    "Models on this host",
+  );
+  blank.handle.unmount();
+});

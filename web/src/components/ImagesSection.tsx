@@ -379,16 +379,20 @@ export function ImagesSection() {
           </p>
           <div className="pad-x">
             {settings.hasKey ? (
-              <p className="muted small">
+              <p className="section-copy">
                 A saved API key stays stored for the OpenAI-compatible endpoint; it is never sent to
                 a stable-diffusion.cpp server.
               </p>
             ) : null}
             {!draft.baseUrl.trim() ? (
-              <p className="muted small">Set the endpoint URL first — there is nothing to ask.</p>
+              <p className="pane-status" role="status">
+                Set the endpoint URL first — there is nothing to ask.
+              </p>
             ) : null}
             {draft.baseUrl.trim() && models === null && !modelsError ? (
-              <p className="muted small">{modelsBusy ? "Asking the host…" : "No list yet."}</p>
+              <p className="pane-status" role="status">
+                {modelsBusy ? "Asking the host…" : "No list yet."}
+              </p>
             ) : null}
             {modelsError ? (
               <p className="warning small" role="alert">
@@ -428,7 +432,9 @@ export function ImagesSection() {
                     <span>{models.error}</span>
                   </p>
                 ) : null}
-                <p className="muted small">{modelHints(models)}</p>
+                <p className="pane-status" role="status">
+                  {modelHints(models)}
+                </p>
               </>
             ) : null}
             <div className="button-row">
@@ -444,7 +450,7 @@ export function ImagesSection() {
               </button>
             </div>
             {draft.baseUrl.trim() !== settings.baseUrl ? (
-              <p className="muted small">
+              <p className="pane-status" role="status">
                 Save the new endpoint first — the list always comes from the saved host, and it
                 reloads on Save.
               </p>
@@ -655,7 +661,7 @@ export function ImagesSection() {
         {picture ? (
           <div className="pad-x">
             {test?.params ? (
-              <p className="muted small">
+              <p className="pane-status" role="status">
                 Used {test.params}
                 {test.size ? ` at ${test.size}` : ""}
                 {test.durationSeconds ? ` — ${test.durationSeconds} s` : ""}.

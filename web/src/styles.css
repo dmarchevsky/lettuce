@@ -4395,6 +4395,17 @@ p.warning code,
 .pad-x {
   margin: 0 var(--space-3) var(--space-3);
 }
+/* A group's prose or status line sitting inside the group's own `.pad-x` (Google's
+   combining note, Images' host answers) must not pay the inset twice: the wrapper
+   already carries it, so the line stays flush with the fields beside it. */
+.pad-x > .section-copy,
+.pad-x > .pane-status {
+  margin-left: 0;
+  margin-right: 0;
+}
+.pad-x > .pane-status {
+  margin-bottom: var(--space-2_5);
+}
 /* Several actions side by side, wrapping on a phone rather than overflowing. */
 .button-row {
   display: flex;
