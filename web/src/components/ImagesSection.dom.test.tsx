@@ -9,7 +9,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import type { ImagesModelsSummary, ImagesSettings, ImagesStatus } from "../lib/images.ts";
-import { mount, settle } from "../test/harness.tsx";
+import { click, mount, settle } from "../test/harness.tsx";
 import { ImagesSection } from "./ImagesSection.tsx";
 import { ToastLayer } from "./Toast.tsx";
 
@@ -169,4 +169,25 @@ test("a host answer is the status line, not a paragraph", async () => {
     "Models on this host",
   );
   blank.handle.unmount();
+});
+
+test("the save row lives with the defaults it writes", async () => {
+  const f = await setup();
+  expect(f.handle.button("Save")).toBeNull();
+
+  // Dirtied from the switch up in Endpoint, the Save still sits with the record it
+  // writes — the generation defaults — which is what its row is for.
+  await click(f.enableToggle());
+  const save = f.handle.button("Save");
+  if (!save) throw new Error("dirtying the draft did not offer a Save");
+  expect(f.groupOf(save)).toBe("Generation defaults");
+  // The row sits in the group whose fields it writes, not the one that got dirty.
+  expect(f.groupOf(f.field("Default model (recipe)"))).toBe("Generation defaults");
+
+  const marker = save.parentElement?.querySelector("span");
+  if (!marker) throw new Error("the Save has no marker beside it");
+  expect(marker.textContent).toBe("Unsaved changes");
+  expect(f.groupOf(marker)).toBe("Generation defaults");
+
+  f.handle.unmount();
 });

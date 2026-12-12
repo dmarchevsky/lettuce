@@ -9,7 +9,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import type { GoogleStatus } from "../lib/google.ts";
-import { mount, settle } from "../test/harness.tsx";
+import { click, mount, settle } from "../test/harness.tsx";
 import { GoogleSection } from "./GoogleSection.tsx";
 import { ToastLayer } from "./Toast.tsx";
 
@@ -161,5 +161,25 @@ test("the recipient list sits with the levels it limits", async () => {
   expect(() => quiet.field("Allowed recipients")).toThrow();
 
   quiet.handle.unmount();
+  f.handle.unmount();
+});
+
+test("the save row lives in the OAuth client group", async () => {
+  const f = await setup();
+  // Nothing differs, so there is no Save to place at all.
+  expect(f.handle.button("Save")).toBeNull();
+
+  // The draft is dirtied by the switch in Access, and the row that writes it still
+  // belongs to the record it writes — the client fields — not to the group that moved.
+  await click(f.enableToggle());
+  const save = f.handle.button("Save");
+  if (!save) throw new Error("dirtying the draft did not offer a Save");
+  expect(f.groupOf(save)).toBe("OAuth client");
+
+  const marker = save.parentElement?.querySelector("span");
+  if (!marker) throw new Error("the Save has no marker beside it");
+  expect(marker.textContent).toBe("Unsaved changes");
+  expect(f.groupOf(marker)).toBe("OAuth client");
+
   f.handle.unmount();
 });
