@@ -269,12 +269,7 @@ export function ClaudeSection() {
             is nothing to save, so nothing is offered. */}
         {dirty ? (
           <div className="button-row">
-            <button
-              type="button"
-              className="button"
-              disabled={saving}
-              onClick={() => void save()}
-            >
+            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
               {saving ? "Saving…" : "Save"}
             </button>
             {!saving ? <span className="muted small">Unsaved changes</span> : null}

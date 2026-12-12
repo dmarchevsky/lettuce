@@ -259,12 +259,7 @@ export function CodexSection() {
             whose press means nothing. */}
         {dirty ? (
           <div className="button-row">
-            <button
-              type="button"
-              className="button"
-              disabled={saving}
-              onClick={() => void save()}
-            >
+            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
               {saving ? "Saving…" : "Save"}
             </button>
             {!saving ? <span className="muted small">Unsaved changes</span> : null}
