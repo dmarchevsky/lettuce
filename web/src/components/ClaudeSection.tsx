@@ -142,81 +142,114 @@ export function ClaudeSection() {
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const dirty = isDirty(draft, settings);
+  const onEndpoint = draft.mode === "endpoint";
+
+  /* The row is the draft's: while nothing differs from the stored record there is
+     nothing to save, so nothing is offered. It closes the group whose fields are
+     on the screen, which is the Endpoint group only when the endpoint is what runs
+     the worker — a Save after a titled group with no fields is a floating verb. */
+  const saveRow = dirty ? (
+    <div className="button-row">
+      <button type="button" className="button" disabled={saving} onClick={() => void save()}>
+        {saving ? "Saving…" : "Save"}
+      </button>
+      {!saving ? <span className="muted small">Unsaved changes</span> : null}
+    </div>
+  ) : null;
 
   return (
     <>
-      <p className="muted small pad">
-        Agents can hand coding work to a Claude Code worker (subagent type <code>claude-code</code>
-        ). It runs in the agent&apos;s workspace inside the app-server container, with the same
-        access as the agent&apos;s own shell. It signs in with your Claude subscription, or talks to
-        any endpoint that serves the Anthropic Messages API.
-      </p>
+      <section className="pane-section">
+        <p className="pane-section-title">Worker</p>
+        <p className="section-copy">
+          Agents can hand coding work to a Claude Code worker (subagent type{" "}
+          <code>claude-code</code>). It runs in the agent&apos;s workspace inside the app-server
+          container, with the same access as the agent&apos;s own shell.
+        </p>
+        <div className="pad-x">
+          <ToggleRow
+            title="Allow Claude Code workers"
+            checked={draft.enabled}
+            onChange={(enabled) => set({ enabled })}
+          />
+        </div>
+      </section>
 
-      <div className="pad-x">
-        <ToggleRow
-          title="Allow Claude Code workers"
-          checked={draft.enabled}
-          onChange={(enabled) => set({ enabled })}
-        />
+      <section className="pane-section">
+        <p className="pane-section-title">Where it runs</p>
+        <p className="section-copy">
+          It signs in with your Claude subscription, or talks to any endpoint that serves the
+          Anthropic Messages API.
+        </p>
+        <div className="pad-x">
+          <label className="field">
+            Sign in with
+            <select
+              value={draft.mode}
+              onChange={(event) => set({ mode: event.target.value as ClaudeAuthMode })}
+            >
+              <option value="subscription">Claude subscription</option>
+              <option value="endpoint">Anthropic-compatible endpoint</option>
+            </select>
+          </label>
 
-        <label className="field">
-          Sign in with
-          <select
-            value={draft.mode}
-            onChange={(event) => set({ mode: event.target.value as ClaudeAuthMode })}
-          >
-            <option value="subscription">Claude subscription</option>
-            <option value="endpoint">Anthropic-compatible endpoint</option>
-          </select>
-        </label>
+          {onEndpoint ? null : (
+            <>
+              <label className="field">
+                OAuth token
+                <input
+                  type="password"
+                  value={draft.oauthToken}
+                  disabled={draft.clearOauthToken}
+                  placeholder={
+                    settings.hasOauthToken ? "Saved — type to replace" : "sk-ant-oat01-…"
+                  }
+                  autoComplete="off"
+                  onChange={(event) => set({ oauthToken: event.target.value })}
+                />
+                <span className="field-help">
+                  Run <code>claude setup-token</code> on any computer with a browser and paste the
+                  token it prints. It lasts a year. Workers count against your subscription&apos;s
+                  usage limits, shared with your own Claude use.
+                </span>
+                <span className="field-help">
+                  The token is stored on the server and handed to each worker, so any agent shell —
+                  and any command a worker runs — can read it. Treat it like a password for your
+                  Claude account.
+                </span>
+              </label>
+              {settings.hasOauthToken ? (
+                <ToggleRow
+                  title="Remove the saved token"
+                  checked={draft.clearOauthToken}
+                  onChange={(clearOauthToken) => set({ clearOauthToken, oauthToken: "" })}
+                />
+              ) : null}
 
-        {draft.mode === "subscription" ? (
-          <>
-            <label className="field">
-              OAuth token
-              <input
-                type="password"
-                value={draft.oauthToken}
-                disabled={draft.clearOauthToken}
-                placeholder={settings.hasOauthToken ? "Saved — type to replace" : "sk-ant-oat01-…"}
-                autoComplete="off"
-                onChange={(event) => set({ oauthToken: event.target.value })}
-              />
-              <span className="muted small">
-                Run <code>claude setup-token</code> on any computer with a browser and paste the
-                token it prints. It lasts a year. Workers count against your subscription&apos;s
-                usage limits, shared with your own Claude use.
-              </span>
-              <span className="muted small">
-                The token is stored on the server and handed to each worker, so any agent shell —
-                and any command a worker runs — can read it. Treat it like a password for your
-                Claude account.
-              </span>
-            </label>
-            {settings.hasOauthToken ? (
-              <ToggleRow
-                title="Remove the saved token"
-                checked={draft.clearOauthToken}
-                onChange={(clearOauthToken) => set({ clearOauthToken, oauthToken: "" })}
-              />
-            ) : null}
+              <label className="field">
+                Model
+                <input
+                  value={draft.subscriptionModel}
+                  placeholder="Claude Code's default"
+                  autoComplete="off"
+                  onChange={(event) => set({ subscriptionModel: event.target.value })}
+                />
+                <span className="field-help">
+                  Optional: an alias such as <code>sonnet</code> or <code>opus</code>, or a full
+                  model id.
+                </span>
+              </label>
+            </>
+          )}
 
-            <label className="field">
-              Model
-              <input
-                value={draft.subscriptionModel}
-                placeholder="Claude Code's default"
-                autoComplete="off"
-                onChange={(event) => set({ subscriptionModel: event.target.value })}
-              />
-              <span className="muted small">
-                Optional: an alias such as <code>sonnet</code> or <code>opus</code>, or a full model
-                id.
-              </span>
-            </label>
-          </>
-        ) : (
-          <>
+          {onEndpoint ? null : saveRow}
+        </div>
+      </section>
+
+      {onEndpoint ? (
+        <section className="pane-section">
+          <p className="pane-section-title">Endpoint</p>
+          <div className="pad-x">
             <label className="field">
               Endpoint URL
               <input
@@ -225,7 +258,7 @@ export function ClaudeSection() {
                 autoComplete="off"
                 onChange={(event) => set({ baseUrl: event.target.value })}
               />
-              <span className="muted small">
+              <span className="field-help">
                 An Anthropic-compatible API (a LiteLLM-style proxy or any Anthropic-API gateway).
               </span>
             </label>
@@ -250,7 +283,7 @@ export function ClaudeSection() {
                 autoComplete="off"
                 onChange={(event) => set({ authToken: event.target.value })}
               />
-              <span className="muted small">
+              <span className="field-help">
                 Sent to the endpoint as a bearer token. Optional when the endpoint does not check
                 it.
               </span>
@@ -262,20 +295,11 @@ export function ClaudeSection() {
                 onChange={(clearAuthToken) => set({ clearAuthToken, authToken: "" })}
               />
             ) : null}
-          </>
-        )}
 
-        {/* The row is the draft's: while nothing differs from the stored record there
-            is nothing to save, so nothing is offered. */}
-        {dirty ? (
-          <div className="button-row">
-            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
-              {saving ? "Saving…" : "Save"}
-            </button>
-            {!saving ? <span className="muted small">Unsaved changes</span> : null}
+            {saveRow}
           </div>
-        ) : null}
-      </div>
+        </section>
+      ) : null}
     </>
   );
 }
