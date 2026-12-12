@@ -1107,7 +1107,7 @@ try {
           has: page.locator(".switcher-card-title", { hasText: otherName }),
         });
       await otherCard().locator(".switcher-more").click();
-      await page.locator('.agent-menu button:has-text("Archive")').click();
+      await page.locator('.switcher-menu.floating button:has-text("Archive")').click();
       await page.waitForTimeout(600);
       check("an archived agent leaves the list", (await otherCard().count()) === 0);
       const reveal = page.locator(
@@ -1127,16 +1127,16 @@ try {
       await archivedMore.scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
       await archivedMore.click();
-      const archivedItems = (await page.locator(".agent-menu button").allInnerTexts()).map((t) =>
-        t.trim(),
-      );
+      const archivedItems = (
+        await page.locator(".switcher-menu.floating button").allInnerTexts()
+      ).map((t) => t.trim());
       check(
         "an archived agent's menu offers Unarchive, not Pin",
         JSON.stringify(archivedItems) === JSON.stringify(["Edit", "Unarchive", "Delete…"]),
         archivedItems,
       );
       await shot(page, "phone-archived-agent");
-      await page.locator('.agent-menu button:has-text("Unarchive")').click();
+      await page.locator('.switcher-menu.floating button:has-text("Unarchive")').click();
       // The un-archive round-trip is a sync, not a sleep: wait for the card to
       // return rather than reading after a fixed beat.
       await otherCard()
@@ -2218,7 +2218,10 @@ try {
     );
     await railMore.click();
     await page.waitForTimeout(250);
-    check("the row's ⋯ opens the agent menu", (await page.locator(".agent-menu").count()) === 1);
+    check(
+      "the row's ⋯ opens the agent menu",
+      (await page.locator(".switcher-menu.floating").count()) === 1,
+    );
     await shot(page, "desktop-rail-agent-more");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(250);
