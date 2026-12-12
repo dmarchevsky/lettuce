@@ -101,7 +101,7 @@ export function NotificationsSection() {
   // can install a PWA on iOS at all) never receives it, silently.
   if (isIOS() && !isStandalone()) {
     return (
-      <p className="muted small pad">
+      <p className="muted pad">
         Add this app to your Home Screen (Safari's Share menu → Add to Home Screen) to enable
         notifications on iPhone or iPad — Web Push only reaches an installed app there, never a
         browser tab.
@@ -110,7 +110,7 @@ export function NotificationsSection() {
   }
 
   if (!isPushSupported()) {
-    return <p className="muted small pad">Push notifications are not supported in this browser.</p>;
+    return <p className="muted pad">Push notifications are not supported in this browser.</p>;
   }
 
   return (
@@ -123,40 +123,50 @@ export function NotificationsSection() {
           </button>
         </p>
       ) : null}
-      <p className="muted small pad">
-        Sends a notification to this device when the agent finishes a turn, hits an error, or needs
-        a tool approval — while you're not watching that conversation. A change here is written as
-        you make it; there is nothing to save.
-      </p>
-      <div className="pad-x">
-        <button
-          type="button"
-          className="button"
-          disabled={enabled === null}
-          onClick={() => void toggle()}
-        >
-          {enabled ? "Disable notifications" : "Enable notifications"}
-        </button>
-      </div>
-      {enabled ? (
+
+      <section className="pane-section">
+        <p className="pane-section-title">This device</p>
+        <p className="section-copy">
+          Sends a notification to this device when the agent finishes a turn, hits an error, or
+          needs a tool approval — while you're not watching that conversation. A change here is
+          written as you make it; there is nothing to save.
+        </p>
+        {/* Both verbs are this device's, so they are one row: two stacked
+            single-button blocks read as two settings rather than two verbs. */}
         <div className="pad-x">
-          <button type="button" className="button" onClick={() => void sendTest()}>
-            Send a test notification
-          </button>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button"
+              disabled={enabled === null}
+              onClick={() => void toggle()}
+            >
+              {enabled ? "Disable notifications" : "Enable notifications"}
+            </button>
+            {enabled ? (
+              <button type="button" className="button" onClick={() => void sendTest()}>
+                Send a test notification
+              </button>
+            ) : null}
+          </div>
         </div>
-      ) : null}
+      </section>
+
       {enabled && preferences ? (
-        <ul className="menu-list pad-x">
-          {NOTIFICATION_EVENT_TYPES.map(({ key, label }) => (
-            <MenuRow
-              key={key}
-              title={label}
-              mark="checkbox"
-              selected={preferences[key]}
-              onClick={() => void togglePreference(key, !preferences[key])}
-            />
-          ))}
-        </ul>
+        <section className="pane-section">
+          <p className="pane-section-title">What arrives</p>
+          <ul className="menu-list pad-x">
+            {NOTIFICATION_EVENT_TYPES.map(({ key, label }) => (
+              <MenuRow
+                key={key}
+                title={label}
+                mark="checkbox"
+                selected={preferences[key]}
+                onClick={() => void togglePreference(key, !preferences[key])}
+              />
+            ))}
+          </ul>
+        </section>
       ) : null}
     </>
   );
