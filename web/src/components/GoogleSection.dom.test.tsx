@@ -153,7 +153,7 @@ test("the recipient list sits with the levels it limits", async () => {
   const prose = [...group.querySelectorAll(".section-copy")];
   expect(prose.some((el) => (el.textContent ?? "").startsWith("Mind what combines"))).toBe(true);
   const rows = [...group.querySelectorAll(".pad-x > *")];
-  const buttons = rows.findIndex((el) => el.classList.contains("button-row")) as number;
+  const buttons = rows.findIndex((el) => el.classList.contains("button-row"));
   expect(buttons).toBeGreaterThan(-1);
   expect(rows.indexOf(recipients)).toBeLessThan(buttons);
 

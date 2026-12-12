@@ -201,9 +201,12 @@ test("the channel prose names an agent only when the account has one", async () 
 
   // With a name, the sentence is said, and names the agent.
   const named = await setup(account({ displayName: "Lettuce" }));
-  const namedCopy = (
-    named.handle.all(".pane-section")[0]?.querySelector(".section-copy")?.textContent ?? ""
-  ).trim();
+  const namedChannel = named.handle
+    .all(".pane-section")
+    .find((el) =>
+      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
+    ) as HTMLElement;
+  const namedCopy = (namedChannel.querySelector(".section-copy")?.textContent ?? "").trim();
   expect(namedCopy).toContain("One bot, Lettuce.");
   named.handle.unmount();
 });

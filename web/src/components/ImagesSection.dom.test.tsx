@@ -180,6 +180,23 @@ test("a host answer is the status line, not a paragraph", async () => {
   oneWhere(typed.handle.all(".pane-status"), "Save the new endpoint first", "status");
   expect(typed.handle.all("p.muted.small").length).toBe(0);
   typed.handle.unmount();
+
+  // A fresh install has no saved host at all, so a typed endpoint is a change to save
+  // rather than a host answer: the group keeps saying one thing, not two.
+  const fresh = await setup({ baseUrl: "" });
+  await type(
+    fresh.field("Endpoint URL").querySelector("input") as HTMLElement,
+    "http://192.0.2.7:4321",
+  );
+  const models = (fresh.handle.all(".pane-section") as HTMLElement[]).find(
+    (el) => (el.querySelector(".pane-section-title")?.textContent ?? "").indexOf("Models on") === 0,
+  ) as HTMLElement;
+  const lines = [...models.querySelectorAll(".pane-status")].map((el) =>
+    (el.textContent ?? "").trim(),
+  );
+  expect(lines.length).toBe(1);
+  expect(lines[0]).toContain("Save the new endpoint first");
+  fresh.handle.unmount();
 });
 
 test("the save row lives with the defaults it writes", async () => {

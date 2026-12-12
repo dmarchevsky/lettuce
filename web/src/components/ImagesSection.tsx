@@ -391,7 +391,10 @@ export function ImagesSection() {
                 Set the endpoint URL first — there is nothing to ask.
               </p>
             ) : null}
-            {draft.baseUrl.trim() && models === null && !modelsError ? (
+            {draft.baseUrl.trim() &&
+            draft.baseUrl.trim() === settings.baseUrl &&
+            models === null &&
+            !modelsError ? (
               <p className="pane-status" role="status">
                 {modelsBusy ? "Asking the host…" : "No list yet."}
               </p>
