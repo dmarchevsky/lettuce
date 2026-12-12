@@ -7,7 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { registerTelegramRoutes } from "./routes.ts";
+import { registerChannelRoutes } from "./routes.ts";
 import { type ChannelsIo, notifyPairingApproved, pairingOutcomeText } from "./service.ts";
 import { TELEGRAM_ACCOUNTS_PATH, TELEGRAM_PAIRING_PATH, TELEGRAM_ROUTING_PATH } from "./state.ts";
 
@@ -93,6 +93,8 @@ function setup(
   options: {
     files?: Record<string, unknown>;
     enabled?: boolean;
+    /** Whether the `slack` token is on for this deployment. */
+    slackEnabled?: boolean;
     ready?: boolean;
     /** The Bot API call; default throws so no test can ever reach the network. */
     send?: typeof fetch;
@@ -115,9 +117,10 @@ function setup(
     },
   };
   const app = new Hono<TestEnv>();
-  registerTelegramRoutes(app, {
+  registerChannelRoutes(app, {
     isReady: () => options.ready ?? true,
-    telegramEnabled: options.enabled ?? true,
+    channelEnabled: (channel) =>
+      channel === "telegram" ? (options.enabled ?? true) : (options.slackEnabled ?? true),
     io,
     send:
       options.send ??
@@ -753,9 +756,9 @@ describe("upstream read capacity", () => {
       },
     };
     const app = new Hono<TestEnv>();
-    registerTelegramRoutes(app, {
+    registerChannelRoutes(app, {
       isReady: () => true,
-      telegramEnabled: true,
+      channelEnabled: () => true,
       io,
       send: (async () => {
         throw new Error("no network in tests");

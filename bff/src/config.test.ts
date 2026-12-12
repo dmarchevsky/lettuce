@@ -67,6 +67,7 @@ describe("loadConfig features", () => {
         pi: false,
         images: false,
         telegram: false,
+        slack: false,
       });
     });
   });
@@ -81,6 +82,7 @@ describe("loadConfig features", () => {
         pi: false,
         images: false,
         telegram: false,
+        slack: false,
       });
     });
     withEnv({ ...base, LETTA_MODE: "codex,claude,pi,images" }, () => {
@@ -92,10 +94,17 @@ describe("loadConfig features", () => {
         pi: true,
         images: true,
         telegram: false,
+        slack: false,
       });
     });
     withEnv({ ...base, LETTA_MODE: "telegram" }, () => {
       expect(loadConfig().features.telegram).toBe(true);
+      expect(loadConfig().features.slack).toBe(false);
+    });
+    // Two tokens, one gateway: each token flips its own channel's block.
+    withEnv({ ...base, LETTA_MODE: "slack" }, () => {
+      expect(loadConfig().features.slack).toBe(true);
+      expect(loadConfig().features.telegram).toBe(false);
     });
   });
 
@@ -109,6 +118,7 @@ describe("loadConfig features", () => {
         pi: false,
         images: false,
         telegram: false,
+        slack: false,
       });
     });
   });
@@ -523,6 +533,7 @@ describe("enabledFeatureNames", () => {
         pi: true,
         images: true,
         telegram: false,
+        slack: false,
       }),
     ).toEqual(["web", "google", "pi", "images"]);
   });
@@ -537,6 +548,7 @@ describe("enabledFeatureNames", () => {
         pi: false,
         images: false,
         telegram: false,
+        slack: false,
       }),
     ).toEqual([]);
   });
@@ -550,6 +562,7 @@ describe("enabledFeatureNames", () => {
       pi: true,
       images: true,
       telegram: true,
+      slack: true,
     };
     expect(enabledFeatureNames(all).sort()).toEqual(Object.keys(all).sort());
   });

@@ -185,8 +185,9 @@ export interface BffConfig {
   /**
    * Which integrations this deployment offers at all, from the tokens in
    * `COMPOSE_PROFILES` (passed through as `LETTA_MODE`): `web`⇐`search`,
-   * `google`⇐`google`, `telegram`⇐`telegram` (the real token that creates the
-   * `channel-gateway` container), and the VIRTUAL tokens `codex`, `claude`,
+   * `google`⇐`google`, `telegram`⇐`telegram` and `slack`⇐`slack` (the two real
+   * tokens that between them create the `channel-gateway` container), and the
+   * VIRTUAL tokens `codex`, `claude`,
    * `pi` and `images` — profiles no service declares, which exist to decide the app-server
    * image's install (see `docker/codex/Dockerfile`) and, here, which Settings
    * sections exist and which integrations the BFF will switch on. A stored
@@ -220,11 +221,17 @@ export interface FeatureFlags {
    */
   images: boolean;
   /**
-   * Real token, like `google`: the `telegram` profile is what creates the
-   * `channel-gateway` container (docker/compose.yml), so without it there is
-   * no bot to configure and Settings → Telegram hides.
+   * Real token: the `telegram` profile is one of the two that create the
+   * `channel-gateway` container (docker/compose.yml), so with neither token there
+   * is no bot to configure and Settings → Channels hides.
    */
   telegram: boolean;
+  /**
+   * The other real token that brings `channel-gateway` up. Either token gives the
+   * machine one gateway process; each channel's routes and Settings block answer
+   * only for the tokens present, and a channel with no token has no state to read.
+   */
+  slack: boolean;
 }
 
 export interface GoogleConfig {
@@ -794,8 +801,8 @@ function readSignin(access: Access): Signin {
  * token because that token is what makes SearXNG and ddg-mcp exist — the web
  * tools have nothing to call without them. `codex` and `claude` are virtual
  * tokens: no container declares them, and the same tokens decide whether the
- * CLIs are baked into the app-server image. `telegram` is a real one: the
- * token creates the `channel-gateway` container the channel runs in.
+ * CLIs are baked into the app-server image. `telegram` and `slack` are real ones:
+ * between them they are what creates the `channel-gateway` container.
  */
 function readFeatures(): FeatureFlags {
   const profiles = profileList();
@@ -807,6 +814,7 @@ function readFeatures(): FeatureFlags {
     pi: hasProfile(profiles, "pi"),
     images: hasProfile(profiles, "images"),
     telegram: hasProfile(profiles, "telegram"),
+    slack: hasProfile(profiles, "slack"),
   };
 }
 

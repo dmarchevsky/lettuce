@@ -12,13 +12,38 @@
  * messaging again.
  */
 
+/**
+ * The channel operations the Settings screen performs, over whatever file access
+ * the caller provides — in the BFF, `read_file` / `write_file` on the one
+ * permanent upstream connection (the same `codexIo`), because the state files are
+ * `/root/.letta` files the browser cannot reach. Kept apart from `routes.ts` so
+ * each is testable alone; the on-disk shapes live in `state.ts`.
+ *
+ * Every write is a read-merge-write of the whole file: the gateway also writes
+ * `pairing.yaml` (a stranger messaging the bot creates a pending), so the merge
+ * window is real but tiny and last-writer-wins inside each process; the worst case
+ * is a lost pairing code, which the sender regenerates by messaging again.
+ *
+ * Telegram and Slack differ in exactly two things here: which entry of
+ * `accounts.json` is theirs, and that Slack has no pairing at all (upstream lets
+ * an unlisted Slack sender through a pairing policy rather than minting a code).
+ * Everything else — lenient read, clone-and-patch, refuse a torn file — is one code
+ * path per verb, parameterized by the channel id.
+ */
+
 import { randomUUID } from "node:crypto";
 import {
   accountView,
+  channelPaths,
+  type ChannelId,
+  createSlackAccount,
   createTelegramAccount,
+  DEFAULT_SLACK_DM_POLICY,
   DM_POLICIES,
+  findSlackAccount,
   findTelegramAccount,
   LEGACY_MIGRATED_ACCOUNT_ID,
+  patchSlackAccount,
   patchTelegramAccount,
   pendingIsExpired,
   presentButUnparseable,
@@ -27,7 +52,10 @@ import {
   renderAccounts,
   renderPairing,
   renderRoutes,
-  TELEGRAM_ACCOUNTS_PATH,
+  SLACK_DM_POLICIES,
+  slackAccountView,
+  type SlackAccountSummary,
+  type SlackDmPolicy,
   TELEGRAM_PAIRING_PATH,
   TELEGRAM_ROUTING_PATH,
   type TelegramAccountSummary,
@@ -36,6 +64,7 @@ import {
   toPublicAccount,
   toPublicPending,
   toPublicRoute,
+  toPublicSlackAccount,
 } from "./state.ts";
 
 export interface ChannelsIo {
@@ -58,30 +87,43 @@ export class TelegramStateCorruptError extends Error {}
 /** Telegram bot tokens are `<bot id>:<secret>`; everything else is a paste error. */
 const BOT_TOKEN_PATTERN = /^\d{4,}:[A-Za-z0-9_-]{20,}$/;
 
-export interface TelegramStatus {
+export interface ChannelStatus {
   configured: boolean;
-  account: TelegramAccountSummary | null;
+  /** The telegram summary or the slack one; the caller knows which channel it asked for. */
+  account: TelegramAccountSummary | SlackAccountSummary | null;
   routes: TelegramRouteSummary[];
+  /** Unexpired only — the BFF drops the rest. Always empty for a channel that cannot pair. */
   pending: TelegramPendingSummary[];
 }
 
-/** What the settings screen shows. Expired pendings are not listed. */
-export async function loadTelegramStatus(
+/** What the settings screen shows for one channel. Expired pendings are not listed. */
+export async function loadChannelStatus(
   io: ChannelsIo,
+  channel: ChannelId,
   nowMs = Date.now(),
-): Promise<TelegramStatus> {
-  const { accounts, routes, pairing } = await readChannelFiles(io);
-  const account = findTelegramAccount(accounts);
+): Promise<ChannelStatus> {
+  const { accounts, routes, pairing } = await readChannelFiles(io, channel);
+  const account =
+    channel === "telegram" ? findTelegramAccount(accounts) : findSlackAccount(accounts);
   return {
     configured: account !== null,
-    account: account ? toPublicAccount(account) : null,
+    account:
+      account === null
+        ? null
+        : channel === "telegram"
+          ? toPublicAccount(account)
+          : toPublicSlackAccount(account),
     routes: routes
       .map(toPublicRoute)
       .filter((route): route is TelegramRouteSummary => route !== null),
-    pending: pairing.pending
-      .filter((entry) => !pendingIsExpired(entry, nowMs))
-      .map(toPublicPending)
-      .filter((pending): pending is TelegramPendingSummary => pending !== null),
+    // Slack mints no codes, so it has no pending list to show.
+    pending:
+      channel === "telegram"
+        ? pairing.pending
+            .filter((entry) => !pendingIsExpired(entry, nowMs))
+            .map(toPublicPending)
+            .filter((pending): pending is TelegramPendingSummary => pending !== null)
+        : [],
   };
 }
 
@@ -146,7 +188,7 @@ export async function saveTelegramAccount(
     throw new InvalidTelegramRequestError("displayName must be text");
   }
 
-  const { accounts, raw } = await readChannelFiles(io);
+  const { accounts, raw } = await readChannelFiles(io, "telegram");
   assertParseable("accounts.json", raw.accounts);
   const existing = findTelegramAccount(accounts);
   const storedToken = existing ? accountView(existing).token : null;
@@ -169,7 +211,7 @@ export async function saveTelegramAccount(
     const created = createTelegramAccount(randomUUID(), token as string, displayName, now);
     if (dmPolicy !== null) created.dmPolicy = dmPolicy;
     accounts.push(created);
-    await io.write(TELEGRAM_ACCOUNTS_PATH, renderAccounts(accounts));
+    await io.write(channelPaths("telegram").accounts, renderAccounts(accounts));
     return toPublicAccount(created);
   }
 
@@ -181,7 +223,7 @@ export async function saveTelegramAccount(
     displayName,
     now,
   });
-  await io.write(TELEGRAM_ACCOUNTS_PATH, renderAccounts(accounts));
+  await io.write(channelPaths("telegram").accounts, renderAccounts(accounts));
   return toPublicAccount(existing);
 }
 
@@ -206,7 +248,7 @@ export async function approvePairing(
     throw new InvalidTelegramRequestError("code, agentId and conversationId are required");
   }
 
-  const { routes, pairing, raw } = await readChannelFiles(io);
+  const { routes, pairing, raw } = await readChannelFiles(io, "telegram");
   assertParseable("pairing.yaml", raw.pairing);
   assertParseable("routing.json", raw.routing);
   const now = new Date(nowMs).toISOString();
@@ -317,7 +359,7 @@ export async function notifyPairingApproved(
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
   try {
-    const { accounts } = await readChannelFiles(io);
+    const { accounts } = await readChannelFiles(io, "telegram");
     const account = findTelegramAccount(accounts);
     const token = account ? accountView(account).token : null;
     // A disabled bot cannot speak: its account is off, and saying so silently
@@ -345,7 +387,7 @@ export async function notifyPairingApproved(
 
 /** Ignore a pending code. False when no pending entry carried it (→ 404). */
 export async function dropPending(io: ChannelsIo, code: string): Promise<boolean> {
-  const { pairing, raw } = await readChannelFiles(io);
+  const { pairing, raw } = await readChannelFiles(io, "telegram");
   assertParseable("pairing.yaml", raw.pairing);
   const wanted = upper(code.trim());
   const kept = pairing.pending.filter((entry) => upper(textOrNull(entry.code)) !== wanted);
@@ -358,11 +400,121 @@ export async function dropPending(io: ChannelsIo, code: string): Promise<boolean
 }
 
 /** Remove every route for a chat — the gateway re-reads routing.json per message. False → 404. */
-export async function dropRoutes(io: ChannelsIo, chatId: string): Promise<boolean> {
-  const { routes, raw } = await readChannelFiles(io);
+export async function dropRoutes(
+  io: ChannelsIo,
+  channel: ChannelId,
+  chatId: string,
+): Promise<boolean> {
+  const { routes, raw } = await readChannelFiles(io, channel);
   assertParseable("routing.json", raw.routing);
   const kept = routes.filter((entry) => entry.chatId !== chatId);
   if (kept.length === routes.length) return false;
-  await io.write(TELEGRAM_ROUTING_PATH, renderRoutes(kept));
+  await io.write(channelPaths(channel).routing, renderRoutes(kept));
   return true;
+}
+
+/**
+ * Create-or-update the one Slack app. Same contract as the Telegram half — a
+ * read-merge-write, and neither token is ever echoed back.
+ *
+ * Two rules are upstream's, not ours: every save must name the agent the app
+ * speaks for, because the gateway refuses every chat until it has one
+ * (`registry-routes.ts` `ensureSlackRoute`), and the policy is only ever `open` or
+ * `allowlist`, because Slack has no pairing.
+ */
+export async function saveSlackAccount(
+  io: ChannelsIo,
+  body: unknown,
+  nowMs = Date.now(),
+): Promise<SlackAccountSummary> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new InvalidTelegramRequestError("Expected a JSON object");
+  }
+  const input = body as Record<string, unknown>;
+  // Write-only like the Telegram token: absent or empty keeps what is stored, so
+  // a policy change cannot lose a token. Present-and-wrong-shape is a 400.
+  const token = (key: string, prefix: string, label: string): string | null => {
+    const value = textOrNull(input[key]);
+    if (value === null) return null;
+    if (!value.startsWith(prefix)) throw new InvalidTelegramRequestError(label);
+    return value;
+  };
+  const appToken = token(
+    "appToken",
+    "xapp-",
+    "The app token is the one Slack issues as xapp-…, for Socket Mode",
+  );
+  const botToken = token(
+    "botToken",
+    "xoxb-",
+    "The bot token is the one Slack issues as xoxb-…, once the app is installed",
+  );
+  if ("enabled" in input && typeof input.enabled !== "boolean") {
+    throw new InvalidTelegramRequestError("enabled must be true or false");
+  }
+  const agentId = textOrNull(input.agentId);
+  if (!agentId) {
+    throw new InvalidTelegramRequestError(
+      "Choose which agent this Slack app speaks for — until it has one, every chat it hears is refused",
+    );
+  }
+  const policy = textOrNull(input.dmPolicy);
+  if (policy !== null && !(SLACK_DM_POLICIES as readonly string[]).includes(policy)) {
+    throw new InvalidTelegramRequestError(
+      `Slack has no pairing, so dmPolicy is ${SLACK_DM_POLICIES.join(" or ")}`,
+    );
+  }
+  let allowedUsers: string[] | null = null;
+  if (input.allowedUsers !== undefined) {
+    if (!Array.isArray(input.allowedUsers) || input.allowedUsers.some((v) => typeof v !== "string")) {
+      throw new InvalidTelegramRequestError("allowedUsers must be a list of Slack member ids");
+    }
+    allowedUsers = (input.allowedUsers as string[])
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0);
+  }
+
+  const { accounts, raw } = await readChannelFiles(io, "slack");
+  assertParseable("accounts.json", raw.accounts);
+  const existing = findSlackAccount(accounts);
+  const now = new Date(nowMs).toISOString();
+  const view = existing ? slackAccountView(existing) : null;
+
+  if (!existing) {
+    if (!appToken || !botToken) {
+      throw new InvalidTelegramRequestError(
+        "Both tokens are needed to connect a Slack app: the app token (xapp-…) and the bot token (xoxb-…)",
+      );
+    }
+    const created = createSlackAccount({
+      accountId: randomUUID(),
+      appToken,
+      botToken,
+      agentId,
+      dmPolicy: (policy as SlackDmPolicy | null) ?? DEFAULT_SLACK_DM_POLICY,
+      allowedUsers: allowedUsers ?? [],
+      displayName: null,
+      now,
+    });
+    accounts.push(created);
+    await io.write(channelPaths("slack").accounts, renderAccounts(accounts));
+    return toPublicSlackAccount(created);
+  }
+
+  patchSlackAccount(existing, {
+    appToken,
+    botToken,
+    enabled: "enabled" in input ? (input.enabled as boolean) : existing.enabled === true,
+    agentId,
+    dmPolicy:
+      (policy as SlackDmPolicy | null) ??
+      ((SLACK_DM_POLICIES as readonly string[]).includes(view?.dmPolicy ?? "")
+        ? (view?.dmPolicy as SlackDmPolicy)
+        : DEFAULT_SLACK_DM_POLICY),
+    allowedUsers: allowedUsers ?? view?.allowedUsers ?? [],
+    displayName: null,
+    now,
+  });
+  await io.write(channelPaths("slack").accounts, renderAccounts(accounts));
+  return toPublicSlackAccount(existing);
 }

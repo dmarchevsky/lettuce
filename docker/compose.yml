@@ -573,17 +573,20 @@ services:
   # attached (message-router.ts: runtime.serviceCommandTypes), so without this
   # service every channel command returns silence.
   #
-  # Opt-in, like `cloudflared`: created only when COMPOSE_PROFILES contains
-  # "telegram" (e.g. COMPOSE_PROFILES=cloudflared,telegram). Off by default
-  # because the gateway costs ~170 MiB idle. The token is what makes the
-  # Settings → Telegram section and the BFF's /api/channels routes exist
-  # (bff/src/config.ts readFeatures); the bot itself is configured there, in
-  # the files under /root/.letta/channels this container mounts. Turning the
-  # profile off later does NOT remove an existing container — `up -d` just stops
-  # managing it — so stop it explicitly:
+  # Opt-in, like `cloudflared`: created when COMPOSE_PROFILES contains either
+  # "telegram" or "slack" (e.g. COMPOSE_PROFILES=cloudflared,telegram,slack). Off
+  # by default because the gateway costs ~170 MiB idle. ONE container serves both
+  # channels: it is one process with the same three mounts, and a second copy would
+  # be a second writer to the same accounts.json. So each token decides which
+  # channel the BFF offers (bff/src/config.ts readFeatures → Settings → Channels
+  # and /api/channels/<channel>), and the gateway itself starts if either is on;
+  # the bots are configured in Settings, in the files under /root/.letta/channels
+  # this container mounts. Turning a profile off later does NOT remove an existing
+  # container — `up -d` just stops managing it — so stop it explicitly:
   #   docker compose -f docker/compose.yml --profile telegram rm -sf channel-gateway
+  #   docker compose -f docker/compose.yml --profile slack rm -sf channel-gateway
   channel-gateway:
-    profiles: ["telegram"]
+    profiles: ["telegram", "slack"]
     # Upstream's published image, used as-is — same image as the app-server.
     image: letta/letta:${LETTA_CODE_VERSION:-0.34.98}
     depends_on:
