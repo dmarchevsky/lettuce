@@ -262,6 +262,37 @@ test("the switch sends the field the BFF accepts and the row follows it", async 
   f.handle.unmount();
 });
 
+test("the version facts are rows of a titled group", async () => {
+  const f = await setup({ status: "current" });
+
+  // The same row shape Access and Sign-in use: label … value, read-only, under a
+  // name. Four of them here — signed-in, sign-in method, the version and update.
+  const rows = f.handle.all("ul.list > li.row-between.pad");
+  expect(rows.length).toBe(4);
+  for (const row of rows) {
+    expect(
+      row.closest(".pane-section")?.querySelector(".pane-section-title")?.textContent?.trim(),
+    ).toBe("This install");
+    // Not the object-row shape, which is for a list whose rows carry verbs.
+    expect(row.querySelector(".row.static")).toBeNull();
+  }
+
+  // Each row is a label and a value, in that order.
+  const pairs = rows.map((row) => {
+    const [label, value] = Array.from(row.children) as HTMLElement[];
+    return `${label?.textContent?.trim() ?? "?"} = ${value?.textContent?.replace(/\s+/g, " ").trim() ?? "?"}`;
+  });
+  expect(pairs).toEqual([
+    "Signed in as = owner@example.com",
+    "Sign-in = Password",
+    `lettuce = ${BASE.running}`,
+    "Update = up to dateCheck now",
+  ]);
+  expect(f.handle.all(".section-note").length).toBe(0);
+
+  f.handle.unmount();
+});
+
 test("a BFF that will not answer still renders the fact sheet, and says nothing about updates", async () => {
   const f = await setup({ failing: true });
   expect(f.row()).toBeNull();
