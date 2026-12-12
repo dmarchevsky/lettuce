@@ -2173,7 +2173,7 @@ try {
     // switcher opens — and at the mouse it now speaks the rail's row scale, which
     // the height check under the screenshot proves.
     await page.locator(".rail .rail-agent.active").click({ button: "right" });
-    const deskMenu = page.locator(".agent-menu");
+    const deskMenu = page.locator(".switcher-menu.floating");
     const deskItems = (await deskMenu.locator("button").allInnerTexts()).map((t) => t.trim());
     check(
       "the rail's agent menu offers the same actions",

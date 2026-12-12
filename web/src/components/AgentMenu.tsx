@@ -1,12 +1,11 @@
-import { useEffect } from "react";
-import { useBackToClose } from "../state/use-back-to-close.ts";
 import { Icon } from "./Icon.tsx";
+import { type MenuPlacement, PopoverMenu } from "./PopoverMenu.tsx";
 
 interface Props {
   agentName: string;
   pinned: boolean;
   archived: boolean;
-  /** The ⋯ button it belongs to (marked `data-agent-more`). */
+  /** The ⋯ button it belongs to. */
   anchor: DOMRect;
   /**
    * "above" in the phone switcher, whose agents sit at the bottom of the
@@ -14,7 +13,7 @@ interface Props {
    * "beside" in the rail, whose avatars are a tall narrow column — below an
    * avatar is the next agent.
    */
-  placement: "above" | "below" | "beside";
+  placement: MenuPlacement;
   onEdit: () => void;
   onTogglePin: () => void;
   onToggleArchive: () => void;
@@ -24,12 +23,12 @@ interface Props {
 
 /**
  * An agent's ⋯ menu: Edit, Pin / Unpin, Archive / Unarchive, Delete. One
- * component for the phone switcher and the desktop sidebar. Fixed to the
- * viewport rather than absolute like `ConversationMenu`: the switcher's agents
- * sit in their own scrolling box, which would clip a menu positioned inside
- * it. So it closes itself on a press anywhere else and on Back — a fixed menu
- * left open would float away from its row when the list scrolls (the caller
- * closes it on scroll).
+ * component for the phone switcher and the desktop sidebar — and, since the
+ * rail uses it too, for all three places an agent has a ⋯.
+ *
+ * Only the items live here. The box, its place on screen and everything that closes it are
+ * `PopoverMenu`'s; the caller keeps the list scrolled, because a fixed menu left over a
+ * rect that has since scrolled away floats away from its row.
  */
 export function AgentMenu({
   agentName,
@@ -43,45 +42,17 @@ export function AgentMenu({
   onDelete,
   onClose,
 }: Props) {
-  useBackToClose(onClose);
-  useEffect(() => {
-    // Presses on a ⋯ button are left to its click, which toggles.
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest(".agent-menu, [data-agent-more]")) return;
-      onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [onClose]);
-
   const pick = (action: () => void) => () => {
     onClose();
     action();
   };
-  const position =
-    placement === "above"
-      ? {
-          right: Math.max(8, window.innerWidth - anchor.right),
-          bottom: Math.max(8, window.innerHeight - anchor.top + 4),
-        }
-      : placement === "beside"
-        ? { left: anchor.right + 4, top: Math.max(8, anchor.top) }
-        : { left: Math.max(8, anchor.left), top: anchor.bottom + 4 };
 
   return (
-    <div
-      className="switcher-menu floating agent-menu"
-      role="menu"
-      aria-label={`Actions for ${agentName}`}
-      style={position}
+    <PopoverMenu
+      anchor={anchor}
+      placement={placement}
+      label={`Actions for ${agentName}`}
+      onClose={onClose}
     >
       <button type="button" role="menuitem" onClick={pick(onEdit)}>
         <Icon name="edit" /> Edit
@@ -99,6 +70,6 @@ export function AgentMenu({
       <button type="button" role="menuitem" className="danger" onClick={pick(onDelete)}>
         <Icon name="trash" /> Delete…
       </button>
-    </div>
+    </PopoverMenu>
   );
 }

@@ -27,6 +27,9 @@ function stubAgents(calls: string[]) {
   } as unknown as AgentsApi;
 }
 
+/** The menu is fixed to the viewport over the button's rect, so a mount needs one. */
+const anchor = { left: 60, right: 96, top: 100, bottom: 132 } as DOMRect;
+
 const menu = (calls: string[], onDelete: () => void) =>
   mount(
     <ConversationMenu
@@ -34,6 +37,8 @@ const menu = (calls: string[], onDelete: () => void) =>
       conversation={conversation}
       busy={false}
       guard={async (action) => void (await action())}
+      anchor={anchor}
+      placement="below"
       onDelete={onDelete}
       onClose={() => calls.push("close")}
     />,
@@ -64,6 +69,8 @@ describe("ConversationMenu", () => {
               conversation={conversation}
               busy={false}
               guard={async (action) => void (await action())}
+              anchor={anchor}
+              placement="below"
               onDelete={() => setAsked(true)}
               onClose={() => {
                 calls.push("close");

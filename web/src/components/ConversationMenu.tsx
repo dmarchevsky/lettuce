@@ -1,5 +1,6 @@
 import type { AgentsApi, ConversationSummary } from "../state/use-agents.ts";
 import { Icon } from "./Icon.tsx";
+import { type MenuPlacement, PopoverMenu } from "./PopoverMenu.tsx";
 
 interface Props {
   agents: AgentsApi;
@@ -7,6 +8,9 @@ interface Props {
   busy: boolean;
   /** Runs an action with the list's busy flag held. */
   guard: (action: () => Promise<void>) => Promise<void>;
+  /** The ⋯ button it belongs to. */
+  anchor: DOMRect;
+  placement: MenuPlacement;
   /** Ask to delete: the caller opens the confirm sheet, so one sheet serves both lists. */
   onDelete: () => void;
   onClose: () => void;
@@ -15,16 +19,33 @@ interface Props {
 /**
  * A conversation's ⋯ menu: Rename, Archive and Delete. One component for the phone
  * switcher and the desktop sidebar, so the two lists offer the same actions.
- * The caller positions it (`.switcher-menu` is absolute) and decides what
- * closes it besides picking an item.
+ *
+ * Only the items live here — the box, its place on screen and everything that closes it
+ * are `PopoverMenu`'s, so this menu behaves like the agent's: it is fixed to the
+ * viewport over the button's rect, closes on Back, Escape or a press elsewhere, and takes
+ * the keyboard as soon as it opens.
  *
  * Delete is a row like the others and never deletes by itself: it closes the menu and hands off
  * to the sheet, which is where the person sees what the deletion takes. On the phone that makes
  * the ⋯ press the only route to it — nothing about deleting a conversation is one swipe away.
  */
-export function ConversationMenu({ agents, conversation, busy, guard, onDelete, onClose }: Props) {
+export function ConversationMenu({
+  agents,
+  conversation,
+  busy,
+  guard,
+  anchor,
+  placement,
+  onDelete,
+  onClose,
+}: Props) {
   return (
-    <div className="switcher-menu" role="menu">
+    <PopoverMenu
+      anchor={anchor}
+      placement={placement}
+      label={`Actions for ${conversation.summary}`}
+      onClose={onClose}
+    >
       <button
         type="button"
         role="menuitem"
@@ -63,6 +84,6 @@ export function ConversationMenu({ agents, conversation, busy, guard, onDelete, 
       >
         <Icon name="trash" /> Delete…
       </button>
-    </div>
+    </PopoverMenu>
   );
 }

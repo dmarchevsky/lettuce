@@ -474,8 +474,9 @@ function Workspace({ status }: { status: Status }) {
       // The innermost surface owns the press. A sheet claims Escape in its own
       // handler and stops propagation, but the switcher and a ⋯ menu do not —
       // neither renders `.sheet` — so without naming them here one press would
-      // answer twice: the menu closes AND the pane underneath it closes.
-      if (document.querySelector(".sheet, .switcher, .agent-menu")) return;
+      // answer twice: the menu closes AND the pane underneath it closes. Every ⋯
+      // menu is a `.switcher-menu.floating` now, so one name covers both.
+      if (document.querySelector(".sheet, .switcher, .switcher-menu")) return;
       // A native <select> being open owns the press itself: Escape is how you put a
       // dropdown back down, and that should not close the pane holding it.
       if ((event.target as HTMLElement | null)?.tagName === "SELECT") return;

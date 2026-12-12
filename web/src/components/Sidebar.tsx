@@ -70,30 +70,15 @@ export function Sidebar({
   const [showArchived, setShowArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
+  /** The open ⋯ and the button it hangs from: the menu is fixed to the viewport now, so
+   * it needs the rect, not just which row is open. */
+  const [menuFor, setMenuFor] = useState<{ id: string; anchor: DOMRect } | null>(null);
   /** The conversation whose confirm sheet is open — a row, not an id, because the sheet quotes its title. */
   const [deleteFor, setDeleteFor] = useState<ConversationSummary | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
 
-  // An open ⋯ menu closes on Escape or a press anywhere outside it (its own
-  // button toggles it), and scrolls into view: the list clips it otherwise.
-  useEffect(() => {
-    if (!menuFor) return;
-    const row = listRef.current?.querySelector<HTMLElement>("li.menu-open");
-    row?.querySelector(".switcher-menu")?.scrollIntoView({ block: "nearest" });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuFor(null);
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (!row?.contains(event.target as Node)) setMenuFor(null);
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointer);
-    };
-  }, [menuFor]);
+  // The menu closes itself now (Escape, a press anywhere else, Back — `PopoverMenu`).
+  // The list's own job is keeping the row on screen, which the ⋯ handler does by
+  // scrolling before it reads the button's rect.
 
   // Whose list this is: the panel's own agent, or the one the rail is resting on.
   const list = preview ? preview.conversations : agents.conversations;
@@ -219,7 +204,7 @@ export function Sidebar({
           />
         </label>
 
-        <ul className="conversations" ref={listRef}>
+        <ul className="conversations">
           {preview?.loading ? (
             <li className="muted pad">Loading {preview.name}’s conversations…</li>
           ) : null}
@@ -256,7 +241,7 @@ export function Sidebar({
                   className={[
                     "conversation-row",
                     conversation.id === openId ? "active" : "",
-                    menuFor === conversation.id ? "menu-open" : "",
+                    menuFor?.id === conversation.id ? "menu-open" : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -316,23 +301,33 @@ export function Sidebar({
                         className="icon-button flat conversation-more"
                         aria-label={`More for ${conversation.summary}`}
                         aria-haspopup="menu"
-                        aria-expanded={menuFor === conversation.id}
-                        onClick={() =>
+                        aria-expanded={menuFor?.id === conversation.id}
+                        onClick={(event) => {
+                          const button = event.currentTarget;
+                          // The menu is fixed to the viewport, so the rect is read after the row is
+                          // in view: a rect taken before a scroll would leave the box over the row
+                          // it has since scrolled past.
+                          button.closest("li")?.scrollIntoView({ block: "nearest" });
+                          const anchor = button.getBoundingClientRect();
                           setMenuFor((current) =>
-                            current === conversation.id ? null : conversation.id,
-                          )
-                        }
+                            current?.id === conversation.id
+                              ? null
+                              : { id: conversation.id, anchor },
+                          );
+                        }}
                       >
                         <Icon name="more" />
                       </button>
                     </>
                   )}
-                  {menuFor === conversation.id ? (
+                  {menuFor?.id === conversation.id ? (
                     <ConversationMenu
                       agents={agents}
                       conversation={conversation}
                       busy={busy}
                       guard={guard}
+                      anchor={menuFor.anchor}
+                      placement="below"
                       onDelete={() => setDeleteFor(conversation)}
                       onClose={closeMenu}
                     />
