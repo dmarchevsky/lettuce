@@ -416,6 +416,13 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             the app&apos;s agent; the first message is what creates the row here.
           </p>
         </>
+      ) : account ? (
+        // Nothing to list is a state of its own, and the one seen first after a
+        // connect: say what makes a row instead of leaving a silent absence.
+        <p className="small pad">
+          No chats yet. A direct message, or a mention in a channel the app is installed to, opens
+          its own conversation with {agentName(account.agentId)} and shows up here.
+        </p>
       ) : null}
     </>
   );

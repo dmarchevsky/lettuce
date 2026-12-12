@@ -218,6 +218,13 @@ test("one channel, two threads: two rows, and Remove unbinds the row it sits on"
   f.handle.unmount();
 });
 
+test("a configured app with no chats says what makes one", async () => {
+  const f = await setup(account());
+  expect(f.handle.byText("No chats yet.")).not.toBeNull();
+  expect(f.handle.byText("Assistant")).not.toBeNull();
+  f.handle.unmount();
+});
+
 test("a saved app with no agent says the chats are refused", async () => {
   const f = await setup(account({ agentId: null }));
   expect(f.handle.byText("every chat that finds this app is refused")).not.toBeNull();
