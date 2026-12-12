@@ -217,6 +217,12 @@ first and now every one of the fourteen follows (`settings-sections` spec):
   **`.section-copy`** prose directly under the title, then its rows. `.pane-section` carries the hairline
   between groups; the first has none. Every group is named, including in a section with one group; a field
   with no heading above it is the failure mode this rule exists to stop.
+- **A hairline means a boundary, never a row's trim.** One rule between two groups, one rule between the rows
+  of one `ul.list`, and **no rule under a group's last row** — the next group's rule *is* that line, and
+  drawing both is the double the eye reads as a mistake. Two bars stacked above one body (the phone's chips
+  over a section's own bar) rule once between them (`nav:has(+ .pane-bar)`); a status line is a bar — a left
+  rule and a tint, never a box. `scripts/ui-check.ts` `doubledRules()` measures a pane's rules and fails the
+  run when two of them meet across one gap.
 - **Rows, one kind per job**: a switch or pick-many row is `ToggleRow`/`MenuRow` in a `.menu-list`; a typed
   control is `label.field` with its hint as **`.field-help`** (not a paragraph of the group); a read-only
   fact is `ul.list > li.row-between.pad`; a row naming an object with verbs is `li` + `.row.static` with

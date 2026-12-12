@@ -388,38 +388,38 @@ export function TelegramSection({ session }: { session: SessionApi }) {
           <p className="pane-section-title">
             Chats<span className="count">{status.routes.length}</span>
           </p>
-          <div className="pad-x">
-            <ul className="menu-list">
-              {status.routes.map((route) => (
-                <li key={`${route.chatId}`}>
-                  <div className="menu-row">
-                    <span className="menu-row-text">
-                      <span className="menu-row-title">
-                        Chat <span className="mono">{route.chatId}</span>
-                        {!route.enabled ? " (disabled)" : ""}
-                      </span>
-                      <span className="menu-row-desc">
-                        {agentName(agents, route.agentId)} · {conversationLabel(route)}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="button ghost compact"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(
-                          () => removeTelegramRoute(route.chatId),
-                          "Unbound — messages from that chat stop reaching the agent.",
-                        )
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {/* A bound chat is an object with one verb, so it is the divided object row the
+              MCP list uses — not a plate, which would sit undivided among ruled rows. */}
+          <ul className="list">
+            {status.routes.map((route) => (
+              <li key={`${route.chatId}`}>
+                <div className="row static">
+                  <span className="grow-text">
+                    <strong>
+                      Chat <span className="mono">{route.chatId}</span>
+                      {!route.enabled ? " (disabled)" : ""}
+                    </strong>
+                    <div className="muted small">
+                      {agentName(agents, route.agentId)} · {conversationLabel(route)}
+                    </div>
+                  </span>
+                  <button
+                    type="button"
+                    className="link danger"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => removeTelegramRoute(route.chatId),
+                        "Unbound — messages from that chat stop reaching the agent.",
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
     </>

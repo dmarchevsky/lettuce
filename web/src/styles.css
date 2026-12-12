@@ -3158,9 +3158,10 @@ pre.git-message {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
-  margin: var(--space-2) 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  margin: var(--space-2) var(--space-3) 0;
+  padding: var(--space-1_5) 9px;
+  /* The same shape as `.pane-status`: a faint field and a left rule that carries the
+     tone. A full box read as a second divider under the bar above it. */
   border-left: 2px solid var(--border);
   background: var(--surface);
 }
@@ -3633,6 +3634,12 @@ p.warning code,
 .pane-bar.section-tabs {
   padding: var(--space-2_5) var(--space-3);
 }
+/* A phone puts the section switcher above the section's own bar. Two bars, two rules,
+   one thumb-high band of nothing between them: the switcher keeps the boundary, the bar
+   it leans on stops drawing a second one. */
+.settings-pane nav:has(+ .pane-bar) .section-tabs {
+  border-bottom: 0;
+}
 /* Tools: a family's chip is its on/off box and its name, welded into one pill so the
    box reads as part of the chip and not as a third chip. The box is a `<button
    role="checkbox">` — nothing in the app uses a platform checkbox — and it draws its own
@@ -3746,6 +3753,13 @@ p.warning code,
 }
 .list > li {
   border-bottom: 1px solid var(--border);
+}
+/* A hairline belongs to the boundary, not to the row that happens to sit on it: the
+   group's own rule below is already that boundary, so the last row of a group's list
+   must not draw a second one a hair's breadth above it. */
+.pane-section .list > li:last-child,
+.settings-pane > .list > li:last-child {
+  border-bottom: 0;
 }
 .list.compact > li {
   padding: var(--pad-row-y) var(--pad-row-x);

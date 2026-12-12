@@ -134,6 +134,30 @@ test("the grant line is the status line", async () => {
   f.handle.unmount();
 });
 
+test("the grant's live levels are the fact rows of the group they describe", async () => {
+  const f = await setup();
+
+  // What is in force right now is a read-only fact per service, so it is the divided
+  // fact-row shape every other section uses — not a plain bullet list among them.
+  const rows = f.handle.all("ul.list > li.row-between.pad");
+  expect(rows.map((el) => (el.textContent ?? "").trim())).toEqual([
+    "GmailRead mail",
+    "CalendarOff",
+    "TasksOff",
+    "ContactsOff",
+  ]);
+  expect(f.groupOf(rows[0] as HTMLElement)).toBe("Access");
+
+  // And the section reports one line above its groups: the tools answer belongs under
+  // the title it answers for, so two tinted bands never stack on the group's rule.
+  const bands = f.handle.all(".pane-status");
+  expect(bands.length).toBe(2);
+  expect(bands[0]?.parentElement).toBe(f.handle.el);
+  expect(f.groupOf(bands[1] as HTMLElement)).toBe("Access");
+
+  f.handle.unmount();
+});
+
 test("the recipient list sits with the levels it limits", async () => {
   // A sending level is what makes the list mean something, so the fixture drafts one.
   const sending = {

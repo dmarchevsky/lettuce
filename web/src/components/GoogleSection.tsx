@@ -267,11 +267,6 @@ export function GoogleSection() {
             : "agents have no access"}
         </p>
       )}
-      {nativeTools ? (
-        <p className="pane-status" role="status">
-          {describeGoogleTools(nativeTools.google)}
-        </p>
-      ) : null}
       {settings.needsReconnect && !settings.grant?.lostAt ? (
         <p className="warning small" role="alert">
           The token does not cover everything chosen below
@@ -282,6 +277,13 @@ export function GoogleSection() {
 
       <section className="pane-section">
         <p className="pane-section-title">Access</p>
+        {/* What the levels add up to right now is this group's answer, so it is said here
+            rather than stacked as a second band above the group's rule. */}
+        {nativeTools ? (
+          <p className="pane-status" role="status">
+            {describeGoogleTools(nativeTools.google)}
+          </p>
+        ) : null}
         <p className="section-copy">
           Lets every agent — chats, crons and Telegram alike — use Gmail, Calendar, Tasks and
           Contacts as one Google account, at the access levels set below.
@@ -300,10 +302,11 @@ export function GoogleSection() {
         )}
         <div className="pad-x">
           {settings.grant ? (
-            <ul className="small muted">
+            <ul className="list">
               {GOOGLE_SERVICES.map((service) => (
-                <li key={service}>
-                  {SERVICE_LABELS[service]}: {levelLabel(service, settings.effective[service])}
+                <li className="row-between pad" key={service}>
+                  <span className="muted">{SERVICE_LABELS[service]}</span>
+                  <span>{levelLabel(service, settings.effective[service])}</span>
                 </li>
               ))}
             </ul>

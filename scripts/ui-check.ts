@@ -216,6 +216,41 @@ function watchPage(page: Page): void {
  * bar is cut in half. Only `auto`/`scroll` rescue an overflowing element;
  * `hidden` is precisely the bug being looked for.
  */
+async function doubledRules(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const pane = document.querySelector(".settings-pane");
+    if (!pane) return [];
+    const found: { y: number; kind: string; what: string }[] = [];
+    for (const el of pane.querySelectorAll("*")) {
+      if (el.matches("button, input, textarea, select, .menu-row, .field, pre")) continue;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.width < 4) continue;
+      const kind = el.matches(".pane-section")
+        ? "group"
+        : el.tagName === "LI"
+          ? "row"
+          : el.matches(".pane-bar")
+            ? "bar"
+            : "other";
+      const what = `${kind} ${String(el.className || el.tagName).slice(0, 28)}`;
+      if (parseFloat(cs.borderTopWidth) === 1) found.push({ y: r.top, kind, what });
+      if (parseFloat(cs.borderBottomWidth) === 1) found.push({ y: r.bottom, kind, what });
+    }
+    found.sort((a, b) => a.y - b.y);
+    const bad: string[] = [];
+    for (let i = 1; i < found.length; i++) {
+      const below = found[i]!;
+      const above = found[i - 1]!;
+      const gap = below.y - above.y;
+      const pair = `${above.kind}/${below.kind}`;
+      if (gap <= 44 && pair !== "row/row" && !pair.includes("other"))
+        bad.push(`${above.what} ⹂ ${below.what} (${gap.toFixed(0)}px apart)`);
+    }
+    return bad;
+  });
+}
+
 async function overflow(page: Page): Promise<{ clientWidth: number; clipped: string[] }> {
   return page.evaluate(() => {
     const root = document.documentElement;
@@ -1844,8 +1879,17 @@ try {
       chipsFit,
     );
     await shot(page, "phone-settings");
+    const phoneBoundaries: Record<string, string[]> = {
+      providers: await doubledRules(page),
+    };
     await page.locator('.settings-pane .section-tabs button:text-is("MCP")').click();
     await page.waitForTimeout(700);
+    phoneBoundaries.mcp = await doubledRules(page);
+    check(
+      "a phone draws one rule under the section switcher, not two",
+      Object.values(phoneBoundaries).every((found) => found.length === 0),
+      phoneBoundaries,
+    );
     check(
       "a chip opens its section",
       (await page.locator(".settings-pane .section-tabs button.active").innerText()) === "MCP" &&
@@ -3199,12 +3243,21 @@ try {
       await page.locator(`nav.rail.rail-settings .rail-section:text-is("${word}")`).click();
       await page.waitForTimeout(700);
     };
+    // A phone stacks the section switcher over the section's own bar, so this is the
+    // width where two bars mean two rules unless the grammar says one.
+    const boundaries: Record<string, string[]> = {};
     for (const word of expectedRail) {
       await openSection(word);
       conventions[`Settings/${word}`] = await scan();
+      boundaries[word] = await doubledRules(page);
       const box = await overflow(page);
       check(`${word} has nothing clipped`, box.clipped.length === 0, box);
     }
+    check(
+      "no section draws one boundary twice (a rule may not meet a rule)",
+      Object.values(boundaries).every((found) => found.length === 0),
+      boundaries,
+    );
     const offenders = Object.entries(conventions).filter(
       ([, found]) => found.checkboxes > 0 || found.uppercase.length > 0,
     );
