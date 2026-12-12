@@ -32,8 +32,8 @@ export function ChannelsSection({
   return (
     <>
       <p className="muted small pad">
-        The place the assistant answers from without opening this app. Each one is here only when its
-        compose token is on; what you save writes the gateway&apos;s own state files, so{" "}
+        The place the assistant answers from without opening this app. Each one is here only when
+        its compose token is on; what you save writes the gateway&apos;s own state files, so{" "}
         <code>letta channels</code> inside the gateway container and this screen are the same truth.
       </p>
 

@@ -6,8 +6,8 @@
  * agent. As in the Telegram half, the fake `fetch` is the whole seam.
  */
 import { afterEach, expect, test } from "bun:test";
-import type { SessionApi } from "../state/use-session.ts";
 import type { SlackAccount, SlackStatus } from "../lib/channels.ts";
+import type { SessionApi } from "../state/use-session.ts";
 import { click, mount, pick, settle, type } from "../test/harness.tsx";
 import { SlackChannelCard } from "./SlackChannelCard.tsx";
 
@@ -102,7 +102,10 @@ test("the first save waits for both tokens and an agent, and asks for nothing be
   expect(save?.textContent?.trim()).toBe("Save & connect");
   expect(save?.disabled).toBe(true);
 
-  await pick(f.field("This app speaks for").querySelector("select") as HTMLSelectElement, "agent-1");
+  await pick(
+    f.field("This app speaks for").querySelector("select") as HTMLSelectElement,
+    "agent-1",
+  );
   await click(f.save()!);
   await settle();
   expect(f.puts.length).toBe(1);
@@ -147,7 +150,10 @@ test("a refused save keeps what was typed", async () => {
   const f = await setup(null, { failSave: true });
   await type(f.field("App token").querySelector("input") as HTMLInputElement, "xapp-1-aaa");
   await type(f.field("Bot token").querySelector("input") as HTMLInputElement, "xoxb-1-bbb");
-  await pick(f.field("This app speaks for").querySelector("select") as HTMLSelectElement, "agent-1");
+  await pick(
+    f.field("This app speaks for").querySelector("select") as HTMLSelectElement,
+    "agent-1",
+  );
   await click(f.save()!);
   await settle();
   expect(f.puts).toEqual([]);

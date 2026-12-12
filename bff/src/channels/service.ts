@@ -34,8 +34,8 @@
 import { randomUUID } from "node:crypto";
 import {
   accountView,
-  channelPaths,
   type ChannelId,
+  channelPaths,
   createSlackAccount,
   createTelegramAccount,
   DEFAULT_SLACK_DM_POLICY,
@@ -53,9 +53,9 @@ import {
   renderPairing,
   renderRoutes,
   SLACK_DM_POLICIES,
-  slackAccountView,
   type SlackAccountSummary,
   type SlackDmPolicy,
+  slackAccountView,
   TELEGRAM_PAIRING_PATH,
   TELEGRAM_ROUTING_PATH,
   type TelegramAccountSummary,
@@ -466,7 +466,10 @@ export async function saveSlackAccount(
   }
   let allowedUsers: string[] | null = null;
   if (input.allowedUsers !== undefined) {
-    if (!Array.isArray(input.allowedUsers) || input.allowedUsers.some((v) => typeof v !== "string")) {
+    if (
+      !Array.isArray(input.allowedUsers) ||
+      input.allowedUsers.some((v) => typeof v !== "string")
+    ) {
       throw new InvalidTelegramRequestError("allowedUsers must be a list of Slack member ids");
     }
     allowedUsers = (input.allowedUsers as string[])

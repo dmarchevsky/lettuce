@@ -68,7 +68,8 @@ export function registerChannelRoutes<Env extends RouteEnv>(
    */
   const gate = (c: Context<Env>, raw: string | undefined): Gate => {
     if (!isChannelId(raw)) return { error: c.text("No such channel", 404) };
-    if (!channelEnabled(raw)) return { error: c.text(`${LABELS[raw]} is off: COMPOSE_PROFILES`, 404) };
+    if (!channelEnabled(raw))
+      return { error: c.text(`${LABELS[raw]} is off: COMPOSE_PROFILES`, 404) };
     if (!isReady()) return { error: c.text("App-server is not connected", 503) };
     return { channel: raw };
   };

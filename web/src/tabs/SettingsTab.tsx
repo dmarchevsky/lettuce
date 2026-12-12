@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AboutSection } from "../components/AboutSection.tsx";
 import { AccessSection } from "../components/AccessSection.tsx";
+import { ChannelsSection } from "../components/ChannelsSection.tsx";
 import { ClaudeSection } from "../components/ClaudeSection.tsx";
 import { CodexSection } from "../components/CodexSection.tsx";
 import { GoogleSection } from "../components/GoogleSection.tsx";
@@ -12,7 +13,6 @@ import { ProvidersSection } from "../components/ProvidersSection.tsx";
 import { Segmented } from "../components/Segmented.tsx";
 import { SignInSection } from "../components/SignInSection.tsx";
 import { GlobalSkills } from "../components/SkillsSections.tsx";
-import { ChannelsSection } from "../components/ChannelsSection.tsx";
 import { WebToolsSection } from "../components/WebToolsSection.tsx";
 import type { FeatureFlags } from "../lib/features.ts";
 import type { Component } from "../lib/protocol.ts";

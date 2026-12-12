@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   fetchSlackStatus,
   removeChannelRoute,
-  saveSlackAccount,
   type SlackStatus,
+  saveSlackAccount,
 } from "../lib/channels.ts";
 import {
   type AgentSummary,
@@ -207,8 +207,8 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
         />
         {!account ? (
           <span className="muted small">
-            From the Slack app&apos;s Socket Mode settings. Saved to the gateway&apos;s state; the UI
-            never shows it back.
+            From the Slack app&apos;s Socket Mode settings. Saved to the gateway&apos;s state; the
+            UI never shows it back.
           </span>
         ) : null}
       </label>
@@ -286,9 +286,9 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
   return (
     <>
       <p className="muted small pad">
-        One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and no
-        new sign-in route. Slack has no pairing codes: the app speaks for <em>one agent</em>, and a
-        workspace member reaches it only if you allow them.
+        One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and
+        no new sign-in route. Slack has no pairing codes: the app speaks for <em>one agent</em>, and
+        a workspace member reaches it only if you allow them.
       </p>
 
       {account ? (
@@ -361,8 +361,8 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
 
       {!account ? (
         <p className="small pad">
-          Save it with both tokens and an agent, then message the app: the first message opens its own
-          conversation, and it appears under Chats below.
+          Save it with both tokens and an agent, then message the app: the first message opens its
+          own conversation, and it appears under Chats below.
         </p>
       ) : null}
 
@@ -402,8 +402,8 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             </ul>
           </div>
           <p className="small pad">
-            A direct message, or a channel that mentions the app, opens its own conversation with the
-            app&apos;s agent; the first message is what creates the row here.
+            A direct message, or a channel that mentions the app, opens its own conversation with
+            the app&apos;s agent; the first message is what creates the row here.
           </p>
         </>
       ) : null}

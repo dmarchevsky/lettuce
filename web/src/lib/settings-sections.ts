@@ -124,7 +124,12 @@ export function visibleGroups(features?: FeatureFlags) {
     ...group,
     sections: group.sections.filter((section) => {
       const feature = SECTION_FEATURE[section.id];
-      return !feature || (Array.isArray(feature) ? feature : [feature]).some((name) => featureEnabled(features, name));
+      return (
+        !feature ||
+        (Array.isArray(feature) ? feature : [feature]).some((name) =>
+          featureEnabled(features, name),
+        )
+      );
     }),
   })).filter((group) => group.sections.length > 0);
 }

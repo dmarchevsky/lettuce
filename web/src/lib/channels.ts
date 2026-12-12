@@ -150,10 +150,7 @@ export async function ignoreTelegramPairing(code: string): Promise<void> {
 }
 
 /** Unbind a chat. Both channels: the chat id is theirs, the verb is the same. */
-export async function removeChannelRoute(
-  channel: ChannelName,
-  chatId: string,
-): Promise<void> {
+export async function removeChannelRoute(channel: ChannelName, chatId: string): Promise<void> {
   await ok(
     await fetch(`/api/channels/${channel}/routes?chatId=${encodeURIComponent(chatId)}`, {
       method: "DELETE",
