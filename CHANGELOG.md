@@ -5,7 +5,27 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.59.0-letta_0.34.98] - 2026-12-12
+
+### Added
+- **The design catalog now shows every window type**, one specimen each with the rule it follows, so a new
+  screen has something to match instead of a neighbour to copy.
+
 ### Changed
+- **Every confirmation is a sheet, not the browser's dialog**: deletes, discards and stops all read the same
+  way — a title, what is at stake, and Cancel beside the danger verb.
+- **Every `...` menu behaves like one menu**: Escape, a click outside or the Back button closes it, arrow keys
+  drive it without the mouse, and focus goes back where it came from.
+- **One switch control for the two-view panes**: Memory's Tree/Graph, the file editor's Preview/Edit, an
+  avatar's Glyph/Image and the Agent and Settings chip rows are now the same control at one size.
+- **A Settings section saves when you change it**: the ones that apply at once say so in a line, and the ones
+  that do not show their Save only while something is still unsaved.
+- **A window takes the width its content wants**: pickers, forms and editors are the wide panel; a yes/no
+  notice stays the narrow one.
+- **A sheet footer has one shape**: a spare verb at the far left, Cancel as the ghost, the one filled action
+  on the right; a live subagent's transcript puts its Stop where the spare verb goes.
+- **Panes got the chrome Settings has**: Files, Tasks and Runs name themselves on a wide screen, Files can be
+  re-read without leaving the pane, and an empty or failing pane says it the same way everywhere.
 - **The playbook learned 31 lessons its own flows kept re-paying.** Most were reflections a flow hit again after
   being told once — some a dozen times; the rest had been filed and never acted on. They cover the release tail
   that could not be closed on a docs-only or down-stack flow (so flows died mid-finish), claims a review fix
