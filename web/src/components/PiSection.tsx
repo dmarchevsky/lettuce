@@ -551,12 +551,7 @@ export function PiSection() {
               with nothing unsaved there is no press to offer (the Codex and Claude
               sections, and the rulebook in `lettuce-ui-conventions`, say the same). */}
           {dirty ? (
-            <button
-              type="button"
-              className="button"
-              disabled={saving}
-              onClick={() => void save()}
-            >
+            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
               {saving ? "Saving…" : "Save"}
             </button>
           ) : null}
