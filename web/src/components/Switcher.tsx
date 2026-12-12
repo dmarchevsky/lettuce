@@ -31,9 +31,9 @@ interface Props {
 export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: Props) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [menuFor, setMenuFor] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const [menuFor, setMenuFor] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   /** An agent's ⋯ menu, with the button it hangs from. */
-  const [agentMenu, setAgentMenu] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const [agentMenu, setAgentMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [deleting, setDeleting] = useState<AgentSummary | null>(null);
   /** The conversation whose confirm sheet is open (a row, so the sheet can quote its title). */
   const [deletingConversation, setDeletingConversation] = useState<ConversationSummary | null>(
@@ -47,8 +47,9 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
   const [busy, setBusy] = useState(false);
   // Back closes an open ⋯ menu first, then the switcher — never the app.
   useBackToClose(onClose);
-  // An open ⋯ menu closes itself on Back, Escape and presses elsewhere
-  // (`PopoverMenu`); the Escape below only must not close the switcher too.
+  // An open ⋯ menu closes itself on Back, Escape and presses elsewhere (`PopoverMenu`);
+  // the Escape ordering below is what stops one Escape from closing the menu *and* the
+  // switcher: the menu claims the key first, the switcher only gets the next one.
   const [switchedTo, setSwitchedTo] = useState<string | null>(null);
 
   const stats = useAgentStats(session.request, agents.agents, true);
@@ -194,12 +195,13 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
                       aria-expanded={menuFor?.id === conversation.id}
                       onClick={(event) => {
                         const button = event.currentTarget;
-                        // Same reason as the rail's ⋯: the menu is fixed, so the rect is
-                        // read after the card is in view.
+                        // Same reason as the rail's ⋯: the menu is fixed, so the caller
+                        // scrolls the card in view and hands over the button to measure.
                         button.closest(".switcher-card")?.scrollIntoView({ block: "nearest" });
-                        const anchor = button.getBoundingClientRect();
                         setMenuFor((current) =>
-                          current?.id === conversation.id ? null : { id: conversation.id, anchor },
+                          current?.id === conversation.id
+                            ? null
+                            : { id: conversation.id, anchor: button },
                         );
                       }}
                     >
@@ -316,10 +318,11 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
                     aria-haspopup="menu"
                     aria-expanded={agentMenu?.id === agent.id}
                     onClick={(event) => {
-                      const anchor = event.currentTarget.getBoundingClientRect();
                       setMenuFor(null);
                       setAgentMenu((current) =>
-                        current?.id === agent.id ? null : { id: agent.id, anchor },
+                        current?.id === agent.id
+                          ? null
+                          : { id: agent.id, anchor: event.currentTarget },
                       );
                     }}
                   >

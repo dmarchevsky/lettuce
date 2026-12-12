@@ -70,9 +70,9 @@ export function Sidebar({
   const [showArchived, setShowArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
-  /** The open ⋯ and the button it hangs from: the menu is fixed to the viewport now, so
+  /** The ⋯ and the button it hangs from: the menu is fixed to the viewport now, so
    * it needs the rect, not just which row is open. */
-  const [menuFor, setMenuFor] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const [menuFor, setMenuFor] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   /** The conversation whose confirm sheet is open — a row, not an id, because the sheet quotes its title. */
   const [deleteFor, setDeleteFor] = useState<ConversationSummary | null>(null);
 
@@ -204,7 +204,9 @@ export function Sidebar({
           />
         </label>
 
-        <ul className="conversations">
+        {/* The mirror of the switcher's list and the rail's: the menu is fixed, so a wheel
+            over this list would leave it hanging over whatever row came under it. */}
+        <ul className="conversations" onScroll={closeMenu}>
           {preview?.loading ? (
             <li className="muted pad">Loading {preview.name}’s conversations…</li>
           ) : null}
@@ -304,15 +306,14 @@ export function Sidebar({
                         aria-expanded={menuFor?.id === conversation.id}
                         onClick={(event) => {
                           const button = event.currentTarget;
-                          // The menu is fixed to the viewport, so the rect is read after the row is
-                          // in view: a rect taken before a scroll would leave the box over the row
-                          // it has since scrolled past.
+                          // The menu is fixed to the viewport, so the caller keeps the row
+                          // in view and hands over the button itself: the menu measures it
+                          // when it is laid out, never from a rect taken before the scroll.
                           button.closest("li")?.scrollIntoView({ block: "nearest" });
-                          const anchor = button.getBoundingClientRect();
                           setMenuFor((current) =>
                             current?.id === conversation.id
                               ? null
-                              : { id: conversation.id, anchor },
+                              : { id: conversation.id, anchor: button },
                           );
                         }}
                       >

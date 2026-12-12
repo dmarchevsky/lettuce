@@ -127,17 +127,21 @@ export function SettingsPane({
       {/* The phone has no rail, so the sections live here as chips — the Agent tab's
           treatment, for the same reason: a list you had to back out of to reach the
           next section cost a tap per visit. On desktop the rail IS the section list,
-          and a second copy beside it is the drift this pane used to carry. */}
+          and a second copy beside it is the drift this pane used to carry. The `nav` is
+          the landmark these chips had before they became the one `Segmented`, and it is
+          named out here rather than on the group: `role="group"` on a `nav` would erase
+          the landmark it is meant to keep. */}
       {wide ? null : (
-        <Segmented
-          className="pane-bar section-tabs"
-          label="Settings sections"
-          value={section}
-          options={visibleGroups(features)
-            .flatMap((group) => group.sections)
-            .map((item) => ({ value: item.id, label: item.short }))}
-          onChange={onPick}
-        />
+        <nav aria-label="Settings sections">
+          <Segmented
+            className="pane-bar section-tabs"
+            value={section}
+            options={visibleGroups(features)
+              .flatMap((group) => group.sections)
+              .map((item) => ({ value: item.id, label: item.short }))}
+            onChange={onPick}
+          />
+        </nav>
       )}
 
       {/* The section's own name, because the chips are abbreviated and the rail's word

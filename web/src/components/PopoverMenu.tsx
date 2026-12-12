@@ -3,7 +3,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { useBackToClose } from "../state/use-back-to-close.ts";
 
@@ -16,8 +18,13 @@ import { useBackToClose } from "../state/use-back-to-close.ts";
 export type MenuPlacement = "above" | "below" | "beside";
 
 interface Props {
-  /** The ⋯ button's rect, read by the caller at the moment it opens the menu. */
-  anchor: DOMRect;
+  /**
+   * The ⋯ button the box hangs from. The element rather than its rect: the list it lives
+   * in can scroll after the menu opened, and a box placed from a rect captured at press
+   * time would then float over the wrong row — and its outside-press hit-test, reading
+   * the same stale rect, would swallow the press meant for whatever row is under it.
+   */
+  anchor: HTMLElement;
   placement: MenuPlacement;
   /** Names the menu out loud: "Actions for Grove". */
   label: string;
@@ -33,7 +40,11 @@ const GAP = 4;
  * the number to know in advance whether it would run off the right edge. */
 const MAX_WIDTH = 260;
 
-function styleFor(anchor: DOMRect, placement: MenuPlacement): CSSProperties {
+/** The box on its first frame, before the anchor has been measured: laid out (so its own
+ * height is known to the flip below) but not painted anywhere wrong. */
+const UNMEASURED: CSSProperties = { visibility: "hidden" };
+
+function styleFor(anchor: DOMRect, placement: MenuPlacement, boxHeight: number): CSSProperties {
   if (placement === "above") {
     return {
       right: Math.max(EDGE, window.innerWidth - anchor.right),
@@ -43,15 +54,32 @@ function styleFor(anchor: DOMRect, placement: MenuPlacement): CSSProperties {
   if (placement === "beside") {
     return { left: anchor.right + GAP, right: "auto", top: Math.max(EDGE, anchor.top) };
   }
+
+  // Horizontal: a row's ⋯ sits at the row's right edge, so in a narrow column a box
+  // hanging from its left would run past the viewport — hang it from the right instead.
   const left = Math.max(EDGE, anchor.left);
-  if (left + MAX_WIDTH > window.innerWidth - EDGE) {
-    // A row's ⋯ sits at the row's right edge, so in a narrow column a box hanging from
-    // its left runs past the viewport. Hang it from the right edge instead.
-    return { right: Math.max(EDGE, window.innerWidth - anchor.right), top: anchor.bottom + GAP };
-  }
-  // `.switcher-menu` anchors itself to its container's right edge; a box positioned by
-  // its left has to say that any right is not wanted.
-  return { left, right: "auto", top: anchor.bottom + GAP };
+  const fromLeft = left + MAX_WIDTH <= window.innerWidth - EDGE;
+  const horizontal: CSSProperties = fromLeft
+    ? // `.switcher-menu` anchors itself to its container's right edge; a box positioned
+      // by its left has to say that any right is not wanted.
+      { left, right: "auto" }
+    : { right: Math.max(EDGE, window.innerWidth - anchor.right) };
+
+  // Vertical, one deliberate decision rather than a layout engine: a row near the bottom
+  // of a short list would hang its whole menu off-screen, and the last item — Delete… —
+  // would be unreachable. So when the box does not fit under the button and there is
+  // more room above it, it opens upward instead.
+  const roomBelow = window.innerHeight - anchor.bottom - GAP - EDGE;
+  const roomAbove = anchor.top - GAP - EDGE;
+  const flipUp = boxHeight > roomBelow && roomAbove > roomBelow && roomAbove > 0;
+  if (flipUp)
+    return { ...horizontal, bottom: Math.max(EDGE, window.innerHeight - anchor.top + GAP) };
+  return { ...horizontal, top: anchor.bottom + GAP };
+}
+
+/** Is this viewport point inside that rect? */
+function inside(rect: DOMRect, x: number, y: number): boolean {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
 /** The movable items, in order: a disabled row is not one (it cannot take focus). */
@@ -64,19 +92,30 @@ function itemsOf(box: HTMLElement | null): HTMLButtonElement[] {
  * A ⋯ menu: the anchored box, and everything about closing it and driving it.
  *
  * One shell for both menus the app has, so neither re-decides how a menu closes: it is
- * fixed to the viewport over the `anchor` rect (clamped inside the viewport), it closes on
- * Back, on Escape and on a press anywhere else, it takes focus on its first item, and the
- * arrows move that focus. Callers bring items and callbacks only, and read the button's
- * rect when they open — the caller keeps the row in view, the same way it did before.
+ * fixed to the viewport against the `anchor` button (clamped inside the viewport), it
+ * closes on Back, on Escape and on a press anywhere else, it takes focus on its first
+ * item and gives it back to the button when it goes away, and the arrows move that focus.
+ * Callers bring items and callbacks only, and close the menu when their list scrolls —
+ * a box fixed to a button that has scrolled out of the list is fixed to nothing.
  *
  * Fixed rather than absolute because every list a ⋯ lives in scrolls, and a menu
- * positioned inside one is clipped by it. That is also the caller's one remaining job: a
- * box fixed to a rect is fixed to where that rect *was*, so it is the caller's scroll that
- * has to happen before the rect is read.
+ * positioned inside one is clipped by it.
  */
 export function PopoverMenu({ anchor, placement, label, onClose, children }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  /** The anchor's rect as measured on the frame the box was laid out — the same numbers
+   * the box was placed by, and the ones the hit-test below answers to. */
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  /** The box's own height, read in the same layout pass as `rect`; the flip needs it. */
+  const boxHeight = useRef(0);
   useBackToClose(onClose);
+
+  useLayoutEffect(() => {
+    // Measured here, not at press time: the caller has scrolled its row into view by now,
+    // and this runs before the browser paints, so the box never shows at the wrong place.
+    boxHeight.current = box.current?.offsetHeight ?? 0;
+    setRect(anchor.getBoundingClientRect());
+  }, [anchor]);
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -85,13 +124,7 @@ export function PopoverMenu({ anchor, placement, label, onClose, children }: Pro
       if (target && box.current?.contains(target)) return;
       // A press on the button that opened this one is the caller's toggle, which closes
       // it; closing here too would answer the same press twice and put the menu back up.
-      if (
-        event.clientX >= anchor.left &&
-        event.clientX <= anchor.right &&
-        event.clientY >= anchor.top &&
-        event.clientY <= anchor.bottom
-      )
-        return;
+      if (rect && (anchor.contains(target) || inside(rect, event.clientX, event.clientY))) return;
       onClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -103,12 +136,23 @@ export function PopoverMenu({ anchor, placement, label, onClose, children }: Pro
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [onClose, anchor]);
+  }, [onClose, rect, anchor]);
 
-  // `role="menu"` promises the arrows, and the arrows start from an item.
-  useEffect(() => {
-    itemsOf(box.current)[0]?.focus();
-  }, []);
+  // `role="menu"` promises the arrows, and the arrows start from an item. A layout effect,
+  // both halves: on the way out the box is still in the document, so the focus it is
+  // holding is still its own — by the time a passive cleanup runs, a removed focused node
+  // has already dropped focus to `<body>` and there is nothing left to read.
+  useLayoutEffect(() => {
+    const node = box.current;
+    itemsOf(node)[0]?.focus();
+    return () => {
+      // Focus came here on open, so it goes back where it came from: an Escape that left
+      // it on `<body>` would make the next Tab start over at the top of the document.
+      // Only when the menu still had it — a tap elsewhere has already taken it somewhere
+      // on purpose.
+      if (node?.contains(document.activeElement)) anchor.focus();
+    };
+  }, [anchor]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = itemsOf(box.current);
@@ -130,7 +174,7 @@ export function PopoverMenu({ anchor, placement, label, onClose, children }: Pro
       role="menu"
       aria-label={label}
       ref={box}
-      style={styleFor(anchor, placement)}
+      style={rect ? styleFor(rect, placement, boxHeight.current) : UNMEASURED}
       onKeyDown={onKeyDown}
     >
       {children}

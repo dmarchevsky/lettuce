@@ -100,7 +100,7 @@ export function NavRail({
   onEditAgent,
   onNewAgent,
 }: Props) {
-  const [menu, setMenu] = useState<{ agent: AgentSummary; anchor: DOMRect } | null>(null);
+  const [menu, setMenu] = useState<{ agent: AgentSummary; anchor: HTMLElement } | null>(null);
   const [deleting, setDeleting] = useState<AgentSummary | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -292,7 +292,7 @@ export function NavRail({
               onPointerLeave={leaveAvatar}
               onContextMenu={(event) => {
                 event.preventDefault();
-                setMenu({ agent, anchor: event.currentTarget.getBoundingClientRect() });
+                setMenu({ agent, anchor: event.currentTarget });
               }}
             >
               <AgentAvatar agentId={agent.id} name={agent.name} pref={agents.avatars[agent.id]}>
@@ -321,8 +321,9 @@ export function NavRail({
               aria-haspopup="menu"
               aria-expanded={menu?.agent.id === agent.id}
               onClick={(event) => {
-                const anchor = event.currentTarget.getBoundingClientRect();
-                setMenu((current) => (current?.agent.id === agent.id ? null : { agent, anchor }));
+                setMenu((current) =>
+                  current?.agent.id === agent.id ? null : { agent, anchor: event.currentTarget },
+                );
               }}
             >
               <Icon name="more" />

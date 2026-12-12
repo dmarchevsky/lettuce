@@ -5,8 +5,8 @@ interface Props {
   agentName: string;
   pinned: boolean;
   archived: boolean;
-  /** The ⋯ button it belongs to. */
-  anchor: DOMRect;
+  /** The ⋯ button it belongs to; the menu measures it when it is laid out. */
+  anchor: HTMLElement;
   /**
    * "above" in the phone switcher, whose agents sit at the bottom of the
    * screen; "below" in the desktop sidebar, where the button is at the top;
@@ -28,7 +28,7 @@ interface Props {
  *
  * Only the items live here. The box, its place on screen and everything that closes it are
  * `PopoverMenu`'s; the caller keeps the list scrolled, because a fixed menu left over a
- * rect that has since scrolled away floats away from its row.
+ * button that has scrolled away floats away from its row.
  */
 export function AgentMenu({
   agentName,

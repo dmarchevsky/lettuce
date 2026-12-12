@@ -8,8 +8,8 @@ interface Props {
   busy: boolean;
   /** Runs an action with the list's busy flag held. */
   guard: (action: () => Promise<void>) => Promise<void>;
-  /** The ⋯ button it belongs to. */
-  anchor: DOMRect;
+  /** The ⋯ button it belongs to; the menu measures it when it is laid out. */
+  anchor: HTMLElement;
   placement: MenuPlacement;
   /** Ask to delete: the caller opens the confirm sheet, so one sheet serves both lists. */
   onDelete: () => void;
@@ -22,7 +22,7 @@ interface Props {
  *
  * Only the items live here — the box, its place on screen and everything that closes it
  * are `PopoverMenu`'s, so this menu behaves like the agent's: it is fixed to the
- * viewport over the button's rect, closes on Back, Escape or a press elsewhere, and takes
+ * viewport against the button, closes on Back, Escape or a press elsewhere, and takes
  * the keyboard as soon as it opens.
  *
  * Delete is a row like the others and never deletes by itself: it closes the menu and hands off
