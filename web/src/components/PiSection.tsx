@@ -304,278 +304,303 @@ export function PiSection() {
 
   return (
     <>
-      <p className="muted small pad">
-        Agents can dispatch coding tasks to a <code>pi</code> agent running on another host, over
-        SSH. Runs start in the background, continue the same pi session with follow-ups, and their
-        transcripts appear under Tasks. Nothing is installed on the remote host beyond pi itself.
-      </p>
       {status ? (
         <p
-          className={status.warn ? "warning small" : "muted small pad"}
+          className={status.warn ? "warning small" : "pane-status"}
           role={status.warn ? "alert" : "status"}
         >
           {status.text}
         </p>
       ) : null}
 
-      {ownAgents.length ? (
-        <p className="warning small">
-          {ownAgents.length === 1
-            ? "1 agent has its own Remote Pi settings under Tools — this page is what they inherit"
-            : `${ownAgents.length} agents have their own Remote Pi settings under Tools — this page is what they inherit`}
-        </p>
-      ) : null}
+      {/* What the host says about itself is the section's answer, so it sits with
+          the status line above the groups — like Providers' refresh report — and
+          the amber banner below it carries ssh's own words and the repair verb. */}
+      <PiStatusLine check={check} stale={stale} checking={busy} />
+      <PiCheckBanner
+        check={check}
+        stale={stale}
+        checking={busy}
+        onCopyKey={settings.publicKey ? () => void copyKey() : undefined}
+        onFocusPath={() => pathRef.current?.focus()}
+        onFocusWorkdir={() => workdirRef.current?.focus()}
+        onRetry={() => void runCheck()}
+      />
 
-      <div className="pad-x">
-        <ToggleRow
-          title="Allow Remote Pi"
-          checked={draft.enabled}
-          onChange={(enabled) => set({ enabled })}
-        />
-        {off ? (
-          <p className="muted small">
-            Off — every field below is read-only, and no agent gets the pi tools.
+      <section className="pane-section">
+        <p className="pane-section-title">Worker</p>
+        <p className="section-copy">
+          Agents can dispatch coding tasks to a <code>pi</code> agent running on another host, over
+          SSH. Runs start in the background, continue the same pi session with follow-ups, and their
+          transcripts appear under Tasks.
+        </p>
+        {ownAgents.length ? (
+          <p className="warning small">
+            {ownAgents.length === 1
+              ? "1 agent has its own Remote Pi settings under Tools — this page is what they inherit"
+              : `${ownAgents.length} agents have their own Remote Pi settings under Tools — this page is what they inherit`}
           </p>
         ) : null}
-
-        <label className="field">
-          Host
-          <input
-            value={draft.host}
-            placeholder="pi.example.com"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={off}
-            onChange={(event) => set({ host: event.target.value })}
+        <div className="pad-x">
+          <ToggleRow
+            title="Allow Remote Pi"
+            checked={draft.enabled}
+            onChange={(enabled) => set({ enabled })}
           />
-        </label>
-
-        <label className="field">
-          Port
-          <input
-            value={draft.port}
-            placeholder="22"
-            inputMode="numeric"
-            autoComplete="off"
-            disabled={off}
-            onChange={(event) => set({ port: event.target.value })}
-          />
-        </label>
-
-        <label className="field">
-          User
-          <input
-            value={draft.user}
-            placeholder="worker"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={off}
-            onChange={(event) => set({ user: event.target.value })}
-          />
-        </label>
-
-        <label className="field">
-          Workdir
-          <input
-            ref={workdirRef}
-            value={draft.workdir}
-            placeholder="/home/worker/pi"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={off}
-            onChange={(event) => set({ workdir: event.target.value })}
-          />
-          <span className="muted small">
-            Absolute path on the remote host pi will work in. pi itself must already be installed
-            and configured there.
-          </span>
-        </label>
-
-        <label className="field">
-          PATH prefix
-          <input
-            ref={pathRef}
-            value={draft.pathPrepend}
-            placeholder="/opt/node/bin:/opt/pi/bin"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={off}
-            onChange={(event) => set({ pathPrepend: event.target.value })}
-          />
-          <span className="muted small">
-            Prepended to PATH in every remote command — a non-interactive SSH shell usually misses
-            pi and node without it.
-          </span>
-        </label>
-
-        <label className="field">
-          Command
-          <input
-            value={draft.command}
-            placeholder="pi"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={off}
-            onChange={(event) => set({ command: event.target.value })}
-          />
-          <span className="muted small">
-            The program to run on the remote host, with any fixed arguments — for example
-            <code>pi-bolt --thinking high</code>. A path must be absolute; empty runs
-            <code>pi</code>.
-          </span>
-        </label>
-
-        <label className="field">
-          Model
-          <input
-            value={draft.model}
-            placeholder="Optional — the remote pi's own default if empty"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={off}
-            onChange={(event) => set({ model: event.target.value })}
-          />
-        </label>
-
-        <label className="field">
-          Deploy key
-          <select
-            value={keyChoice}
-            disabled={off}
-            onChange={(event) => {
-              setKeyChoice(event.target.value as "generated" | "pasted");
-              setRotateArmed(false);
-            }}
-          >
-            <option value="generated">Lettuce-generated key pair (recommended)</option>
-            <option value="pasted">A private key I already have</option>
-          </select>
-          <span className="muted small">
-            {keyChoice === "generated"
-              ? "Lettuce makes and keeps the private half — you only ever copy the public line to the remote host."
-              : "Paste an existing OpenSSH private key; it replaces whatever is stored when you save."}
-          </span>
-        </label>
-
-        {keyChoice === "generated" ? (
-          settings.publicKey ? (
-            <div className="field">
-              Public key — add this line to the remote host’s ~/.ssh/authorized_keys
-              <div className="field-inline">
-                <input
-                  className="mono-input"
-                  readOnly
-                  value={settings.publicKey}
-                  title={settings.publicKey}
-                  spellCheck={false}
-                  onFocus={(event) => event.currentTarget.select()}
-                />
-                <button
-                  type="button"
-                  className="button compact ghost"
-                  onClick={() => void copyKey()}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
-              <span className="muted small">
-                The private half never leaves this server
-                {settings.keySource === "pasted" ? " (this key is the one you pasted)" : ""}.
-                Optionally prefix the line with restrictions such as from="&lt;this
-                server&gt;",no-pty.
-              </span>
-            </div>
-          ) : settings.hasKey ? (
-            <p className="muted small pad">
-              Private key stored — its public part could not be derived from the stored PEM.
+          {off ? (
+            <p className="muted small">
+              Off — every field below is read-only, and no agent gets the pi tools.
             </p>
-          ) : null
-        ) : (
+          ) : null}
+        </div>
+      </section>
+
+      <section className="pane-section">
+        <p className="pane-section-title">Host</p>
+        <p className="section-copy">Nothing is installed on the remote host beyond pi itself.</p>
+        <div className="pad-x">
           <label className="field">
-            Private key (PEM)
-            <textarea
-              className="mono"
-              rows={4}
-              value={draft.privateKey}
-              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+            Host
+            <input
+              value={draft.host}
+              placeholder="pi.example.com"
+              autoComplete="off"
+              spellCheck={false}
               disabled={off}
-              onChange={(event) => set({ privateKey: event.target.value })}
+              onChange={(event) => set({ host: event.target.value })}
             />
-            {/* The "pasting replaces what is stored" half is already said under the
-                key choice above, so only the blocking case is worth a line here. */}
-            {!settings.hasKey ? (
-              <span className="muted small">
-                Nothing is stored yet — the agent cannot run until a key is here.
-              </span>
-            ) : null}
           </label>
-        )}
 
-        <div className="button-row">
-          {keyChoice === "generated" ? (
-            settings.hasKey ? (
-              <button
-                type="button"
-                className="button ghost"
-                disabled={generating || off}
-                onClick={() => void generate()}
-              >
-                {generating ? "Generating…" : rotateArmed ? "Confirm rotation" : "Rotate key pair"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button"
-                disabled={generating || off}
-                onClick={() => void generate()}
-              >
-                {generating ? "Generating…" : "Generate key pair"}
-              </button>
-            )
-          ) : null}
+          <label className="field">
+            Port
+            <input
+              value={draft.port}
+              placeholder="22"
+              inputMode="numeric"
+              autoComplete="off"
+              disabled={off}
+              onChange={(event) => set({ port: event.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            User
+            <input
+              value={draft.user}
+              placeholder="worker"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={off}
+              onChange={(event) => set({ user: event.target.value })}
+            />
+          </label>
+
+          <label className="field">
+            Workdir
+            <input
+              ref={workdirRef}
+              value={draft.workdir}
+              placeholder="/home/worker/pi"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={off}
+              onChange={(event) => set({ workdir: event.target.value })}
+            />
+            <span className="field-help">
+              Absolute path on the remote host pi will work in. pi itself must already be installed
+              and configured there.
+            </span>
+          </label>
+
+          <label className="field">
+            PATH prefix
+            <input
+              ref={pathRef}
+              value={draft.pathPrepend}
+              placeholder="/opt/node/bin:/opt/pi/bin"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={off}
+              onChange={(event) => set({ pathPrepend: event.target.value })}
+            />
+            <span className="field-help">
+              Prepended to PATH in every remote command — a non-interactive SSH shell usually misses
+              pi and node without it.
+            </span>
+          </label>
+
+          <label className="field">
+            Command
+            <input
+              value={draft.command}
+              placeholder="pi"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={off}
+              onChange={(event) => set({ command: event.target.value })}
+            />
+            <span className="field-help">
+              The program to run on the remote host, with any fixed arguments — for example
+              <code>pi-bolt --thinking high</code>. A path must be absolute; empty runs
+              <code>pi</code>.
+            </span>
+          </label>
+
+          <label className="field">
+            Model
+            <input
+              value={draft.model}
+              placeholder="Optional — the remote pi's own default if empty"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={off}
+              onChange={(event) => set({ model: event.target.value })}
+            />
+          </label>
         </div>
+      </section>
 
-        <PiStatusLine check={check} stale={stale} checking={busy} />
-        <PiCheckBanner
-          check={check}
-          stale={stale}
-          checking={busy}
-          onCopyKey={settings.publicKey ? () => void copyKey() : undefined}
-          onFocusPath={() => pathRef.current?.focus()}
-          onFocusWorkdir={() => workdirRef.current?.focus()}
-          onRetry={() => void runCheck()}
-        />
-
-        <div className="button-row">
-          {/* The record is one object, so the Save answers a draft and nothing else:
-              with nothing unsaved there is no press to offer (the Codex and Claude
-              sections, and the rulebook in `lettuce-ui-conventions`, say the same). */}
-          {dirty ? (
-            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
-              {saving ? "Saving…" : "Save"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="button ghost"
-            disabled={busy || !hostTyped}
-            onClick={() => void (needsPin ? pinAndCheck(pinArmed) : runCheck())}
-          >
-            {busy
-              ? "Checking…"
-              : needsPin
-                ? pinArmed
-                  ? "Replace pinned key & check"
-                  : "Check & pin host key"
-                : "Check host"}
-          </button>
-          {dirty && !saving ? <span className="muted small">Unsaved changes</span> : null}
-        </div>
-        <p className="muted small">
+      <section className="pane-section">
+        <p className="pane-section-title">Trust</p>
+        <p className="section-copy">
           Checking runs a real ssh: it pins the host key the first time, then asks the remote for
           its pi version with the same PATH a run gets. Runs only ever accept a pinned host.
         </p>
-      </div>
+        <div className="pad-x">
+          <label className="field">
+            Deploy key
+            <select
+              value={keyChoice}
+              disabled={off}
+              onChange={(event) => {
+                setKeyChoice(event.target.value as "generated" | "pasted");
+                setRotateArmed(false);
+              }}
+            >
+              <option value="generated">Lettuce-generated key pair (recommended)</option>
+              <option value="pasted">A private key I already have</option>
+            </select>
+            <span className="field-help">
+              {keyChoice === "generated"
+                ? "Lettuce makes and keeps the private half — you only ever copy the public line to the remote host."
+                : "Paste an existing OpenSSH private key; it replaces whatever is stored when you save."}
+            </span>
+          </label>
+
+          {keyChoice === "generated" ? (
+            settings.publicKey ? (
+              <div className="field">
+                Public key — add this line to the remote host’s ~/.ssh/authorized_keys
+                <div className="field-inline">
+                  <input
+                    className="mono-input"
+                    readOnly
+                    value={settings.publicKey}
+                    title={settings.publicKey}
+                    spellCheck={false}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <button
+                    type="button"
+                    className="button compact ghost"
+                    onClick={() => void copyKey()}
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <span className="field-help">
+                  The private half never leaves this server
+                  {settings.keySource === "pasted" ? " (this key is the one you pasted)" : ""}.
+                  Optionally prefix the line with restrictions such as from="&lt;this
+                  server&gt;",no-pty.
+                </span>
+              </div>
+            ) : settings.hasKey ? (
+              <p className="muted small">
+                Private key stored — its public part could not be derived from the stored PEM.
+              </p>
+            ) : null
+          ) : (
+            <label className="field">
+              Private key (PEM)
+              <textarea
+                className="mono"
+                rows={4}
+                value={draft.privateKey}
+                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                disabled={off}
+                onChange={(event) => set({ privateKey: event.target.value })}
+              />
+              {/* The "pasting replaces what is stored" half is already said under the
+                  key choice above, so only the blocking case is worth a line here. */}
+              {!settings.hasKey ? (
+                <span className="field-help">
+                  Nothing is stored yet — the agent cannot run until a key is here.
+                </span>
+              ) : null}
+            </label>
+          )}
+
+          {/* One row for the group's verbs (the rulebook in
+              `lettuce-ui-conventions`): the key pair, the draft and the host check
+              are three answers, and they are the three presses this group offers. */}
+          <div className="button-row">
+            {keyChoice === "generated" ? (
+              settings.hasKey ? (
+                <button
+                  type="button"
+                  className="button ghost"
+                  disabled={generating || off}
+                  onClick={() => void generate()}
+                >
+                  {generating
+                    ? "Generating…"
+                    : rotateArmed
+                      ? "Confirm rotation"
+                      : "Rotate key pair"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={generating || off}
+                  onClick={() => void generate()}
+                >
+                  {generating ? "Generating…" : "Generate key pair"}
+                </button>
+              )
+            ) : null}
+            {/* The record is one object, so the Save answers a draft and nothing else:
+                with nothing unsaved there is no press to offer (the Codex and Claude
+                sections, and the rulebook in `lettuce-ui-conventions`, say the same). */}
+            {dirty ? (
+              <button
+                type="button"
+                className="button"
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            ) : null}
+            {dirty && !saving ? <span className="muted small">Unsaved changes</span> : null}
+            <button
+              type="button"
+              className="button ghost"
+              disabled={busy || !hostTyped}
+              onClick={() => void (needsPin ? pinAndCheck(pinArmed) : runCheck())}
+            >
+              {busy
+                ? "Checking…"
+                : needsPin
+                  ? pinArmed
+                    ? "Replace pinned key & check"
+                    : "Check & pin host key"
+                  : "Check host"}
+            </button>
+          </div>
+        </div>
+      </section>
     </>
   );
 }
