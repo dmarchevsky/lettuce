@@ -501,7 +501,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
                   })}
                 </ul>
               ) : (
-                <p className="muted small pad">No models yet — edit the provider and add some.</p>
+                <p className="muted pad">No models yet — edit the provider and add some.</p>
               )
             ) : null}
           </>
@@ -544,7 +544,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
         </p>
       ) : null}
 
-      {progress && !status ? <p className="muted small pad">{progress}</p> : null}
+      {progress && !status ? <p className="muted pad">{progress}</p> : null}
       {status ? (
         <p className="warning small" role="alert">
           <span>{status}</span>
@@ -568,21 +568,20 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           once: what an agent runs when the model it was given stops existing. */}
       <section className="pane-section">
         <p className="pane-section-title">Default model</p>
+        {/* A fact, not an object: the handle is what the store holds, so it is the
+            read-only row shape (label … value) with its one verb at the end. */}
         <ul className="list">
-          <li>
-            <div className="row static">
-              <span className="grow-text">
-                {defaultModel ?? <span className="muted">None</span>}
-              </span>
-              <button
-                type="button"
-                className="link"
-                onClick={() => setChoosingDefault(true)}
-                disabled={!session.ready}
-              >
-                {defaultModel ? "Change" : "Set"}
-              </button>
-            </div>
+          <li className="row-between pad">
+            <span className="muted">Model</span>
+            <span className="grow-text">{defaultModel ?? <span className="muted">None</span>}</span>
+            <button
+              type="button"
+              className="link"
+              onClick={() => setChoosingDefault(true)}
+              disabled={!session.ready}
+            >
+              {defaultModel ? "Change" : "Set"}
+            </button>
           </li>
         </ul>
         {defaultModel && !defaultModelPublished && !defaultModelServed ? (
