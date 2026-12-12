@@ -4825,11 +4825,9 @@ textarea.mono {
 .switcher-more:focus-visible {
   color: var(--text);
 }
+/* The ⋯ menu's look. Where it sits is `PopoverMenu`'s: every menu in the app is
+   `.floating`, positioned from the button it hangs from, so no positioning lives here. */
 .switcher-menu {
-  position: absolute;
-  right: 6px;
-  top: calc(100% - 6px);
-  z-index: 2;
   min-width: 170px;
   display: flex;
   flex-direction: column;
@@ -5620,12 +5618,11 @@ textarea.mono {
   margin: 0 0 var(--space-2);
 }
 
-/* An agent's ⋯ menu: fixed to the viewport and opening upward, because the
-   agents' own scrolling box would clip it (see AgentMenu). `right` and
-   `bottom` come from the button. */
+/* An agent's ⋯ menu: fixed to the viewport, because the agents' own scrolling box
+   would clip it (see `PopoverMenu`). `left`/`right` and `top`/`bottom` come from the
+   measured button, and a menu that will not fit below it is placed by its `bottom`. */
 .switcher-menu.floating {
   position: fixed;
-  top: auto;
   z-index: 45;
 }
 .switcher-menu button.danger {
