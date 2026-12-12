@@ -217,7 +217,6 @@ url: http://ddg-mcp:8000/mcp`}</pre>
       {draft ? (
         <Sheet
           title={draftIndex === null ? "Add MCP server" : `Edit ${draft.was ?? draft.name}`}
-          size="compact"
           onClose={closeDraft}
           status={problem}
           actions={

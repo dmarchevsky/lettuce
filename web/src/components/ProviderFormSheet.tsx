@@ -333,7 +333,6 @@ export function ProviderFormSheet({
   return (
     <Sheet
       title={editing ? `Edit ${editing.name}` : "Add provider"}
-      size="compact"
       status={error}
       onClose={onClose}
       actions={

@@ -211,14 +211,12 @@ export function FileViewer({
             </>
           ) : (
             <>
-              {content !== null && isEditableFile(name) ? (
-                <button type="button" className="button" onClick={startEdit}>
-                  <Icon name="edit" /> Edit
-                </button>
-              ) : null}
+              {/* One footer shape: a leading action that is not a decision, then the
+                  quiet way out, then the one filled button. Download sits far left
+                  because it neither closes the sheet nor changes the file. */}
               <button
                 type="button"
-                className="button"
+                className="button ghost leading"
                 onClick={() => triggerDownload(downloadUrl(path))}
               >
                 Download
@@ -226,6 +224,11 @@ export function FileViewer({
               <button type="button" className="button ghost" onClick={requestClose}>
                 Close
               </button>
+              {content !== null && isEditableFile(name) ? (
+                <button type="button" className="button" onClick={startEdit}>
+                  <Icon name="edit" /> Edit
+                </button>
+              ) : null}
             </>
           )
         }

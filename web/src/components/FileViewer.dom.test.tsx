@@ -105,4 +105,22 @@ describe("FileViewer", () => {
     // One panel, still the viewer: the caller unmounts it, and no sheet was asked.
     expect(view.all(".sheet-panel").length).toBe(1);
   });
+
+  test("read mode offers Download, Close, then Edit", async () => {
+    const view = await mount(<FileViewer session={fakeSession()} path={FILE} onClose={() => {}} />);
+    await settle();
+    const labels = Array.from(
+      view.find(".sheet-actions")!.querySelectorAll("button"),
+      (b) => b.textContent?.trim() ?? "",
+    );
+    expect(labels).toEqual(["Download", "Close", "Edit"]);
+    // The one shape: the leading action is out of the way, Close is the ghost,
+    // and Edit is the only filled button in the row.
+    const [download, close, edit] = Array.from(
+      view.find(".sheet-actions")!.querySelectorAll("button"),
+    );
+    expect(download!.className).toContain("leading");
+    expect(close!.className).toContain("ghost");
+    expect(edit!.className).toBe("button");
+  });
 });

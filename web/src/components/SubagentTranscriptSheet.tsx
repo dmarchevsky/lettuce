@@ -92,8 +92,14 @@ export function SubagentTranscriptSheet({ subagent, cwd, onClose, onStop }: Prop
       size="spacious"
       fill
       actions={
+        // A live subagent is the one run in the app with a verb behind its Stop, so
+        // it is the one run sheet with a footer: a danger-outline button in the
+        // leading slot, where a sheet puts the action that ends the thing it is
+        // showing. The Claude, Codex, task and Remote Pi sheets have no footer at
+        // all for the same reason in the other direction — the BFF has no cancel for
+        // them, and a Stop that cannot stop anything is worse than no Stop.
         onStop ? (
-          <button type="button" className="link danger" onClick={onStop}>
+          <button type="button" className="button danger outline leading" onClick={onStop}>
             Stop
           </button>
         ) : undefined
