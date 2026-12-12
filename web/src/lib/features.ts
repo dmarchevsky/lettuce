@@ -13,8 +13,13 @@ export interface FeatureFlags {
   pi: boolean;
   /** Virtual token like `pi`: pure Settings configuration, nothing installed. */
   images: boolean;
-  /** The `channel-gateway` container itself — without the token there is no bot to configure. */
+  /**
+   * One of the two tokens that create the `channel-gateway` container — with
+   * neither there is no bot to configure, so Settings → Channels hides.
+   */
   telegram: boolean;
+  /** The other token for that one container; each channel's block answers to its own. */
+  slack: boolean;
 }
 
 export type FeatureName = keyof FeatureFlags;

@@ -21,7 +21,7 @@ export type GlobalSection =
   | "codex"
   | "claude"
   | "pi"
-  | "telegram"
+  | "channels"
   | "skills"
   | "access"
   | "signin"
@@ -63,7 +63,9 @@ export const GLOBAL_SECTION_GROUPS: { label: string; sections: SectionInfo[] }[]
         icon: "terminal",
       },
       { id: "pi", label: "Remote Pi", short: "Remote Pi", icon: "terminal" },
-      { id: "telegram", label: "Telegram", short: "Telegram", icon: "send" },
+      // One section, one block per channel: the gateway is one process and the two
+      // channels differ in two facts, not in enough copy to be two sections.
+      { id: "channels", label: "Channels", short: "Channels", icon: "send" },
       { id: "skills", label: "Global skills", short: "Skills", icon: "memory" },
     ],
   },
@@ -95,15 +97,19 @@ export function globalSectionInfo(id: GlobalSection): SectionInfo | undefined {
   return GLOBAL_SECTIONS.find((section) => section.id === id);
 }
 
-/** The profile token each gated section rides on; the rest are always visible. */
-const SECTION_FEATURE: Partial<Record<GlobalSection, FeatureName>> = {
+/**
+ * The profile token(s) each gated section rides on; the rest are always visible.
+ * A list means "any of them": `channels` is worth showing when either gateway
+ * token is on, and each block inside then answers to its own.
+ */
+const SECTION_FEATURE: Partial<Record<GlobalSection, FeatureName | FeatureName[]>> = {
   web: "web",
   images: "images",
   google: "google",
   codex: "codex",
   claude: "claude",
   pi: "pi",
-  telegram: "telegram",
+  channels: ["telegram", "slack"],
 };
 
 /**
@@ -118,7 +124,7 @@ export function visibleGroups(features?: FeatureFlags) {
     ...group,
     sections: group.sections.filter((section) => {
       const feature = SECTION_FEATURE[section.id];
-      return !feature || featureEnabled(features, feature);
+      return !feature || (Array.isArray(feature) ? feature : [feature]).some((name) => featureEnabled(features, name));
     }),
   })).filter((group) => group.sections.length > 0);
 }
@@ -135,6 +141,10 @@ const LAST_SECTION_KEY = "lettuce:settings-section";
 export function readLastSection(): GlobalSection | null {
   try {
     const value = readStored(defaultStorage(), LAST_SECTION_KEY);
+    // The section was `telegram` until a second channel moved in. A stored id of
+    // the old name is the same place in the rail, so it resumes there rather than
+    // dropping the operator on the first section.
+    if (value === "telegram") return "channels";
     return isGlobalSection(value) ? value : null;
   } catch {
     return null;

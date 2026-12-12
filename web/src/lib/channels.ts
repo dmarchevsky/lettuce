@@ -1,9 +1,15 @@
 /**
- * Settings → Telegram: the gateway's bot, pairings and chat routes
+ * Settings → Channels: a channel's bot, its pairings and its chat bindings
  * (bff/src/channels/). What applies when: approvals and route removal are
  * re-read by the gateway per inbound message and apply at once; account saves
- * (token, `enabled`) apply when the supervise wrapper restarts the gateway on
- * the file change (docker/channel-gateway-supervise.sh), within seconds.
+ * (tokens, `enabled`, the Slack app's agent) apply when the supervise wrapper
+ * restarts the gateway on the file change
+ * (docker/channel-gateway-supervise.sh), within seconds.
+ *
+ * Both channels speak the same five routes — only the id in the path differs —
+ * so the verbs are shared and the types say where they differ: Slack has no
+ * pairing, so it has no pending list to fetch or approve, and its account names
+ * an agent because the gateway refuses every chat until it has one.
  */
 
 export interface TelegramAccount {
@@ -14,6 +20,22 @@ export interface TelegramAccount {
   groupMode: string;
   /** Last four characters of the bot token; the token itself never arrives. */
   tokenTail: string | null;
+  updatedAt: string | null;
+}
+
+export interface SlackAccount {
+  accountId: string;
+  displayName: string | null;
+  enabled: boolean;
+  /** `open` or `allowlist` — Slack has no pairing. */
+  dmPolicy: string;
+  /** The member ids allowed to start a chat, when the policy is `allowlist`. */
+  allowedUsers: string[];
+  /** Null only on an account made outside this screen; until it has one, no chat answers. */
+  agentId: string | null;
+  /** Last four of each token; neither token itself ever arrives. */
+  appTokenTail: string | null;
+  botTokenTail: string | null;
   updatedAt: string | null;
 }
 
@@ -40,12 +62,33 @@ export interface TelegramStatus {
   pending: TelegramPending[];
 }
 
+export interface SlackStatus {
+  configured: boolean;
+  account: SlackAccount | null;
+  routes: TelegramRoute[];
+  /** Always empty: Slack mints no pairing codes. */
+  pending: TelegramPending[];
+}
+
 export interface TelegramAccountUpdate {
   token?: string;
   enabled?: boolean;
   dmPolicy?: TelegramAccount["dmPolicy"];
   displayName?: string | null;
 }
+
+export interface SlackAccountUpdate {
+  appToken?: string;
+  botToken?: string;
+  enabled?: boolean;
+  /** Required on every save — the gateway refuses every chat without it. */
+  agentId?: string;
+  dmPolicy?: "open" | "allowlist";
+  allowedUsers?: string[];
+}
+
+/** The two channels this app can configure; the profile tokens name them. */
+export type ChannelName = "telegram" | "slack";
 
 async function ok(response: Response): Promise<Response> {
   if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
@@ -60,8 +103,21 @@ export async function fetchTelegramStatus(): Promise<TelegramStatus> {
   return requestJson<TelegramStatus>("/api/channels/telegram");
 }
 
+export async function fetchSlackStatus(): Promise<SlackStatus> {
+  return requestJson<SlackStatus>("/api/channels/slack");
+}
+
 export async function saveTelegramAccount(update: TelegramAccountUpdate): Promise<TelegramAccount> {
   const body = await requestJson<{ account: TelegramAccount }>("/api/channels/telegram/account", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+  return body.account;
+}
+
+export async function saveSlackAccount(update: SlackAccountUpdate): Promise<SlackAccount> {
+  const body = await requestJson<{ account: SlackAccount }>("/api/channels/slack/account", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
@@ -93,12 +149,21 @@ export async function ignoreTelegramPairing(code: string): Promise<void> {
   );
 }
 
-export async function removeTelegramRoute(chatId: string): Promise<void> {
+/** Unbind a chat. Both channels: the chat id is theirs, the verb is the same. */
+export async function removeChannelRoute(
+  channel: ChannelName,
+  chatId: string,
+): Promise<void> {
   await ok(
-    await fetch(`/api/channels/telegram/routes?chatId=${encodeURIComponent(chatId)}`, {
+    await fetch(`/api/channels/${channel}/routes?chatId=${encodeURIComponent(chatId)}`, {
       method: "DELETE",
     }),
   );
+}
+
+/** @deprecated use `removeChannelRoute("telegram", chatId)`. */
+export async function removeTelegramRoute(chatId: string): Promise<void> {
+  await removeChannelRoute("telegram", chatId);
 }
 
 /** "expires in 11 min" — the code's own clock, worded before it lapses. */
