@@ -59,7 +59,7 @@ export function AccessSection({ access, signin, hostBind, publicOrigin, componen
           <strong>{SIGNIN_LABELS[signin]}</strong>.
         </p>
       ) : openToNetwork === true ? (
-        <p className="warning">
+        <p className="warning small">
           The port listens on <code>{hostBind}</code>, so anyone on this network can reach it, and
           sign-in is <strong>{SIGNIN_LABELS[signin]}</strong> — the only thing between them and this
           agent. To close it, set <code>BFF_BIND=127.0.0.1</code> or put the tunnel in front with{" "}

@@ -130,7 +130,7 @@ export function BranchSheet({ session, cwd, onClose }: Props) {
   if (isNotARepository(status)) {
     return (
       <Sheet title="Branch" onClose={onClose}>
-        <p className="warning">
+        <p className="warning small">
           This folder isn&apos;t a git repository, so there are no branches to switch.
         </p>
         <button type="button" className="tool-head" onClick={() => setShowDetail((v) => !v)}>

@@ -19,7 +19,7 @@ function Probe({ run }: { run: () => void | Promise<unknown> }) {
             title: "Delete widget",
             body: (
               <>
-                <p className="warning">
+                <p className="warning small">
                   Deleting <strong>widget</strong> removes it. This cannot be undone.
                 </p>
                 <p className="muted small">Nothing else is touched.</p>

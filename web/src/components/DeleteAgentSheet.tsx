@@ -47,7 +47,7 @@ export function DeleteAgentSheet({ agents, agent, onClose, onDeleted }: Props) {
       pendingLabel="Deleting…"
       status={status}
     >
-      <p className="warning">
+      <p className="warning small">
         Deleting <strong>{agent.name}</strong> removes the agent and all of its conversations. This
         cannot be undone.
       </p>

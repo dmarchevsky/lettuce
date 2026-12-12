@@ -172,7 +172,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
     return (
       <>
         {message ? (
-          <p className="small bad pad" role="alert">
+          <p className="warning small" role="alert">
             <span>{message}</span>
           </p>
         ) : (

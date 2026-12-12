@@ -119,7 +119,9 @@ export function GoogleSection() {
     return (
       <>
         {message ? (
-          <p className="small bad pad">{message}</p>
+          <p className="warning small" role="alert">
+            <span>{message}</span>
+          </p>
         ) : (
           <p className="muted pad">Loading…</p>
         )}

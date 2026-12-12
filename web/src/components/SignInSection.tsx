@@ -59,7 +59,7 @@ export function SignInSection({ signin, email, passwordUpdatedAt }: Props) {
           you out of Access.
         </p>
       ) : (
-        <p className="warning">
+        <p className="warning small">
           Nobody is asked to sign in — whoever reaches this address is the owner. The BFF boots this
           way only while the port listens on this machine; see Access.
         </p>

@@ -68,7 +68,7 @@ export function DeleteConversationSheet({
       pendingLabel="Deleting…"
       status={status}
     >
-      <p className="warning">
+      <p className="warning small">
         Deleting <strong>{conversation.summary || conversation.id}</strong> removes its transcript —
         every message and tool run in it. This cannot be undone.
       </p>

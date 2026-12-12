@@ -40,7 +40,7 @@ export function AuthPill({ email }: Props) {
 
       {open ? (
         <Sheet title="Sign-in is disabled" size="compact" onClose={() => setOpen(false)}>
-          <p className="warning">
+          <p className="warning small">
             This instance signs nobody in: anyone who can reach its address is the owner. Boot only
             allows it while the port listens on this machine, so the exposure is whoever can use
             this computer.

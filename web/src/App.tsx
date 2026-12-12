@@ -177,7 +177,7 @@ export function App() {
     return (
       <main className="shell center">
         <h1>Lettuce</h1>
-        <p className="warning">Could not reach the server: {state.reason}</p>
+        <p className="warning small">Could not reach the server: {state.reason}</p>
         <p className="muted small">
           {attempt < STATUS_MAX_AUTO_RETRIES
             ? `Retrying in ${STATUS_RETRY_DELAY_MS / 1000}s…`
