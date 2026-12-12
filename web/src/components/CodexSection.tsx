@@ -23,16 +23,16 @@ interface Draft {
   clearApiKey: boolean;
 }
 
-/**
- * What the endpoint field starts from: the stored URL, or the endpoint this
- * machine offers when nothing is stored yet. The suggestion is part of the
- * baseline, not an edit — a fresh install must not read as unsaved work.
- */
 /** The number field's text form, so `draftOf` and `isDirty` start from one rule. */
 function intText(value: number | null): string {
   return value ? String(value) : "";
 }
 
+/**
+ * What the endpoint field starts from: the stored URL, or the endpoint this
+ * machine offers when nothing is stored yet. The suggestion is part of the
+ * baseline, not an edit — a fresh install must not read as unsaved work.
+ */
 function storedBaseUrl(settings: CodexSettings, suggestedBaseUrl: string | null): string {
   return settings.baseUrl || suggestedBaseUrl || "";
 }
