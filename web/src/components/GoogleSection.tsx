@@ -338,6 +338,27 @@ export function GoogleSection() {
             </p>
           )}
 
+          {reachesAddresses(draft.permissions) ? (
+            // Hidden is not cleared: the stored list stays, and comes back with a sending level.
+            <label className="field">
+              Allowed recipients
+              <textarea
+                rows={4}
+                value={draft.allowedRecipients}
+                disabled={locked}
+                placeholder={"alice@example.com\n@example.org"}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => set({ allowedRecipients: event.target.value })}
+              />
+              <span className="field-help">
+                Gmail recipients and calendar invitees. One address per line, or{" "}
+                <code>@domain</code> for a whole domain. Matching is exact: <code>alice+news@</code>{" "}
+                is not <code>alice@</code>. Empty: agents can email anyone.
+              </span>
+            </label>
+          ) : null}
+
           <div className="button-row">
             {/* The verbs that act on the grant live with the grant: Connect, Check and
                 Disconnect answer a press, not the draft, so they stay in sight either way. */}
@@ -397,26 +418,6 @@ export function GoogleSection() {
           </p>
         ) : null}
         <div className="pad-x">
-          {reachesAddresses(draft.permissions) ? (
-            // Hidden is not cleared: the stored list stays, and comes back with a sending level.
-            <label className="field">
-              Allowed recipients
-              <textarea
-                rows={4}
-                value={draft.allowedRecipients}
-                disabled={locked}
-                placeholder={"alice@example.com\n@example.org"}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => set({ allowedRecipients: event.target.value })}
-              />
-              <span className="field-help">
-                Gmail recipients and calendar invitees. One address per line, or{" "}
-                <code>@domain</code> for a whole domain. Matching is exact: <code>alice+news@</code>{" "}
-                is not <code>alice@</code>. Empty: agents can email anyone.
-              </span>
-            </label>
-          ) : null}
           <label className="field">
             OAuth client ID
             <input

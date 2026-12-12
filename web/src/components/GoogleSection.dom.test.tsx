@@ -133,3 +133,33 @@ test("the grant line is the status line", async () => {
 
   f.handle.unmount();
 });
+
+test("the recipient list sits with the levels it limits", async () => {
+  // A sending level is what makes the list mean something, so the fixture drafts one.
+  const sending = {
+    permissions: { gmail: "send", calendar: null, tasks: null, contacts: null },
+    effective: { gmail: "send", calendar: null, tasks: null, contacts: null },
+  } as Partial<GoogleStatus["settings"]>;
+  const f = await setup(sending);
+
+  // The list bounds who the levels above can reach, so it belongs to Access, not to
+  // the OAuth client group beside it — the note in Access points "below" at it.
+  const recipients = f.field("Allowed recipients");
+  expect(f.groupOf(recipients)).toBe("Access");
+
+  const group = recipients.closest(".pane-section") as HTMLElement;
+  const rows = [...group.querySelectorAll(".pad-x > *")];
+  const note = rows.findIndex((el) => (el.textContent ?? "").startsWith("Mind what combines"));
+  const buttons = rows.findIndex((el) => el.classList.contains("button-row"));
+  expect(note).toBeGreaterThan(-1);
+  expect(buttons).toBeGreaterThan(-1);
+  expect(rows.indexOf(recipients)).toBeGreaterThan(note);
+  expect(rows.indexOf(recipients)).toBeLessThan(buttons);
+
+  // And it is still hidden while nothing on the section can reach an address.
+  const quiet = await setup();
+  expect(() => quiet.field("Allowed recipients")).toThrow();
+
+  quiet.handle.unmount();
+  f.handle.unmount();
+});
