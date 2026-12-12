@@ -148,12 +148,13 @@ test("the recipient list sits with the levels it limits", async () => {
   expect(f.groupOf(recipients)).toBe("Access");
 
   const group = recipients.closest(".pane-section") as HTMLElement;
+  // The caution is the group's prose now, not a row among the fields: it is said once,
+  // under the title, whatever the levels do below it.
+  const prose = [...group.querySelectorAll(".section-copy")];
+  expect(prose.some((el) => (el.textContent ?? "").startsWith("Mind what combines"))).toBe(true);
   const rows = [...group.querySelectorAll(".pad-x > *")];
-  const note = rows.findIndex((el) => (el.textContent ?? "").startsWith("Mind what combines"));
-  const buttons = rows.findIndex((el) => el.classList.contains("button-row"));
-  expect(note).toBeGreaterThan(-1);
+  const buttons = rows.findIndex((el) => el.classList.contains("button-row")) as number;
   expect(buttons).toBeGreaterThan(-1);
-  expect(rows.indexOf(recipients)).toBeGreaterThan(note);
   expect(rows.indexOf(recipients)).toBeLessThan(buttons);
 
   // And it is still hidden while nothing on the section can reach an address.

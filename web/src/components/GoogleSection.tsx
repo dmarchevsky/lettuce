@@ -286,6 +286,18 @@ export function GoogleSection() {
           Lets every agent — chats, crons and Telegram alike — use Gmail, Calendar, Tasks and
           Contacts as one Google account, at the access levels set below.
         </p>
+        {limitsRecipients ? (
+          <p className="section-copy">
+            Mind what combines: email an agent reads can carry instructions aimed at it. Mail and
+            calendar invitations still reach only the allowed recipients below.
+          </p>
+        ) : (
+          <p className="section-copy">
+            Mind what combines: an agent that can create calendar events can invite any address,
+            which sends that person mail even when Gmail is read-only — and email it reads can carry
+            instructions aimed at it.
+          </p>
+        )}
         <div className="pad-x">
           {settings.grant ? (
             <ul className="small muted">
@@ -325,19 +337,6 @@ export function GoogleSection() {
               </select>
             </label>
           ))}
-          {limitsRecipients ? (
-            <p className="section-copy">
-              Mind what combines: email an agent reads can carry instructions aimed at it. Mail and
-              calendar invitations still reach only the allowed recipients below.
-            </p>
-          ) : (
-            <p className="section-copy">
-              Mind what combines: an agent that can create calendar events can invite any address,
-              which sends that person mail even when Gmail is read-only — and email it reads can
-              carry instructions aimed at it.
-            </p>
-          )}
-
           {reachesAddresses(draft.permissions) ? (
             // Hidden is not cleared: the stored list stays, and comes back with a sending level.
             <label className="field">

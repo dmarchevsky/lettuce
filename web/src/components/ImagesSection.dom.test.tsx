@@ -159,7 +159,7 @@ test("a host answer is the status line, not a paragraph", async () => {
   expect(
     hints.closest(".pane-section")?.querySelector(".pane-section-title")?.textContent,
   ).toContain("Models on this host");
-  expect(f.handle.all("p.muted small").length).toBe(0);
+  expect(f.handle.all("p.muted.small").length).toBe(0);
   f.handle.unmount();
 
   // An endpoint nobody has typed yet is an answer about the host, not a hint.
@@ -178,7 +178,7 @@ test("a host answer is the status line, not a paragraph", async () => {
     "http://192.0.2.7:4321",
   );
   oneWhere(typed.handle.all(".pane-status"), "Save the new endpoint first", "status");
-  expect(typed.handle.all("p.muted small").length).toBe(0);
+  expect(typed.handle.all("p.muted.small").length).toBe(0);
   typed.handle.unmount();
 });
 

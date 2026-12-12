@@ -184,3 +184,26 @@ test("the running token is the status line", async () => {
 
   handle.unmount();
 });
+
+test("the channel prose names an agent only when the account has one", async () => {
+  // A bot paired from this screen has no display name — the save writes a token and a
+  // policy and nothing else — so the sentence about the bound agent must not be said.
+  const nameless = await setup(account({ displayName: null }));
+  const channel = nameless.handle
+    .all(".pane-section")
+    .find((el) =>
+      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
+    ) as HTMLElement;
+  const copy = (channel.querySelector(".section-copy")?.textContent ?? "").trim();
+  expect(copy.endsWith("notifications included.")).toBe(true);
+  expect(copy).not.toContain("One bot");
+  nameless.handle.unmount();
+
+  // With a name, the sentence is said, and names the agent.
+  const named = await setup(account({ displayName: "Lettuce" }));
+  const namedCopy = (
+    named.handle.all(".pane-section")[0]?.querySelector(".section-copy")?.textContent ?? ""
+  ).trim();
+  expect(namedCopy).toContain("One bot, Lettuce.");
+  named.handle.unmount();
+});

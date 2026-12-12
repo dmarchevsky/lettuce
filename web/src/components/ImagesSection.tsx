@@ -384,7 +384,9 @@ export function ImagesSection() {
                 a stable-diffusion.cpp server.
               </p>
             ) : null}
-            {!draft.baseUrl.trim() ? (
+            {/* At most one reported line here: while the endpoint is a typed-but-unsaved
+                one, the line the group has is the one about the saved host. */}
+            {!draft.baseUrl.trim() && draft.baseUrl.trim() === settings.baseUrl ? (
               <p className="pane-status" role="status">
                 Set the endpoint URL first — there is nothing to ask.
               </p>
@@ -432,9 +434,13 @@ export function ImagesSection() {
                     <span>{models.error}</span>
                   </p>
                 ) : null}
-                <p className="pane-status" role="status">
-                  {modelHints(models)}
-                </p>
+                {/* One reported line per group: while the endpoint is still a typed-but-unsaved
+                    one, the line the group has already is the one about the saved host. */}
+                {draft.baseUrl.trim() === settings.baseUrl ? (
+                  <p className="pane-status" role="status">
+                    {modelHints(models)}
+                  </p>
+                ) : null}
               </>
             ) : null}
             <div className="button-row">
