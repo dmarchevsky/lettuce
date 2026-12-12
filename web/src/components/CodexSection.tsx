@@ -28,6 +28,11 @@ interface Draft {
  * machine offers when nothing is stored yet. The suggestion is part of the
  * baseline, not an edit — a fresh install must not read as unsaved work.
  */
+/** The number field's text form, so `draftOf` and `isDirty` start from one rule. */
+function intText(value: number | null): string {
+  return value ? String(value) : "";
+}
+
 function storedBaseUrl(settings: CodexSettings, suggestedBaseUrl: string | null): string {
   return settings.baseUrl || suggestedBaseUrl || "";
 }
@@ -38,10 +43,8 @@ function draftOf(settings: CodexSettings, suggestedBaseUrl: string | null): Draf
     baseUrl: storedBaseUrl(settings, suggestedBaseUrl),
     model: settings.model,
     reasoningEffort: settings.reasoningEffort ?? "",
-    contextWindow: settings.contextWindow ? String(settings.contextWindow) : "",
-    streamIdleTimeoutSeconds: settings.streamIdleTimeoutSeconds
-      ? String(settings.streamIdleTimeoutSeconds)
-      : "",
+    contextWindow: intText(settings.contextWindow),
+    streamIdleTimeoutSeconds: intText(settings.streamIdleTimeoutSeconds),
     apiKey: "",
     clearApiKey: false,
   };
@@ -60,10 +63,8 @@ function isDirty(draft: Draft, settings: CodexSettings, suggestedBaseUrl: string
     draft.apiKey.trim() !== "" ||
     draft.clearApiKey ||
     draft.reasoningEffort !== (settings.reasoningEffort ?? "") ||
-    draft.contextWindow.trim() !==
-      (settings.contextWindow === null ? "" : String(settings.contextWindow)) ||
-    draft.streamIdleTimeoutSeconds.trim() !==
-      (settings.streamIdleTimeoutSeconds === null ? "" : String(settings.streamIdleTimeoutSeconds))
+    draft.contextWindow.trim() !== intText(settings.contextWindow) ||
+    draft.streamIdleTimeoutSeconds.trim() !== intText(settings.streamIdleTimeoutSeconds)
   );
 }
 
