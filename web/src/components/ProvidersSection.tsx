@@ -16,6 +16,7 @@ import { handleProvider, normalizeProviderKey } from "../lib/providers.ts";
 import { SAVED_NO_AGENT, SAVED_NOW, SAVED_ON_RECONNECT } from "../lib/save-result.ts";
 import { type ModelEntry, type ModelsApi, useModels } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useConfirmation } from "./ConfirmSheet.tsx";
 import { ConnectionPickerSheet, type ConnectionTarget } from "./ConnectionPickerSheet.tsx";
 import { DefaultModelSheet } from "./DefaultModelSheet.tsx";
 import { Icon } from "./Icon.tsx";
@@ -118,6 +119,7 @@ interface Row {
  */
 export function ProvidersSection({ session }: { session: SessionApi }) {
   const models: ModelsApi = useModels(session);
+  const confirmation = useConfirmation();
   const [types, setTypes] = useState<ProviderType[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [connections, setConnections] = useState<ConnectionEntry[]>([]);
@@ -310,26 +312,35 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     if (!claimed.has(entry.handle)) other.push(entry);
   }
 
-  const remove = async (provider: Provider) => {
-    if (
-      !window.confirm(
-        `Remove "${provider.name}"? Its ${provider.models.length} model(s) stop being available.`,
-      )
-    ) {
-      return;
-    }
-    setProgress(`Removing ${provider.name}…`);
-    try {
-      await removeProvider(provider.prefix);
-      toast(`Removed ${provider.name}.`);
-      await load();
-      void models.refresh();
-    } catch (cause) {
-      toast(`Could not remove ${provider.name}: ${errorMessage(cause)}`, "bad");
-    } finally {
-      // The toast says the result; the in-flight line must not outlive it.
-      setProgress("");
-    }
+  const remove = (provider: Provider) => {
+    confirmation.ask({
+      title: "Remove provider?",
+      confirmLabel: "Remove",
+      pendingLabel: "Removing…",
+      body: (
+        <>
+          <p className="warning small">
+            <strong>{provider.name}</strong> is removed, and its {provider.models.length} model(s)
+            stop being available.
+          </p>
+          <p className="muted small">Every other provider stays as it is.</p>
+        </>
+      ),
+      run: async () => {
+        setProgress(`Removing ${provider.name}…`);
+        try {
+          await removeProvider(provider.prefix);
+          toast(`Removed ${provider.name}.`);
+          await load();
+          void models.refresh();
+        } catch (cause) {
+          toast(`Could not remove ${provider.name}: ${errorMessage(cause)}`, "bad");
+        } finally {
+          // The toast says the result; the in-flight line must not outlive it.
+          setProgress("");
+        }
+      },
+    });
   };
 
   // A connection of one of the hosts naming models `vendor/model` edits in the
@@ -387,7 +398,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
               <button
                 type="button"
                 className="link danger"
-                onClick={() => void remove(row.provider as Provider)}
+                onClick={() => remove(row.provider as Provider)}
               >
                 Remove
               </button>
@@ -741,6 +752,8 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           }}
         />
       ) : null}
+
+      {confirmation.element}
     </>
   );
 }

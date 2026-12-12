@@ -16,6 +16,7 @@ import {
 } from "../lib/mcp.ts";
 import { SAVED_NOW } from "../lib/save-result.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useConfirmation } from "./ConfirmSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { ToggleRow } from "./MenuRow.tsx";
 import { Sheet } from "./Sheet.tsx";
@@ -39,6 +40,7 @@ export function McpEditor({ session }: { session: SessionApi }) {
   const [draft, setDraft] = useState<McpDraft | null>(null);
   const [draftIndex, setDraftIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const confirmation = useConfirmation();
   // The dialog's Sheet makes Back, Escape and the ✕ all land here.
   const closeDraft = useCallback(() => {
     setDraft(null);
@@ -109,10 +111,24 @@ export function McpEditor({ session }: { session: SessionApi }) {
     if (ok) closeDraft();
   };
 
-  const remove = async (index: number) => {
+  const remove = (index: number) => {
     const server = servers[index];
-    if (!server || !confirm(`Remove MCP server "${server.name}"?`)) return;
-    await persist(servers.filter((_, i) => i !== index).map(keepAll));
+    if (!server) return;
+    confirmation.ask({
+      title: "Remove MCP server?",
+      confirmLabel: "Remove",
+      pendingLabel: "Removing…",
+      body: (
+        <>
+          <p className="warning small">
+            <strong>{server.name}</strong> is removed from the shared list, so every agent loses its
+            tools at once. The server itself keeps running.
+          </p>
+          <p className="muted small">This only forgets it here.</p>
+        </>
+      ),
+      run: () => persist(servers.filter((_, i) => i !== index).map(keepAll)),
+    });
   };
 
   const set = (patch: Partial<McpDraft>) =>
@@ -183,7 +199,7 @@ export function McpEditor({ session }: { session: SessionApi }) {
                 <button type="button" className="link" onClick={() => openEditor(server, index)}>
                   Edit
                 </button>
-                <button type="button" className="link danger" onClick={() => void remove(index)}>
+                <button type="button" className="link danger" onClick={() => remove(index)}>
                   Remove
                 </button>
               </div>
@@ -351,6 +367,8 @@ url: http://ddg-mcp:8000/mcp`}</pre>
           )}
         </Sheet>
       ) : null}
+
+      {confirmation.element}
     </>
   );
 }

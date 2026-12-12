@@ -5,6 +5,7 @@ import type {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClaudeRunSheet } from "../components/ClaudeRunSheet.tsx";
 import { CodexRunSheet } from "../components/CodexRunSheet.tsx";
+import { useConfirmation } from "../components/ConfirmSheet.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { ToggleRow } from "../components/MenuRow.tsx";
 import { Sheet } from "../components/Sheet.tsx";
@@ -167,6 +168,7 @@ export function TasksTab({
   const [launching, setLaunching] = useState(false);
   const [subagent, setSubagent] = useState({ ...BLANK_SUBAGENT });
   const [launchBusy, setLaunchBusy] = useState(false);
+  const confirmation = useConfirmation();
 
   /** Which live child's event log is open, and through which viewer. */
   type OpenTranscript =
@@ -622,11 +624,18 @@ export function TasksTab({
               <button
                 type="button"
                 className="link danger"
-                onClick={() => {
-                  if (confirm(`Delete "${task.name}"?`)) {
-                    void act("cron_delete", { task_id: task.id }, "Deleting");
-                  }
-                }}
+                onClick={() =>
+                  confirmation.ask({
+                    title: "Delete task",
+                    body: (
+                      <p className="warning small">
+                        <strong>{task.name}</strong> is deleted and will not run on its schedule
+                        again.
+                      </p>
+                    ),
+                    run: () => act("cron_delete", { task_id: task.id }, "Deleting"),
+                  })
+                }
               >
                 Delete
               </button>
@@ -886,6 +895,8 @@ export function TasksTab({
           </label>
         </Sheet>
       ) : null}
+
+      {confirmation.element}
     </div>
   );
 }
