@@ -282,7 +282,7 @@ export function MemoryTab({ session, agentId }: Props) {
   if (!agentId) {
     return (
       <div className="pane">
-        <p className="muted pad">Select an agent.</p>
+        <p className="muted pad">No agent selected. Pick one from the agent list.</p>
       </div>
     );
   }
@@ -489,7 +489,9 @@ export function MemoryTab({ session, agentId }: Props) {
                   <div>{commit.message}</div>
                 </li>
               ))}
-              {history.length === 0 ? <li className="muted pad">No history</li> : null}
+              {history.length === 0 ? (
+                <li className="muted pad">No history for this file yet.</li>
+              ) : null}
             </ul>
           ) : historyLoading ? (
             <p className="muted small">Loading history…</p>

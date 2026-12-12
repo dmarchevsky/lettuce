@@ -139,7 +139,7 @@ export function SecretsSection({ session, agentId }: Props) {
   };
 
   if (!agentId) {
-    return <p className="muted pad">Select an agent.</p>;
+    return <p className="muted pad">No agent selected. Pick one from the agent list.</p>;
   }
 
   return (

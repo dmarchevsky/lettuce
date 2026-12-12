@@ -337,7 +337,7 @@ export function FilesTab({ session, cwd, agentId }: Props) {
   if (!root) {
     return (
       <div className="pane">
-        <p className="muted">Start a conversation to browse its working directory.</p>
+        <p className="muted pad">Start a conversation to browse its working directory.</p>
       </div>
     );
   }
@@ -449,7 +449,9 @@ export function FilesTab({ session, cwd, agentId }: Props) {
 
       {matches ? (
         <ul className="list">
-          {matches.length === 0 ? <li className="muted pad">No matches</li> : null}
+          {matches.length === 0 ? (
+            <li className="muted pad">No file in this folder contains “{query.trim()}”.</li>
+          ) : null}
           {matches.map((match, index) => (
             // A search can hit the same line of the same file twice; the result
             // list is replaced whole, never reordered in place.
@@ -591,7 +593,7 @@ export function FilesTab({ session, cwd, agentId }: Props) {
               );
             })}
             {entries.length === 0 && !status && !progress ? (
-              <li className="muted pad">Empty</li>
+              <li className="muted pad">This folder is empty.</li>
             ) : null}
           </ul>
         </>

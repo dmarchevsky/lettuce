@@ -396,7 +396,7 @@ export function TasksTab({
   if (!agentId) {
     return (
       <div className="pane">
-        <p className="muted pad">Select an agent.</p>
+        <p className="muted pad">No agent selected. Pick one from the agent list.</p>
       </div>
     );
   }
@@ -687,7 +687,7 @@ export function TasksTab({
           </li>
         ))}
         {tasks.length === 0 && cronJobs.length === 0 && !status ? (
-          <li className="muted pad">No scheduled tasks</li>
+          <li className="muted pad">No scheduled tasks yet.</li>
         ) : null}
       </ul>
       {cronError ? <p className="warning small">{cronError}</p> : null}

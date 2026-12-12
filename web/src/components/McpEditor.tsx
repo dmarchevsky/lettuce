@@ -206,7 +206,9 @@ export function McpEditor({ session }: { session: SessionApi }) {
             </li>
           );
         })}
-        {servers.length === 0 ? <li className="muted pad">No MCP servers configured</li> : null}
+        {servers.length === 0 ? (
+          <li className="muted pad">No MCP servers configured yet.</li>
+        ) : null}
       </ul>
 
       <p className="section-note">Example — the bundled DuckDuckGo web search</p>
