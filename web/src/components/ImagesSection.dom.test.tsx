@@ -145,6 +145,14 @@ function oneWhere(els: HTMLElement[], needle: string, where: string): HTMLElemen
   return el;
 }
 
+function modelsOf(handle: { all(sel: string): HTMLElement[] }): HTMLElement {
+  return handle
+    .all(".pane-section")
+    .find((el) =>
+      (el.querySelector(".pane-section-title")?.textContent ?? "").startsWith("Models on"),
+    ) as HTMLElement;
+}
+
 test("a host answer is the status line, not a paragraph", async () => {
   // Two kinds of line sit between the fields, and only one of them is a report.
   // The saved-key note explains a policy, so it is the group's prose; what the host
@@ -179,6 +187,8 @@ test("a host answer is the status line, not a paragraph", async () => {
   );
   oneWhere(typed.handle.all(".pane-status"), "Save the new endpoint first", "status");
   expect(typed.handle.all("p.muted.small").length).toBe(0);
+  // …and it is the group's only reported line: the sampler hints wait for the saved host.
+  expect(modelsOf(typed.handle).querySelectorAll(".pane-status").length).toBe(1);
   typed.handle.unmount();
 
   // A fresh install has no saved host at all, so a typed endpoint is a change to save
@@ -188,10 +198,7 @@ test("a host answer is the status line, not a paragraph", async () => {
     fresh.field("Endpoint URL").querySelector("input") as HTMLElement,
     "http://192.0.2.7:4321",
   );
-  const models = (fresh.handle.all(".pane-section") as HTMLElement[]).find(
-    (el) => (el.querySelector(".pane-section-title")?.textContent ?? "").indexOf("Models on") === 0,
-  ) as HTMLElement;
-  const lines = [...models.querySelectorAll(".pane-status")].map((el) =>
+  const lines = [...modelsOf(fresh.handle).querySelectorAll(".pane-status")].map((el) =>
     (el.textContent ?? "").trim(),
   );
   expect(lines.length).toBe(1);

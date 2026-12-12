@@ -208,7 +208,9 @@ first and now every one of the fourteen follows (`settings-sections` spec):
 - **`.pane-title`** the section's own name (desktop; the phone's chips say it), then **`.pane-bar`** only where
   the section has verbs — verbs only, never a count.
 - **`.pane-status`** is the one line a section *reports* (what a refresh found, what a check ran, what a test
-  drew). A failure is `p.warning small` with a `Try again` link beside it. A reported fact is never bare
+  drew), and **one group shows one of them at a time**: when two answers compete, the actionable one is said
+  and the other waits (Image generation holds its sampler hints while the endpoint field holds something
+  unsaved). A failure is `p.warning small` with a `Try again` link beside it. A reported fact is never bare
   `p.small pad` text, and never a `p.small` line with an inline `<strong>`.
 - **Groups**: one or more `<section className="pane-section">`, each opening with
   **`.pane-section-title`** — an uppercase group word, its number in a **`.count`** span — with its
