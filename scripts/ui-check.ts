@@ -3255,7 +3255,8 @@ try {
       const telegramText = await page.locator(".settings-pane").innerText();
       check(
         "telegram section loads its state",
-        telegramText.includes("Connect a bot") || telegramText.includes("Bot settings"),
+        // Group titles render uppercased, so this compares rendered text case-insensitively.
+        /connect a bot/i.test(telegramText) || /bot settings/i.test(telegramText),
         telegramText,
       );
     }
@@ -4274,7 +4275,9 @@ try {
       // asserted, not the numbers.
       check(
         `about lists components with versions (${label})`,
-        /Components/.test(aboutText) && /letta-code\s+\d+\.\d+\.\d+/.test(aboutText),
+        // Compared in lower case on purpose: `.pane-section-title` renders uppercased and
+        // innerText is what is rendered.
+        /components/i.test(aboutText) && /letta-code\s+\d+\.\d+\.\d+/.test(aboutText),
         aboutText,
       );
 

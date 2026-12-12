@@ -213,7 +213,10 @@ export function TelegramSection({ session }: { session: SessionApi }) {
           <p className="section-copy">
             Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent,
             and the agent can reply with its <code>MessageChannel</code> tool — cron digests and
-            notifications included. One bot, {account.displayName}.
+            notifications included.
+            {/* A bot paired from this screen has no display name, so the sentence about the agent
+                is only said when there is an agent to name. */}
+            {account.displayName ? ` One bot, ${account.displayName}.` : ""}
           </p>
           <div className="pad-x">
             <ToggleRow
