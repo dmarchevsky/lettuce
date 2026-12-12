@@ -86,10 +86,18 @@ const lines = (h: RenderHandle) =>
     .join("\n");
 
 /** The pane's rows, which is where a stored value is rendered rather than a `<p>`. */
+/** Both row kinds the pane uses: an object row (`.row`) and a read-only fact row (`.row-between`). */
 const rows = (h: RenderHandle) =>
-  Array.from(h.all(".row"))
+  Array.from(h.all(".row, .row-between"))
     .map((el) => el.textContent?.trim() ?? "")
     .join("\n");
+
+/** The group titles, without the `.count` each one may carry. */
+const titles = (h: RenderHandle) =>
+  h.all(".pane-section-title").map((el) => {
+    const count = el.querySelector(".count")?.textContent ?? "";
+    return (el.textContent ?? "").replace(count, "").trim();
+  });
 
 describe("Refresh models", () => {
   test("it says it is asking, then says what changed", async () => {
@@ -198,6 +206,26 @@ describe("The default model row", () => {
     const h = await pane();
     expect(rows(h)).toContain("llama.cpp/qwen3-14b");
     expect(button(h, "Change")).toBeDefined();
+  });
+
+  test("the default model is a fact row", async () => {
+    stubFetch({ defaultModel: "llama/qwen3-14b" });
+    const h = await pane();
+
+    // The section is named groups, in order, and none of them headed the old way.
+    expect(titles(h)).toEqual(["Default model", "Providers"]);
+    expect(h.all(".section-note").length).toBe(0);
+
+    // What is stored is a read-only fact, not an object with buttons on it: label …
+    // value, the verb at the right end, and no `.row.static` under the title.
+    const row = h.find(".pane-section > ul.list > li.row-between.pad");
+    const group = row?.closest(".pane-section");
+    expect(group?.querySelector(".pane-section-title")?.textContent?.trim()).toBe("Default model");
+    expect(row?.textContent?.replace(/\s+/g, " ").trim()).toContain("Model");
+    expect(row?.textContent).toContain("llama/qwen3-14b");
+    expect(row?.querySelector("button.link")?.textContent?.trim()).toBe("Change");
+    // Not the object row any more: no `.row.static` anywhere in this group.
+    expect(group?.querySelector(".row.static")).toBe(null);
   });
 
   test("a default nothing serves is said, not left to fail every move quietly", async () => {

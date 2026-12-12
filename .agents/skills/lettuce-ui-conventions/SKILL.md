@@ -200,6 +200,41 @@ type. The rules:
 (`TaskRow`, the file list) — and either one opens a `ConfirmSheet`, never a native dialog. A delete that
 names the thing in prose (`DeleteConversationSheet`) is the same shell with its own words.
 
+## Section bodies
+
+Every Settings section is built from the same parts, in this order — the grammar Providers & models grew
+first and now every one of the fourteen follows (`settings-sections` spec):
+
+- **`.pane-title`** the section's own name (desktop; the phone's chips say it), then **`.pane-bar`** only where
+  the section has verbs — verbs only, never a count.
+- **`.pane-status`** is the one line a section *reports* (what a refresh found, what a check ran, what a test
+  drew), and **one group shows one of them at a time**: when two answers compete, the actionable one is said
+  and the other waits (Image generation holds its sampler hints while the endpoint field holds something
+  unsaved). A failure is `p.warning small` with a `Try again` link beside it. A reported fact is never bare
+  `p.small pad` text, and never a `p.small` line with an inline `<strong>`.
+- **Groups**: one or more `<section className="pane-section">`, each opening with
+  **`.pane-section-title`** — an uppercase group word, its number in a **`.count`** span — with its
+  **`.section-copy`** prose directly under the title, then its rows. `.pane-section` carries the hairline
+  between groups; the first has none. Every group is named, including in a section with one group; a field
+  with no heading above it is the failure mode this rule exists to stop.
+- **A hairline means a boundary, never a row's trim.** One rule between two groups, one rule between the rows
+  of one `ul.list`, and **no rule under a group's last row** — the next group's rule *is* that line, and
+  drawing both is the double the eye reads as a mistake. Two bars stacked above one body (the phone's chips
+  over a section's own bar) rule once between them (`nav:has(+ .pane-bar)`); a status line is a bar — a left
+  rule and a tint, never a box. `scripts/ui-check.ts` `doubledRules()` measures a pane's rules and fails the
+  run when two of them meet across one gap.
+- **Rows, one kind per job**: a switch or pick-many row is `ToggleRow`/`MenuRow` in a `.menu-list`; a typed
+  control is `label.field` with its hint as **`.field-help`** (not a paragraph of the group); a read-only
+  fact is `ul.list > li.row-between.pad`; a row naming an object with verbs is `li` + `.row.static` with
+  `link`/`link danger` at its right end; a pasteable example is `pre.tool-args.pad-x`.
+- **Actions**: one **`.button-row`** per group — the dirty-gated Save and its `Unsaved changes` marker live in
+  that row, and a section never stacks two one-button blocks.
+- **Loading and empty** are one `p.muted.pad` sentence ending in a full stop.
+
+`.section-note` is **not** a Settings heading any more; it remains the heading over a pane that is one list
+(Runs' two list groups). Where a form *sheet* needs these headings, `.sheet-body .pane-section-title` drops
+the group margin instead of patching it inline.
+
 ## Controls
 
 - **Tools families are chips-with-a-box** (`.chip-pair`: Google, Codex, Claude, Remote Pi): the box allows or
@@ -207,13 +242,10 @@ names the thing in prose (`DeleteConversationSheet`) is the same shell with its 
   host/workdir).
 - **No `<input type="checkbox">` anywhere** (`ui-check` asserts 0): state is ARIA + class — `aria-pressed` with
   `.menu-row-box.on` for menu rows, `role="checkbox"` + `aria-checked` with `.chip-check.on` for chip boxes.
-- In a section body `.section-note` is a **heading** (12px bold) and explanatory prose is `.section-copy`; a
-  `p.warning` carrying `.section-note` renders banner text at heading weight. A section is rows, one
-  statement, one provenance line.
-- A pane whose groups are **different shapes** (Settings → Providers & models: a row, a list of expandable
-  rows, a status line) instead groups each in `.pane-section` — `.pane-section-title` (one size, uppercase,
-  its count in a `.count` span), the rows, then `.section-copy` prose — with `.pane-status` for a line the
-  pane *reports* (what a refresh found). `.section-note` stays the heading for a pane that is one list.
+- In a pane that is one list, `.section-note` is the **heading** over the list and explanatory prose is
+  `.section-copy`; a `p.warning` carrying `.section-note` renders banner text at heading weight. Inside a
+  Settings section both roles belong to **Section bodies** above.
+- A pane whose groups are **different shapes** groups each in `.pane-section` — see **Section bodies**.
 
 ## Design system
 

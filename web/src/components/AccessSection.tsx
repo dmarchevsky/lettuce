@@ -44,38 +44,45 @@ export function AccessSection({ access, signin, hostBind, publicOrigin, componen
 
   return (
     <>
-      <ul className="list">
-        {rows.map(([label, value]) => (
-          <li key={label} className="row-between pad">
-            <span className="muted">{label}</span>
-            <span>{value}</span>
-          </li>
-        ))}
-      </ul>
-
-      {access === "cloudflared" ? (
+      <section className="pane-section">
+        <p className="pane-section-title">This deployment</p>
+        <ul className="list">
+          {rows.map(([label, value]) => (
+            <li key={label} className="row-between pad">
+              <span className="muted">{label}</span>
+              <span>{value}</span>
+            </li>
+          ))}
+        </ul>
+        {/* Said under the facts rather than under their consequences: this is where the
+            lines above are read from, and why nothing here is clickable. */}
         <p className="section-copy">
-          Only the tunnel reaches this instance — a direct address will not answer. Who gets in is{" "}
-          <strong>{SIGNIN_LABELS[signin]}</strong>.
+          Read from <code>docker/.env</code>: <code>ACCESS</code> picks the route and{" "}
+          <code>BFF_BIND</code> the interface, so a change needs a redeploy, not a click here.
         </p>
-      ) : openToNetwork === true ? (
-        <p className="warning small">
-          The port listens on <code>{hostBind}</code>, so anyone on this network can reach it, and
-          sign-in is <strong>{SIGNIN_LABELS[signin]}</strong> — the only thing between them and this
-          agent. To close it, set <code>BFF_BIND=127.0.0.1</code> or put the tunnel in front with{" "}
-          <code>ACCESS=cloudflared</code>.
-        </p>
-      ) : (
-        <p className="section-copy">
-          {openToNetwork === false ? "The port listens on this machine only. " : ""}Sign-in is{" "}
-          <strong>{SIGNIN_LABELS[signin]}</strong>.
-        </p>
-      )}
+      </section>
 
-      <p className="section-copy">
-        Read from <code>docker/.env</code>: <code>ACCESS</code> picks the route and{" "}
-        <code>BFF_BIND</code> the interface, so a change needs a redeploy, not a click here.
-      </p>
+      <section className="pane-section">
+        <p className="pane-section-title">What that means</p>
+        {access === "cloudflared" ? (
+          <p className="section-copy">
+            Only the tunnel reaches this instance — a direct address will not answer. Who gets in is{" "}
+            <strong>{SIGNIN_LABELS[signin]}</strong>.
+          </p>
+        ) : openToNetwork === true ? (
+          <p className="warning small">
+            The port listens on <code>{hostBind}</code>, so anyone on this network can reach it, and
+            sign-in is <strong>{SIGNIN_LABELS[signin]}</strong> — the only thing between them and
+            this agent. To close it, set <code>BFF_BIND=127.0.0.1</code> or put the tunnel in front
+            with <code>ACCESS=cloudflared</code>.
+          </p>
+        ) : (
+          <p className="section-copy">
+            {openToNetwork === false ? "The port listens on this machine only. " : ""}Sign-in is{" "}
+            <strong>{SIGNIN_LABELS[signin]}</strong>.
+          </p>
+        )}
+      </section>
     </>
   );
 }

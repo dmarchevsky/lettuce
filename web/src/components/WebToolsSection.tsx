@@ -98,25 +98,11 @@ export function WebToolsSection() {
 
   return (
     <>
-      <p className="muted small pad">
-        Gives every agent two tools, <code>web_search</code> and <code>fetch_webpage</code>, in
-        chats, crons and Telegram alike; subagents do not get them. Searches go to the SearXNG
-        sidecar, falling back to DuckDuckGo; pages are read through DuckDuckGo&apos;s fetcher.
-        Nothing leaves this server except the searches and page requests themselves. A change here
-        is written as you make it; there is nothing to save.
-      </p>
-
-      <div className="pad-x">
-        <ToggleRow
-          title="Native web search and page reading"
-          description="web_search and fetch_webpage, for every agent"
-          checked={enabled}
-          disabled={busy}
-          onChange={(next) => void toggle(next)}
-        />
-      </div>
-
-      {status ? <p className="small pad">{describeWebToolsStatus(status)}</p> : null}
+      {status ? (
+        <p className="pane-status" role="status">
+          {describeWebToolsStatus(status)}
+        </p>
+      ) : null}
       {/* One box: "not installed yet" and "the mod refused to load" are the same
           fact seen from the two ends, and two banners stacked read as one long
           panic. */}
@@ -128,42 +114,64 @@ export function WebToolsSection() {
         </p>
       ) : null}
 
-      <p className="section-note">Try a search</p>
-      <div className="pad-x">
-        <label className="field">
-          Query
-          <input
-            value={query}
-            placeholder="weather in Redmond tomorrow"
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void runTest();
-            }}
-          />
-          <span className="muted small">The same search agents run.</span>
-        </label>
-        <div className="button-row">
-          <button
-            type="button"
-            className="button"
-            disabled={busy || !query.trim()}
-            onClick={() => void runTest()}
-          >
-            Search
-          </button>
-          <button
-            type="button"
-            className="button ghost"
+      <section className="pane-section">
+        <p className="pane-section-title">Tools</p>
+        <p className="section-copy">
+          Gives every agent two tools, <code>web_search</code> and <code>fetch_webpage</code>, in
+          chats, crons and Telegram alike; subagents do not get them. Searches go to the SearXNG
+          sidecar, falling back to DuckDuckGo; pages are read through DuckDuckGo&apos;s fetcher.
+          Nothing leaves this server except the searches and page requests themselves. A change here
+          is written as you make it; there is nothing to save.
+        </p>
+        <div className="pad-x">
+          <ToggleRow
+            title="Native web search and page reading"
+            description="web_search and fetch_webpage, for every agent"
+            checked={enabled}
             disabled={busy}
-            onClick={() => void load()}
-          >
-            Refresh status
-          </button>
+            onChange={(next) => void toggle(next)}
+          />
         </div>
-      </div>
-      {answer ? (
-        <pre className={`tool-args pad-x${answer.isError ? " bad" : ""}`}>{answer.text}</pre>
-      ) : null}
+      </section>
+
+      <section className="pane-section">
+        <p className="pane-section-title">Test search</p>
+        <div className="pad-x">
+          <label className="field">
+            Query
+            <input
+              value={query}
+              placeholder="weather in Redmond tomorrow"
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void runTest();
+              }}
+            />
+            <span className="field-help">The same search agents run.</span>
+          </label>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button"
+              disabled={busy || !query.trim()}
+              onClick={() => void runTest()}
+            >
+              Search
+            </button>
+            <button
+              type="button"
+              className="button ghost"
+              disabled={busy}
+              onClick={() => void load()}
+            >
+              Refresh status
+            </button>
+          </div>
+        </div>
+        {answer ? (
+          <pre className={`tool-args pad-x${answer.isError ? " bad" : ""}`}>{answer.text}</pre>
+        ) : null}
+      </section>
     </>
   );
 }

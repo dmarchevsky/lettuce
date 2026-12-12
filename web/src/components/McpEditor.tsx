@@ -136,12 +136,13 @@ export function McpEditor({ session }: { session: SessionApi }) {
 
   return (
     <>
+      {/* The bar is verbs only; a count says what the list below it is, so it lives
+          in that list's title. */}
       <div className="pane-bar">
         <button type="button" className="link" onClick={() => openEditor(null, null)}>
           <Icon name="plus" /> Add server
         </button>
         <span className="spacer" />
-        <span className="muted small">{servers.length} configured</span>
         <button
           type="button"
           className="link"
@@ -153,14 +154,7 @@ export function McpEditor({ session }: { session: SessionApi }) {
         </button>
       </div>
 
-      <p className="muted small pad">
-        Agents use http and sse servers through their native <code>mcp_search</code> /{" "}
-        <code>mcp_call</code> tools; subagents, and stdio servers, go through the{" "}
-        <code>mcp-servers</code> skill. A token or header saved here stays on the Lettuce server and
-        is never shown to an agent — so subagents cannot reach a server that needs one.
-      </p>
-
-      {progress && !status ? <p className="muted small pad">{progress}</p> : null}
+      {progress && !status ? <p className="muted pad">{progress}</p> : null}
       {status ? (
         <p className="warning small" role="alert">
           <span>{status}</span>
@@ -170,51 +164,65 @@ export function McpEditor({ session }: { session: SessionApi }) {
         </p>
       ) : null}
 
-      <ul className="list">
-        {servers.map((server, index) => {
-          const tags = secretTags(server);
-          return (
-            <li key={server.name}>
-              <div className="row static">
-                <span className="grow-text">
-                  <strong>{server.name}</strong>
-                  <div className="muted small">
-                    <code>
-                      {server.transport ?? "stdio"}
-                      {isRemote(server.transport)
-                        ? ` · ${server.url ?? ""}`
-                        : ` · ${server.command ?? ""} ${(server.args ?? []).join(" ")}`}
-                    </code>
-                  </div>
-                  {tags.length > 0 ? (
-                    <div className="hdr-stored mcp-tags">
-                      {tags.map((tag) => (
-                        <span key={tag} className="tag muted type">
-                          {tag}
-                        </span>
-                      ))}
+      <section className="pane-section">
+        <p className="pane-section-title">
+          Configured<span className="count">{servers.length}</span>
+        </p>
+        <p className="section-copy">
+          Agents use http and sse servers through their native <code>mcp_search</code> /{" "}
+          <code>mcp_call</code> tools; subagents, and stdio servers, go through the{" "}
+          <code>mcp-servers</code> skill. A token or header saved here stays on the Lettuce server
+          and is never shown to an agent — so subagents cannot reach a server that needs one.
+        </p>
+        <ul className="list">
+          {servers.map((server, index) => {
+            const tags = secretTags(server);
+            return (
+              <li key={server.name}>
+                <div className="row static">
+                  <span className="grow-text">
+                    <strong>{server.name}</strong>
+                    <div className="muted small">
+                      <code>
+                        {server.transport ?? "stdio"}
+                        {isRemote(server.transport)
+                          ? ` · ${server.url ?? ""}`
+                          : ` · ${server.command ?? ""} ${(server.args ?? []).join(" ")}`}
+                      </code>
                     </div>
-                  ) : null}
-                </span>
-                <button type="button" className="link" onClick={() => openEditor(server, index)}>
-                  Edit
-                </button>
-                <button type="button" className="link danger" onClick={() => remove(index)}>
-                  Remove
-                </button>
-              </div>
-            </li>
-          );
-        })}
-        {servers.length === 0 ? (
-          <li className="muted pad">No MCP servers configured yet.</li>
-        ) : null}
-      </ul>
+                    {tags.length > 0 ? (
+                      <div className="hdr-stored mcp-tags">
+                        {tags.map((tag) => (
+                          <span key={tag} className="tag muted type">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </span>
+                  <button type="button" className="link" onClick={() => openEditor(server, index)}>
+                    Edit
+                  </button>
+                  <button type="button" className="link danger" onClick={() => remove(index)}>
+                    Remove
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+          {servers.length === 0 ? (
+            <li className="muted pad">No MCP servers configured yet.</li>
+          ) : null}
+        </ul>
+      </section>
 
-      <p className="section-note">Example — the bundled DuckDuckGo web search</p>
-      <pre className="tool-args pad-x">{`name: duckduckgo
+      <section className="pane-section">
+        <p className="pane-section-title">Example</p>
+        <p className="section-copy">The bundled DuckDuckGo web search.</p>
+        <pre className="tool-args pad-x">{`name: duckduckgo
 transport: http
 url: http://ddg-mcp:8000/mcp`}</pre>
+      </section>
 
       {draft ? (
         <Sheet
@@ -275,12 +283,10 @@ url: http://ddg-mcp:8000/mcp`}</pre>
                   placeholder="mcp-searxng"
                   onChange={(event) => set({ argsText: event.target.value })}
                 />
-                <span className="muted small">Space separated</span>
+                <span className="field-help">Space separated</span>
               </label>
 
-              <p className="section-note" style={{ marginLeft: 0 }}>
-                Environment
-              </p>
+              <p className="pane-section-title">Environment</p>
               <SecretRows
                 rows={draft.env}
                 namePlaceholder="API_KEY"
@@ -295,7 +301,7 @@ url: http://ddg-mcp:8000/mcp`}</pre>
                 >
                   + Add variable
                 </button>
-                <span className="small">
+                <span className="field-help">
                   Write-only here, but a stdio server runs beside the agents, so its variables sit
                   in the shared MCP file that agent shells can read.
                 </span>
@@ -312,9 +318,7 @@ url: http://ddg-mcp:8000/mcp`}</pre>
                 />
               </label>
 
-              <p className="section-note" style={{ marginLeft: 0 }}>
-                Authentication
-              </p>
+              <p className="pane-section-title">Authentication</p>
               <label className="field">
                 Bearer token
                 <input
@@ -326,7 +330,7 @@ url: http://ddg-mcp:8000/mcp`}</pre>
                   spellCheck={false}
                   onChange={(event) => set({ bearer: event.target.value })}
                 />
-                <span className="muted small">
+                <span className="field-help">
                   Sent as an <code>Authorization: Bearer</code> header.
                   {draft.bearerSaved
                     ? " Saved — type to replace, or remove it below."
@@ -341,9 +345,7 @@ url: http://ddg-mcp:8000/mcp`}</pre>
                 />
               ) : null}
 
-              <p className="section-note" style={{ marginLeft: 0 }}>
-                Custom headers
-              </p>
+              <p className="pane-section-title">Custom headers</p>
               <SecretRows
                 rows={draft.headers}
                 namePlaceholder="X-API-Key"
@@ -358,7 +360,7 @@ url: http://ddg-mcp:8000/mcp`}</pre>
                 >
                   + Add header
                 </button>
-                <span className="small">
+                <span className="field-help">
                   {draft.headers.some((row) => row.saved)
                     ? "Values are write-only. A saved one shows blank: leave it to keep, type to replace, ✕ to remove."
                     : "For servers that want a key in a header of their own, such as X-API-Key."}

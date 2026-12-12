@@ -220,17 +220,19 @@ export function GlobalSkills({ session, agentId, cwd, version }: GlobalSkillsPro
 
   const global = (list?.skills ?? []).filter((skill) => skill.source === "global");
 
+  /** The one sentence the Installed group says while it has no rows. */
+  const empty = !agentId
+    ? "Create an agent to list skills."
+    : !list
+      ? "Loading skills…"
+      : "No skill is enabled for every agent yet.";
+
   return (
     <>
+      {/* The bar is verbs only: a count says what a list below it is, so it lives in
+          that list's title. */}
       <div className="pane-bar">
         <span className="spacer" />
-        <span className="muted small">
-          {agentId
-            ? list
-              ? `${global.length} global skill${global.length === 1 ? "" : "s"}`
-              : "Loading skills…"
-            : "Create an agent to list skills"}
-        </span>
         <button
           type="button"
           className="link"
@@ -242,60 +244,89 @@ export function GlobalSkills({ session, agentId, cwd, version }: GlobalSkillsPro
           <Icon name="refresh" />
         </button>
       </div>
-      {status || error ? <p className="muted small pad">{status || error}</p> : null}
-
-      {global.length > 0 ? (
-        <ul className="list compact skill-list">
-          {global.map((skill) => (
-            <SkillRow
-              key={skill.id}
-              skill={skill}
-              onRead={() => setReading(skill)}
-              onDisable={() => void disable(skill)}
-            />
-          ))}
-        </ul>
+      {status ? (
+        <p className="pane-status" role="status">
+          {status}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="warning small" role="alert">
+          <span>{error}</span>
+        </p>
       ) : null}
 
-      <SkillErrors list={list} />
+      <section className="pane-section">
+        <p className="pane-section-title">
+          Installed{list ? <span className="count">{global.length}</span> : null}
+        </p>
+        {global.length > 0 ? (
+          <ul className="list compact skill-list">
+            {global.map((skill) => (
+              <SkillRow
+                key={skill.id}
+                skill={skill}
+                onRead={() => setReading(skill)}
+                onDisable={() => void disable(skill)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <ul className="list">
+            <li className="muted pad">{empty}</li>
+          </ul>
+        )}
 
-      {reading && agentId ? (
-        <SkillReader skill={reading} agentId={agentId} cwd={cwd} onClose={() => setReading(null)} />
-      ) : null}
+        <SkillErrors list={list} />
 
-      <p className="section-note">Enable a skill for every agent</p>
-      <p className="muted small pad">
-        Links a directory under <code>/work</code> that contains a <code>SKILL.md</code> into{" "}
-        <code>/root/.letta/skills</code>. The files stay where they are, so edits to them take
-        effect on the agent's next turn. Disable removes only the link.
-      </p>
-      <div className="pad-x">
-        <label className="field">
-          Skill directory
-          <input
-            value={path}
-            placeholder="/work/shared-skills/my-skill"
-            onChange={(event) => setPath(event.target.value)}
+        {reading && agentId ? (
+          <SkillReader
+            skill={reading}
+            agentId={agentId}
+            cwd={cwd}
+            onClose={() => setReading(null)}
           />
-        </label>
-        <button
-          type="button"
-          className="button"
-          disabled={!path.trim()}
-          onClick={() => void enable()}
-        >
-          Enable globally
-        </button>
-      </div>
+        ) : null}
+      </section>
 
-      <p className="section-note">Installing from git</p>
-      <p className="muted small pad">
-        The browser has no shell, so ask an agent in Chat to clone it outside any one agent's
-        directory, then enable that path above:
-      </p>
-      <pre className="tool-args pad-x">
-        Clone https://github.com/me/my-skill into /work/shared-skills/my-skill.
-      </pre>
+      <section className="pane-section">
+        <p className="pane-section-title">Enable for every agent</p>
+        <p className="section-copy">
+          Links a directory under <code>/work</code> that contains a <code>SKILL.md</code> into{" "}
+          <code>/root/.letta/skills</code>. The files stay where they are, so edits to them take
+          effect on the agent's next turn. Disable removes only the link.
+        </p>
+        <div className="pad-x">
+          <label className="field">
+            Skill directory
+            <input
+              value={path}
+              placeholder="/work/shared-skills/my-skill"
+              onChange={(event) => setPath(event.target.value)}
+            />
+          </label>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button"
+              disabled={!path.trim()}
+              onClick={() => void enable()}
+            >
+              Enable globally
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="pane-section">
+        <p className="pane-section-title">Installing from git</p>
+        <p className="section-copy">
+          The browser has no shell, so ask an agent in Chat to clone it outside any one agent's
+          directory, then enable that path above:
+        </p>
+        <pre className="tool-args pad-x">
+          Clone https://github.com/me/my-skill into /work/shared-skills/my-skill.
+        </pre>
+      </section>
     </>
   );
 }
