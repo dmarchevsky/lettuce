@@ -124,7 +124,10 @@ export function Sheet({
           </button>
         </header>
         <div className="sheet-body">{children}</div>
-        {status ? <p className="sheet-status">{status}</p> : null}
+        {/* One line above the actions for whatever the sheet has to say for
+            itself — a refusal, a busy line. A live region: a refused save is
+            announced, since the press that caused it was not the sheet's. */}
+        {status ? <p className="sheet-status" role="status">{status}</p> : null}
         {actions === undefined ? null : <div className="sheet-actions">{actions}</div>}
       </div>
     </div>
