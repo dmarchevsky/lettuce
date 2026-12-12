@@ -9,7 +9,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import type { ImagesModelsSummary, ImagesSettings, ImagesStatus } from "../lib/images.ts";
-import { click, mount, settle } from "../test/harness.tsx";
+import { click, mount, settle, type } from "../test/harness.tsx";
 import { ImagesSection } from "./ImagesSection.tsx";
 import { ToastLayer } from "./Toast.tsx";
 
@@ -169,6 +169,17 @@ test("a host answer is the status line, not a paragraph", async () => {
     "Models on this host",
   );
   blank.handle.unmount();
+
+  // An endpoint typed but not saved reports itself too: the list can only come
+  // from the saved host, and that is an answer, not a hint under a field.
+  const typed = await setup();
+  await type(
+    typed.field("Endpoint URL").querySelector("input") as HTMLElement,
+    "http://192.0.2.7:4321",
+  );
+  oneWhere(typed.handle.all(".pane-status"), "Save the new endpoint first", "status");
+  expect(typed.handle.all("p.muted small").length).toBe(0);
+  typed.handle.unmount();
 });
 
 test("the save row lives with the defaults it writes", async () => {
