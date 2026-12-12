@@ -253,6 +253,7 @@ export function ImagesSection() {
   }
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const dirty = isDirty(draft, settings);
   const isSd = draft.api === "sd-cpp";
   const line = status ? describeImagesStatus(status, test) : null;
   const picture = test?.ok ? test.dataUrl : undefined;
@@ -545,11 +546,12 @@ export function ImagesSection() {
           <button
             type="button"
             className="button"
-            disabled={busy !== null || !isDirty(draft, settings)}
+            disabled={busy !== null || !dirty}
             onClick={() => void save()}
           >
             {busy === "save" ? "Saving…" : "Save"}
           </button>
+          {dirty && busy === null ? <span className="muted small">Unsaved changes</span> : null}
         </div>
       </div>
 

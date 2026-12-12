@@ -392,6 +392,9 @@ export function GoogleSection() {
           <button type="button" className="button" disabled={locked || !dirty} onClick={save}>
             {busy ? "Working…" : "Save"}
           </button>
+          {/* The record drafts, the verbs beside it act: the marker names the one
+              button that writes, so it sits right after it. */}
+          {dirty && !busy ? <span className="muted small">Unsaved changes</span> : null}
           <button
             type="button"
             className="button ghost"
