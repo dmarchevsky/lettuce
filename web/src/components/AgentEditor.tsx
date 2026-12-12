@@ -200,7 +200,6 @@ export function ModelField({
       {picking ? (
         <Sheet
           title="Model"
-          size="compact"
           status={models.error}
           onClose={() => setPicking(false)}
           headerAction={

@@ -6,6 +6,7 @@ import { TaskRunsList } from "../components/TaskRunsList.tsx";
 import { type FeatureFlags, featureEnabled } from "../lib/features.ts";
 import { onlyRunsLabel, otherRunsLabel, sumOther } from "../lib/runs-scope.ts";
 import type { BackgroundProcessSummary } from "../state/use-conversation.ts";
+import { useWide } from "../state/use-wide.ts";
 
 interface Props {
   backgroundProcesses: BackgroundProcessSummary[];
@@ -78,9 +79,20 @@ export function RunsTab({
   );
   const hiddenTotal = showAll ? 0 : sumOther(hidden);
   const hiddenLabel = showAll ? null : otherRunsLabel(hiddenTotal);
+  const wide = useWide();
 
   return (
     <div className="pane">
+      {/* The pane's own name, on desktop only — see Files and Tasks, and the same
+          reason not to repeat the band's bare word. The lists' own headings
+          (`section-note`) sit under it as sub-headings, not instead of it. */}
+      {wide ? <h3 className="pane-title">Worker runs</h3> : null}
+      {/* No refresh button here, where Files and Tasks carry one: the four lists
+          below already re-read themselves — on the background-process frames, and on
+          a timer while anything is live (Codex and Claude every `LIVE_POLL_MS` * 2,
+          subagent runs every 5s, remote pi on a 5s staleness watchdog) — so a button
+          would only re-fire a fetch that is already on its way. Polling is the reason
+          this pane has none, and it is the only pane that can say so. */}
       {agentId ? (
         <div className="filters">
           <span className="spacer" />

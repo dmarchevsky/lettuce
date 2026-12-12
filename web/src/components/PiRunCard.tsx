@@ -10,6 +10,7 @@ import {
 import { msSinceLastPiFrame, stalenessWatchdogMs, usePiLiveRuns } from "../lib/pi-live.ts";
 import { ago } from "../lib/timestamps.ts";
 import { formatElapsed } from "../lib/working.ts";
+import { useConfirmation } from "./ConfirmSheet.tsx";
 
 const TONES: Record<PiRunFacts["state"], string> = {
   running: " running",
@@ -41,6 +42,7 @@ export function PiRunCard({
   const [files, setFiles] = useState<PiRunFile[]>([]);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState<"stop" | "watch" | null>(null);
+  const confirmation = useConfirmation();
   // One tick per second while the run lives: the running clock should not wait
   // on the 3-second status poll.
   const [tick, setTick] = useState(0);
@@ -129,20 +131,41 @@ export function PiRunCard({
       )
     : 0;
   const stop = async (detach: boolean) => {
-    const question = detach
-      ? "Stop watching this run? Lettuce closes its capture; the remote pi is not killed, but it dies writing to the closed stream."
-      : "Stop this run? It kills the pi process on the remote host. The session stays resumable.";
-    if (!window.confirm(question)) return;
     setBusy(detach ? "watch" : "stop");
     try {
       await stopPiRun(runId, detach);
       // One short beat for the ssh path to record the verdict, then re-read.
       await new Promise((resolve) => setTimeout(resolve, 500));
       setFacts(await fetchPiRunFacts(runId));
-    } catch {
-      /* the button re-enables; the state on screen is still true */
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
+  };
+
+  /** The two stops are different verbs, so they ask differently. */
+  const askStop = (detach: boolean) => {
+    confirmation.ask({
+      title: detach ? "Stop watching this run?" : "Stop this run?",
+      confirmLabel: "Stop",
+      pendingLabel: "Stopping…",
+      body: detach ? (
+        <>
+          <p className="warning small">
+            Lettuce closes its capture of this run; the remote pi is not killed, but it dies writing
+            to the closed stream.
+          </p>
+          <p className="muted small">Nothing on the remote host is stopped by this.</p>
+        </>
+      ) : (
+        <>
+          <p className="warning small">The pi process for this run is killed on the remote host.</p>
+          <p className="muted small">The session stays resumable.</p>
+        </>
+      ),
+      // A failed stop rejects, so the sheet stays open with the reason; `stop` only
+      // clears its in-flight flag on the way out.
+      run: () => stop(detach),
+    });
   };
 
   return (
@@ -219,7 +242,7 @@ export function PiRunCard({
                 type="button"
                 className="link danger"
                 disabled={busy !== null}
-                onClick={() => void stop(false)}
+                onClick={() => askStop(false)}
               >
                 {busy === "stop" ? "Stopping…" : "Stop"}
               </button>
@@ -227,7 +250,7 @@ export function PiRunCard({
                 type="button"
                 className="link"
                 disabled={busy !== null}
-                onClick={() => void stop(true)}
+                onClick={() => askStop(true)}
               >
                 {busy === "watch" ? "Closing…" : "Stop watching"}
               </button>
@@ -235,6 +258,8 @@ export function PiRunCard({
           ) : null}
         </span>
       </div>
+
+      {confirmation.element}
     </div>
   );
 }

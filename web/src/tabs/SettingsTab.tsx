@@ -9,6 +9,7 @@ import { McpEditor } from "../components/McpEditor.tsx";
 import { NotificationsSection } from "../components/NotificationsSection.tsx";
 import { PiSection } from "../components/PiSection.tsx";
 import { ProvidersSection } from "../components/ProvidersSection.tsx";
+import { Segmented } from "../components/Segmented.tsx";
 import { SignInSection } from "../components/SignInSection.tsx";
 import { GlobalSkills } from "../components/SkillsSections.tsx";
 import { TelegramSection } from "../components/TelegramSection.tsx";
@@ -126,28 +127,26 @@ export function SettingsPane({
       {/* The phone has no rail, so the sections live here as chips — the Agent tab's
           treatment, for the same reason: a list you had to back out of to reach the
           next section cost a tap per visit. On desktop the rail IS the section list,
-          and a second copy beside it is the drift this pane used to carry. */}
+          and a second copy beside it is the drift this pane used to carry. The `nav` is
+          the landmark these chips had before they became the one `Segmented`, and it is
+          named out here rather than on the group: `role="group"` on a `nav` would erase
+          the landmark it is meant to keep. */}
       {wide ? null : (
-        <nav className="pane-bar section-tabs wrap" aria-label="Settings sections">
-          {visibleGroups(features)
-            .flatMap((group) => group.sections)
-            .map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={item.id === section ? "active" : undefined}
-                aria-current={item.id === section ? "true" : undefined}
-                onClick={() => onPick(item.id)}
-              >
-                {item.short}
-              </button>
-            ))}
+        <nav aria-label="Settings sections">
+          <Segmented
+            className="pane-bar section-tabs"
+            value={section}
+            options={visibleGroups(features)
+              .flatMap((group) => group.sections)
+              .map((item) => ({ value: item.id, label: item.short }))}
+            onChange={onPick}
+          />
         </nav>
       )}
 
       {/* The section's own name, because the chips are abbreviated and the rail's word
           is shorter still. On a phone the active chip already says it. */}
-      {wide && info ? <h3 className="settings-content-title">{info.label}</h3> : null}
+      {wide && info ? <h3 className="pane-title">{info.label}</h3> : null}
       {content[section]()}
     </div>
   );

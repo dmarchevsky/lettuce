@@ -78,7 +78,7 @@ export function SkillReader({ skill, agentId, cwd, onClose }: Props) {
         <code>{skillDir(shown)}</code>
       </div>
       {error ? (
-        <p className="warning">{error}</p>
+        <p className="warning small">{error}</p>
       ) : content ? (
         <div className="md-document">
           {content.frontmatter.length > 0 ? (

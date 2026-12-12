@@ -16,18 +16,29 @@ interface Props {
    */
   fill?: boolean;
   /**
-   * Width tier, on desktop only (see `.sheet-panel` in styles.css): "compact"
-   * (480px) for a notice or a 1-3 field form, "spacious" (880px, the content
-   * column) for a document (usually paired with `fill`) or something as
-   * open-ended as a diff review. Omitted means "standard" (560px) — a menu or
-   * an ordinary form — which is most callers.
+   * Width tier, on desktop only (see `.sheet-panel` in styles.css), chosen by
+   * **what the window holds, never by how much room its widest line happens to
+   * need**: "compact" (480px) for a notice or a confirmation — a window that
+   * asks; "spacious" (880px, the content column) for a document (usually paired
+   * with `fill`) or something as open-ended as a diff review — a window that
+   * shows somebody's work. Omitted means "standard" (560px): a menu you pick from
+   * or an ordinary form, which is most callers and is the right answer when in
+   * doubt. A form with roomy fields is standard, not compact — the tier follows
+   * the type of the window, and a field cramped to 480px is a bug in the tier.
+   * Below 900px every sheet is full width, so this is a desktop decision only.
    */
   size?: "compact" | "spacious";
   /**
-   * The bottom button row, for a FORM (Save / Cancel). Omit it for a MENU —
-   * a list you pick from, where choices apply at once — or a notice: those
-   * have no footer. Every sheet has the same header either way: the title,
-   * `headerAction` and a ✕. See `MenuRow` for menu rows.
+   * The bottom button row, in one shape whatever it holds: an action that ends
+   * or empties the thing on the left with `className="button … leading"`, then
+   * the quiet way out (`button ghost`, usually Cancel), then **exactly one**
+   * filled `button` as the primary answer — a destructive primary is
+   * `button danger`, an out-of-the-way destructive is `button danger outline
+   * leading`. Omit it for a MENU — a list you pick from, where choices apply at
+   * once — or for a notice or a run you cannot act on: those have no footer, and
+   * a footer with no verb in it is one. Every sheet has the same header either
+   * way: the title, `headerAction` and a ✕. See `MenuRow` for menu rows, and
+   * `ConfirmSheet` for the one confirmation built on all of this.
    */
   actions?: ReactNode;
   /** A menu's own extra action, beside the ✕ ("Show all", refresh). */
@@ -113,7 +124,14 @@ export function Sheet({
           </button>
         </header>
         <div className="sheet-body">{children}</div>
-        {status ? <p className="sheet-status">{status}</p> : null}
+        {/* One line above the actions for whatever the sheet has to say for
+            itself — a refusal, a busy line. A live region: a refused save is
+            announced, since the press that caused it was not the sheet's. */}
+        {status ? (
+          <p className="sheet-status" role="status">
+            {status}
+          </p>
+        ) : null}
         {actions === undefined ? null : <div className="sheet-actions">{actions}</div>}
       </div>
     </div>

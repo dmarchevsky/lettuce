@@ -107,6 +107,14 @@ export function TelegramSection({ session }: { session: SessionApi }) {
 
   const account = status?.account ?? null;
 
+  /**
+   * The record this section drafts is one object: the bot token and the DM policy.
+   * The token is never read back (only its tail is), so a typed token *is* the draft;
+   * the policy is dirty when it differs from what was loaded. Rule 7 of
+   * `lettuce-ui-conventions` then hides the Save while neither differs.
+   */
+  const dirty = token.trim().length > 0 || dmPolicy !== (account?.dmPolicy ?? "pairing");
+
   /** A route's conversation by name once its agent's list has arrived; the id until then. */
   const conversationLabel = (route: {
     agentId: string | null;
@@ -172,7 +180,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
     return (
       <>
         {message ? (
-          <p className="small bad pad" role="alert">
+          <p className="warning small" role="alert">
             <span>{message}</span>
           </p>
         ) : (
@@ -255,16 +263,16 @@ export function TelegramSection({ session }: { session: SessionApi }) {
             <option value="open">Open — anyone who finds the bot talks to the agent</option>
           </select>
         </label>
-        <div className="button-row">
-          <button
-            type="button"
-            className="button"
-            disabled={busy || (!account && !token.trim())}
-            onClick={() => void save()}
-          >
-            {account ? "Save" : "Save & connect"}
-          </button>
-        </div>
+        {/* The record drafts, so the Save answers a draft and nothing else: with
+            nothing typed and the policy as loaded there is no press to offer. */}
+        {dirty ? (
+          <div className="button-row">
+            <button type="button" className="button" disabled={busy} onClick={() => void save()}>
+              {account ? "Save" : "Save & connect"}
+            </button>
+            {!busy ? <span className="muted small">Unsaved changes</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {!account ? (

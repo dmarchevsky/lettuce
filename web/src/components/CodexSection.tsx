@@ -23,19 +23,49 @@ interface Draft {
   clearApiKey: boolean;
 }
 
+/** The number field's text form, so `draftOf` and `isDirty` start from one rule. */
+function intText(value: number | null): string {
+  return value ? String(value) : "";
+}
+
+/**
+ * What the endpoint field starts from: the stored URL, or the endpoint this
+ * machine offers when nothing is stored yet. The suggestion is part of the
+ * baseline, not an edit — a fresh install must not read as unsaved work.
+ */
+function storedBaseUrl(settings: CodexSettings, suggestedBaseUrl: string | null): string {
+  return settings.baseUrl || suggestedBaseUrl || "";
+}
+
 function draftOf(settings: CodexSettings, suggestedBaseUrl: string | null): Draft {
   return {
     enabled: settings.enabled,
-    baseUrl: settings.baseUrl || suggestedBaseUrl || "",
+    baseUrl: storedBaseUrl(settings, suggestedBaseUrl),
     model: settings.model,
     reasoningEffort: settings.reasoningEffort ?? "",
-    contextWindow: settings.contextWindow ? String(settings.contextWindow) : "",
-    streamIdleTimeoutSeconds: settings.streamIdleTimeoutSeconds
-      ? String(settings.streamIdleTimeoutSeconds)
-      : "",
+    contextWindow: intText(settings.contextWindow),
+    streamIdleTimeoutSeconds: intText(settings.streamIdleTimeoutSeconds),
     apiKey: "",
     clearApiKey: false,
   };
+}
+
+/**
+ * Whether the draft differs from what is stored — Save is dead until it does,
+ * the `PiSection` shape: one record, one Save, so an endpoint typed but a model
+ * left wrong is one half-configured worker we refuse to write.
+ */
+function isDirty(draft: Draft, settings: CodexSettings, suggestedBaseUrl: string | null): boolean {
+  return (
+    draft.enabled !== settings.enabled ||
+    draft.baseUrl.trim() !== storedBaseUrl(settings, suggestedBaseUrl) ||
+    draft.model.trim() !== settings.model ||
+    draft.apiKey.trim() !== "" ||
+    draft.clearApiKey ||
+    draft.reasoningEffort !== (settings.reasoningEffort ?? "") ||
+    draft.contextWindow.trim() !== intText(settings.contextWindow) ||
+    draft.streamIdleTimeoutSeconds.trim() !== intText(settings.streamIdleTimeoutSeconds)
+  );
 }
 
 function optionalInt(value: string): number | null {
@@ -52,6 +82,8 @@ function optionalInt(value: string): number | null {
 export function CodexSection() {
   const [settings, setSettings] = useState<CodexSettings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** Kept alongside `settings` because it is part of the baseline `isDirty` compares to. */
+  const [suggestedBaseUrl, setSuggestedBaseUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -59,6 +91,7 @@ export function CodexSection() {
     try {
       const loaded = await fetchCodexSettings();
       setSettings(loaded.settings);
+      setSuggestedBaseUrl(loaded.suggestedBaseUrl);
       setDraft(draftOf(loaded.settings, loaded.suggestedBaseUrl));
       setStatus(null);
     } catch (error) {
@@ -86,6 +119,7 @@ export function CodexSection() {
     try {
       const saved = await saveCodexSettings(update);
       setSettings(saved);
+      setSuggestedBaseUrl(null);
       setDraft(draftOf(saved, null));
       toast(SAVED_NEXT_WORKER);
     } catch (error) {
@@ -118,6 +152,7 @@ export function CodexSection() {
   }
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const dirty = isDirty(draft, settings, suggestedBaseUrl);
 
   return (
     <>
@@ -220,9 +255,17 @@ export function CodexSection() {
           </span>
         </label>
 
-        <button type="button" className="button" disabled={saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save"}
-        </button>
+        {/* The whole row is the draft's: nothing differs, so there is nothing to
+            offer — a Save that would write what is already stored is a button
+            whose press means nothing. */}
+        {dirty ? (
+          <div className="button-row">
+            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+            {!saving ? <span className="muted small">Unsaved changes</span> : null}
+          </div>
+        ) : null}
       </div>
     </>
   );

@@ -125,7 +125,8 @@ export function NotificationsSection() {
       ) : null}
       <p className="muted small pad">
         Sends a notification to this device when the agent finishes a turn, hits an error, or needs
-        a tool approval — while you're not watching that conversation.
+        a tool approval — while you're not watching that conversation. A change here is written as
+        you make it; there is nothing to save.
       </p>
       <div className="pad-x">
         <button

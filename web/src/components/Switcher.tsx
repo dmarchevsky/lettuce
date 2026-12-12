@@ -31,9 +31,9 @@ interface Props {
 export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: Props) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   /** An agent's ⋯ menu, with the button it hangs from. */
-  const [agentMenu, setAgentMenu] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const [agentMenu, setAgentMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [deleting, setDeleting] = useState<AgentSummary | null>(null);
   /** The conversation whose confirm sheet is open (a row, so the sheet can quote its title). */
   const [deletingConversation, setDeletingConversation] = useState<ConversationSummary | null>(
@@ -42,12 +42,14 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
   /** Archived agents are hidden until asked for. */
   const [showArchivedAgents, setShowArchivedAgents] = useState(false);
   const closeAgentMenu = useCallback(() => setAgentMenu(null), []);
+  /** The conversation ⋯ closes itself (`PopoverMenu`); this is what its list's scroll calls. */
+  const closeConversationMenu = useCallback(() => setMenuFor(null), []);
   const [busy, setBusy] = useState(false);
   // Back closes an open ⋯ menu first, then the switcher — never the app.
   useBackToClose(onClose);
-  useBackToClose(() => setMenuFor(null), menuFor !== null);
-  // An open agent menu closes itself on Back, Escape and presses elsewhere
-  // (`AgentMenu`); the Escape below only must not close the switcher too.
+  // An open ⋯ menu closes itself on Back, Escape and presses elsewhere (`PopoverMenu`);
+  // the Escape ordering below is what stops one Escape from closing the menu *and* the
+  // switcher: the menu claims the key first, the switcher only gets the next one.
   const [switchedTo, setSwitchedTo] = useState<string | null>(null);
 
   const stats = useAgentStats(session.request, agents.agents, true);
@@ -129,7 +131,7 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
           />
         </label>
 
-        <div className="switcher-list">
+        <div className="switcher-list" onScroll={closeConversationMenu}>
           {switchedTo ? (
             <p className="switcher-hint">
               Switched to {switchedTo} · opened its most recent conversation
@@ -190,23 +192,31 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
                       type="button"
                       className="switcher-more"
                       aria-label={`More for ${conversation.summary}`}
-                      aria-expanded={menuFor === conversation.id}
-                      onClick={() =>
+                      aria-expanded={menuFor?.id === conversation.id}
+                      onClick={(event) => {
+                        const button = event.currentTarget;
+                        // Same reason as the rail's ⋯: the menu is fixed, so the caller
+                        // scrolls the card in view and hands over the button to measure.
+                        button.closest(".switcher-card")?.scrollIntoView({ block: "nearest" });
                         setMenuFor((current) =>
-                          current === conversation.id ? null : conversation.id,
-                        )
-                      }
+                          current?.id === conversation.id
+                            ? null
+                            : { id: conversation.id, anchor: button },
+                        );
+                      }}
                     >
                       <Icon name="more" />
                     </button>
-                    {menuFor === conversation.id ? (
+                    {menuFor?.id === conversation.id ? (
                       <ConversationMenu
                         agents={agents}
                         conversation={conversation}
                         busy={busy}
                         guard={guard}
+                        anchor={menuFor.anchor}
+                        placement="below"
                         onDelete={() => setDeletingConversation(conversation)}
-                        onClose={() => setMenuFor(null)}
+                        onClose={closeConversationMenu}
                       />
                     ) : null}
                   </div>
@@ -308,10 +318,11 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
                     aria-haspopup="menu"
                     aria-expanded={agentMenu?.id === agent.id}
                     onClick={(event) => {
-                      const anchor = event.currentTarget.getBoundingClientRect();
                       setMenuFor(null);
                       setAgentMenu((current) =>
-                        current?.id === agent.id ? null : { id: agent.id, anchor },
+                        current?.id === agent.id
+                          ? null
+                          : { id: agent.id, anchor: event.currentTarget },
                       );
                     }}
                   >

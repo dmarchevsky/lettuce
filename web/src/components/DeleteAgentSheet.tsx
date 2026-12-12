@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import type { AgentsApi } from "../state/use-agents.ts";
-import { Sheet } from "./Sheet.tsx";
+import { ConfirmSheet } from "./ConfirmSheet.tsx";
 import { toast } from "./Toast.tsx";
 
 interface Props {
@@ -15,7 +15,9 @@ interface Props {
 /**
  * Delete an agent, confirmed by typing its name: it takes every conversation
  * with it and cannot be undone. One sheet for the switcher's ⋯ menu and
- * Agent → General, so the two can never ask differently.
+ * Agent → General, so the two can never ask differently. The typed name is the
+ * one thing this sheet adds to `ConfirmSheet`'s shape, and the reason the danger
+ * button can be disabled for a reason other than an in-flight delete.
  */
 export function DeleteAgentSheet({ agents, agent, onClose, onDeleted }: Props) {
   const [confirmName, setConfirmName] = useState("");
@@ -36,28 +38,16 @@ export function DeleteAgentSheet({ agents, agent, onClose, onDeleted }: Props) {
   };
 
   return (
-    <Sheet
+    <ConfirmSheet
       title="Delete agent"
-      size="compact"
       onClose={onClose}
+      onConfirm={remove}
+      busy={busy}
+      disabled={confirmName.trim() !== agent.name.trim()}
+      pendingLabel="Deleting…"
       status={status}
-      actions={
-        <>
-          <button type="button" className="button ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="button danger"
-            disabled={busy || confirmName.trim() !== agent.name.trim()}
-            onClick={() => void remove()}
-          >
-            {busy ? "Deleting…" : "Delete"}
-          </button>
-        </>
-      }
     >
-      <p className="warning">
+      <p className="warning small">
         Deleting <strong>{agent.name}</strong> removes the agent and all of its conversations. This
         cannot be undone.
       </p>
@@ -70,6 +60,6 @@ export function DeleteAgentSheet({ agents, agent, onClose, onDeleted }: Props) {
           onChange={(event) => setConfirmName(event.target.value)}
         />
       </label>
-    </Sheet>
+    </ConfirmSheet>
   );
 }

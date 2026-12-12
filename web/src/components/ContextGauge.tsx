@@ -198,7 +198,7 @@ export function ContextSheet({
   };
 
   return (
-    <Sheet title="Context" onClose={onClose}>
+    <Sheet title="Context" size="compact" onClose={onClose}>
       {gauge && used !== undefined ? (
         <>
           <div className="ctx-big">

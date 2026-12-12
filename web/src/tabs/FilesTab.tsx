@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BranchSheet } from "../components/BranchSheet.tsx";
+import { ConfirmSheet } from "../components/ConfirmSheet.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
 import { GitHistorySheet } from "../components/GitHistorySheet.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -14,6 +15,7 @@ import { formatEntryTimeFull } from "../lib/timestamps.ts";
 import { MAX_UPLOAD_BYTES, uploadWorkspaceFile } from "../lib/upload.ts";
 import { agentWorkspace, WORKSPACE_ROOT } from "../lib/workspace.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useWide } from "../state/use-wide.ts";
 
 interface TreeEntry {
   /** Relative to the requested root, not absolute. */
@@ -142,6 +144,7 @@ interface Props {
 }
 
 export function FilesTab({ session, cwd, agentId }: Props) {
+  const wide = useWide();
   const [root, setRoot] = useState<string | null>(null);
   const [entries, setEntries] = useState<TreeEntry[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -336,13 +339,18 @@ export function FilesTab({ session, cwd, agentId }: Props) {
   if (!root) {
     return (
       <div className="pane">
-        <p className="muted">Start a conversation to browse its working directory.</p>
+        <p className="muted pad">Start a conversation to browse its working directory.</p>
       </div>
     );
   }
 
   return (
     <div className="pane">
+      {/* Named on desktop for the same reason Tasks and Runs are: a pane says what it
+          is. Not the band's bare word again (the band already prints `Files`, and a
+          second one under it is the same word twice) but the pane's own, fuller name,
+          the way a Settings section names itself rather than repeating `Settings`. */}
+      {wide ? <h3 className="pane-title">Workspace files</h3> : null}
       <div className="pane-bar wrap">
         <button
           type="button"
@@ -411,6 +419,19 @@ export function FilesTab({ session, cwd, agentId }: Props) {
         >
           <Icon name="upload" /> Upload
         </button>
+        {/* The pane does not poll — an agent writing a file while you watch is the
+            normal case, not an edge one — so the bar has to offer the re-read.
+            Same affordance and words as Tasks' (`Reload tasks`), because a pane
+            bar's right edge means the same thing in every pane. */}
+        <button
+          type="button"
+          className="link"
+          onClick={() => void load(root)}
+          title="Reload this folder"
+          aria-label="Reload this folder"
+        >
+          <Icon name="refresh" />
+        </button>
       </div>
 
       <div className="pane-bar">
@@ -448,7 +469,9 @@ export function FilesTab({ session, cwd, agentId }: Props) {
 
       {matches ? (
         <ul className="list">
-          {matches.length === 0 ? <li className="muted pad">No matches</li> : null}
+          {matches.length === 0 ? (
+            <li className="muted pad">No file in this folder contains “{query.trim()}”.</li>
+          ) : null}
           {matches.map((match, index) => (
             // A search can hit the same line of the same file twice; the result
             // list is replaced whole, never reordered in place.
@@ -590,7 +613,7 @@ export function FilesTab({ session, cwd, agentId }: Props) {
               );
             })}
             {entries.length === 0 && !status && !progress ? (
-              <li className="muted pad">Empty</li>
+              <li className="muted pad">This folder is empty.</li>
             ) : null}
           </ul>
         </>
@@ -801,24 +824,13 @@ function DeleteEntrySheet({
   };
 
   return (
-    <Sheet
+    <ConfirmSheet
       title={folder ? "Delete folder" : "Delete file"}
-      onClose={busy ? () => undefined : onClose}
-      actions={
-        <>
-          <button type="button" className="button ghost" onClick={busy ? undefined : onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="button danger"
-            disabled={busy}
-            onClick={() => void remove()}
-          >
-            {busy ? "Deleting…" : "Delete"}
-          </button>
-        </>
-      }
+      onClose={onClose}
+      onConfirm={remove}
+      busy={busy}
+      pendingLabel="Deleting…"
+      status={status}
     >
       <p>
         <strong>{name}</strong>
@@ -833,12 +845,7 @@ function DeleteEntrySheet({
         This is not the archive — there is no trash to restore from, and an agent may be working in
         this folder right now.
       </p>
-      {status ? (
-        <p className="small bad" role="alert">
-          {status}
-        </p>
-      ) : null}
-    </Sheet>
+    </ConfirmSheet>
   );
 }
 

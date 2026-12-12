@@ -134,7 +134,8 @@ export function ConnectionPickerSheet({
   return (
     <Sheet
       title={target.editing ? `Edit ${label}` : label}
-      size="compact"
+      // A pick-a-model menu, so the standard column: the width tier follows what the
+      // window holds (`Sheet`), and a list of model ids holds more than a notice does.
       status={error}
       onClose={onClose}
       actions={

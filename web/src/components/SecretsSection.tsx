@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useConfirmation } from "./ConfirmSheet.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -42,6 +43,7 @@ export function SecretsSection({ session, agentId }: Props) {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<SecretDraft | null>(null);
+  const confirmation = useConfirmation();
 
   const load = useCallback(async () => {
     if (!agentId) return;
@@ -97,23 +99,31 @@ export function SecretsSection({ session, agentId }: Props) {
     }
   };
 
-  const remove = async (entry: SecretEntry) => {
+  const remove = (entry: SecretEntry) => {
     if (!agentId) return;
-    if (!confirm(`Delete secret "${entry.key}"?`)) return;
-    try {
-      const response = await session.request<{ success?: boolean; error?: string }>(
-        "secret_apply",
-        { agent_id: agentId, set: {}, unset: [entry.key] },
-      );
-      if (response?.success === false) {
-        toast(response.error ?? `Could not delete ${entry.key}`, "bad");
-        return;
-      }
-      toast(`Deleted ${entry.key}.`);
-      await load();
-    } catch (cause) {
-      toast(`Could not delete ${entry.key}: ${errorMessage(cause)}`, "bad");
-    }
+    const key = entry.key;
+    confirmation.ask({
+      title: "Delete secret",
+      body: (
+        <p className="warning small">
+          <strong>{key}</strong> is removed from this agent. Anything that still asks for it fails
+          until it is added again.
+        </p>
+      ),
+      run: async () => {
+        const response = await session.request<{ success?: boolean; error?: string }>(
+          "secret_apply",
+          { agent_id: agentId, set: {}, unset: [key] },
+        );
+        if (response?.success === false) {
+          // A refusal is the sheet's to show: it stays open with the reason beside the
+          // button that was just pressed, which a toast across the screen is not.
+          throw new Error(response.error ?? `Could not delete ${key}`);
+        }
+        toast(`Deleted ${key}.`);
+        await load();
+      },
+    });
   };
 
   const toggleReveal = (key: string) => {
@@ -126,7 +136,7 @@ export function SecretsSection({ session, agentId }: Props) {
   };
 
   if (!agentId) {
-    return <p className="muted pad">Select an agent.</p>;
+    return <p className="muted pad">No agent selected. Pick one from the agent list.</p>;
   }
 
   return (
@@ -178,7 +188,7 @@ export function SecretsSection({ session, agentId }: Props) {
               >
                 Edit
               </button>
-              <button type="button" className="link danger" onClick={() => void remove(secret)}>
+              <button type="button" className="link danger" onClick={() => remove(secret)}>
                 Delete
               </button>
             </div>
@@ -244,6 +254,7 @@ export function SecretsSection({ session, agentId }: Props) {
         Values are stored on the agent server-side and reach this page in plaintext — the reveal
         toggle only hides them from the screen.
       </p>
+      {confirmation.element}
     </>
   );
 }

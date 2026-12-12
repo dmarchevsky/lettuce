@@ -97,7 +97,6 @@ export function ModelEditSheet({
   return (
     <Sheet
       title={target.label}
-      size="compact"
       status={error}
       onClose={onClose}
       actions={
@@ -105,7 +104,7 @@ export function ModelEditSheet({
           {target.caps ? (
             <button
               type="button"
-              className="button ghost danger"
+              className="button danger outline leading"
               disabled={busy}
               onClick={() => void remove()}
             >

@@ -21,6 +21,7 @@ import { FACE_SIZE, resizeToFace } from "../lib/avatar-image.ts";
 import { errorMessage } from "../lib/errors.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { FilterField } from "./FilterField.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { Sheet } from "./Sheet.tsx";
 
 interface Props {
@@ -327,37 +328,17 @@ export function AvatarSheet({
         </span>
       </div>
 
-      <div className="avatar-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "glyph"}
-          className={`avatar-tab${tab === "glyph" ? " sel" : ""}`}
-          onClick={() => setTab("glyph")}
-        >
-          Glyph
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "image"}
-          className={`avatar-tab${tab === "image" ? " sel" : ""}`}
-          onClick={() => setTab("image")}
-        >
-          Image
-        </button>
-        {capability?.drawable ? (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "draw"}
-            className={`avatar-tab${tab === "draw" ? " sel" : ""}`}
-            onClick={() => setTab("draw")}
-          >
-            Draw
-          </button>
-        ) : null}
-      </div>
+      <Segmented
+        className="avatar-kinds"
+        label="Avatar source"
+        value={tab}
+        options={[
+          { value: "glyph", label: "Glyph" },
+          { value: "image", label: "Image" },
+          ...(capability?.drawable ? [{ value: "draw" as Tab, label: "Draw" }] : []),
+        ]}
+        onChange={setTab}
+      />
 
       {tab === "glyph" ? (
         <>

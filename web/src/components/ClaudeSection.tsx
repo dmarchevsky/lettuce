@@ -39,6 +39,29 @@ function draftOf(settings: ClaudeSettings): Draft {
 }
 
 /**
+ * Whether the draft differs from what is stored — Save is dead until it does.
+ * It mirrors what `save` sends: only the visible mode's fields can be written,
+ * so only they can make the draft dirty, and a value typed in the other mode
+ * (then hidden by a mode switch) is dropped rather than asked to be saved.
+ */
+function isDirty(draft: Draft, settings: ClaudeSettings): boolean {
+  if (draft.enabled !== settings.enabled || draft.mode !== settings.mode) return true;
+  if (draft.mode === "subscription") {
+    return (
+      draft.subscriptionModel.trim() !== settings.subscriptionModel ||
+      draft.oauthToken.trim() !== "" ||
+      draft.clearOauthToken
+    );
+  }
+  return (
+    draft.baseUrl.trim() !== settings.baseUrl ||
+    draft.model.trim() !== settings.model ||
+    draft.authToken.trim() !== "" ||
+    draft.clearAuthToken
+  );
+}
+
+/**
  * Settings → Claude Code: what Claude Code subagent workers authenticate with —
  * a Claude subscription (the `claude setup-token` OAuth token) or an
  * Anthropic-compatible endpoint — and the switch that allows them at all.
@@ -118,6 +141,7 @@ export function ClaudeSection() {
   }
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const dirty = isDirty(draft, settings);
 
   return (
     <>
@@ -241,9 +265,16 @@ export function ClaudeSection() {
           </>
         )}
 
-        <button type="button" className="button" disabled={saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save"}
-        </button>
+        {/* The row is the draft's: while nothing differs from the stored record there
+            is nothing to save, so nothing is offered. */}
+        {dirty ? (
+          <div className="button-row">
+            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+            {!saving ? <span className="muted small">Unsaved changes</span> : null}
+          </div>
+        ) : null}
       </div>
     </>
   );

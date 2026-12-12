@@ -26,8 +26,10 @@ import {
 } from "../lib/download.ts";
 import { errorMessage } from "../lib/errors.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useConfirmation } from "./ConfirmSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -118,11 +120,30 @@ export function FileViewer({
   }, [session, path]);
 
   const dirty = mode === "edit" && draft !== content;
+  const confirmation = useConfirmation();
 
-  /** Every close path (✕, scrim, Back, Escape) goes through this guard. */
+  /**
+   * Every close path (✕, scrim, Back, Escape) goes through this guard, so a draft
+   * cannot be lost by the browser's Back button any more than by the ✕. Asking is
+   * the sheet's job: the quiet button is "Keep editing", because "Cancel" would
+   * read as cancelling the discard.
+   */
   const requestClose = () => {
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
-    onClose();
+    if (!dirty) {
+      onClose();
+      return;
+    }
+    confirmation.ask({
+      title: "Discard unsaved changes?",
+      confirmLabel: "Discard",
+      cancelLabel: "Keep editing",
+      body: (
+        <p className="warning small">
+          <strong>{basename(path)}</strong> has edits that were never saved. Closing now loses them.
+        </p>
+      ),
+      run: onClose,
+    });
   };
 
   const startEdit = () => {
@@ -158,93 +179,104 @@ export function FileViewer({
   const name = basename(path);
   const markdown = isMarkdownFile(name);
   return (
-    <Sheet
-      title={name}
-      fill
-      size="spacious"
-      status={status || null}
-      onClose={requestClose}
-      actions={
-        mode === "edit" ? (
-          <>
-            <button
-              type="button"
-              className="button ghost"
-              onClick={() => {
-                setMode("view");
-                setPreview(false);
-                setStatus("");
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="button"
-              disabled={saving || draft === content}
-              onClick={() => void save()}
-            >
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </>
-        ) : (
-          <>
-            {content !== null && isEditableFile(name) ? (
-              <button type="button" className="button" onClick={startEdit}>
-                <Icon name="edit" /> Edit
+    <>
+      <Sheet
+        title={name}
+        fill
+        size="spacious"
+        status={status || null}
+        onClose={requestClose}
+        actions={
+          mode === "edit" ? (
+            <>
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => {
+                  setMode("view");
+                  setPreview(false);
+                  setStatus("");
+                }}
+              >
+                Cancel
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="button"
-              onClick={() => triggerDownload(downloadUrl(path))}
-            >
-              Download
-            </button>
-            <button type="button" className="button ghost" onClick={requestClose}>
-              Close
-            </button>
-          </>
-        )
-      }
-    >
-      {mode === "edit" ? (
-        <>
-          {markdown ? (
-            <button
-              type="button"
-              className="link file-preview-toggle"
-              onClick={() => setPreview((on) => !on)}
-            >
-              {preview ? "Edit source" : "Preview"}
-            </button>
-          ) : null}
-          {preview ? (
-            <div className="md-document">
-              <Markdown text={draft} />
-            </div>
+              <button
+                type="button"
+                className="button"
+                disabled={saving || draft === content}
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </>
           ) : (
-            <textarea
-              className="file-editor"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              spellCheck={false}
-            />
-          )}
-        </>
-      ) : image !== null ? (
-        <img className="file-preview" src={image} alt={name} />
-      ) : content !== null && markdown ? (
-        // Not `.tool-args`: that is the monospace box for tool output, with
-        // `white-space: pre-wrap`, and react-markdown puts a newline text node
-        // between every block — pre-wrap drew each one as a blank line, an
-        // extra line after every paragraph and bullet.
-        <div className="md-document">
-          <Markdown text={content} />
-        </div>
-      ) : content !== null ? (
-        <pre className="tool-args">{content}</pre>
-      ) : null}
-    </Sheet>
+            <>
+              {/* One footer shape: a leading action that is not a decision, then the
+                  quiet way out, then the one filled button. Download sits far left
+                  because it neither closes the sheet nor changes the file. */}
+              <button
+                type="button"
+                className="button ghost leading"
+                onClick={() => triggerDownload(downloadUrl(path))}
+              >
+                Download
+              </button>
+              <button type="button" className="button ghost" onClick={requestClose}>
+                Close
+              </button>
+              {content !== null && isEditableFile(name) ? (
+                <button type="button" className="button" onClick={startEdit}>
+                  <Icon name="edit" /> Edit
+                </button>
+              ) : null}
+            </>
+          )
+        }
+      >
+        {mode === "edit" ? (
+          <>
+            {markdown ? (
+              // A view, not a verb: the two states of the same buffer are a choice
+              // between renderings of it, so they are chips and not a `link` that
+              // pretends to do something.
+              <Segmented
+                label="Markdown as rendered or as typed"
+                value={preview ? "preview" : "edit"}
+                options={[
+                  { value: "preview", label: "Preview" },
+                  { value: "edit", label: "Edit source" },
+                ]}
+                onChange={(next) => setPreview(next === "preview")}
+              />
+            ) : null}
+            {preview ? (
+              <div className="md-document">
+                <Markdown text={draft} />
+              </div>
+            ) : (
+              <textarea
+                className="file-editor"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                spellCheck={false}
+              />
+            )}
+          </>
+        ) : image !== null ? (
+          <img className="file-preview" src={image} alt={name} />
+        ) : content !== null && markdown ? (
+          // Not `.tool-args`: that is the monospace box for tool output, with
+          // `white-space: pre-wrap`, and react-markdown puts a newline text node
+          // between every block — pre-wrap drew each one as a blank line, an
+          // extra line after every paragraph and bullet.
+          <div className="md-document">
+            <Markdown text={content} />
+          </div>
+        ) : content !== null ? (
+          <pre className="tool-args">{content}</pre>
+        ) : null}
+      </Sheet>
+      {confirmation.element}
+    </>
   );
 }

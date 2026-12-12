@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon.tsx";
 import { PiCheckBanner, PiStatusLine } from "../components/PiStatus.tsx";
+import { Segmented } from "../components/Segmented.tsx";
 import { toast } from "../components/Toast.tsx";
 import {
   type AgentToolAccess,
@@ -157,29 +158,31 @@ export function AgentToolsSection({ agents, features, onOpenGlobalSettings }: Pr
 
   return (
     <>
-      <div className="pane-bar wrap section-tabs tool-chips tools-row">
+      <div className="pane-bar wrap tool-chips tools-row">
         <span className="row-word">For this agent</span>
-        {families.map((id) => (
-          <span className="chip-pair" key={id}>
-            <button
-              type="button"
-              aria-pressed={on(id)}
-              aria-label={`${on(id) ? "Block" : "Allow"} ${FAMILY_LABEL[id]} for this agent`}
-              className={`chip-check${on(id) ? " on" : ""}`}
-              disabled={!access}
-              onClick={() => toggle(id)}
-            >
-              {access && on(id) ? <Icon name="check" /> : null}
-            </button>
-            <button
-              type="button"
-              className={family === id ? "active" : undefined}
-              onClick={() => setFamily(id)}
-            >
-              {FAMILY_LABEL[id]}
-            </button>
-          </span>
-        ))}
+        <Segmented
+          label="Which family is shown below"
+          value={family}
+          options={families.map((id) => ({
+            value: id,
+            label: FAMILY_LABEL[id],
+            // The box is the allow/block decision and the chip is "show me this
+            // family's pane": two questions, so two presses welded into one pill.
+            attach: (
+              <button
+                type="button"
+                aria-pressed={on(id)}
+                aria-label={`${on(id) ? "Block" : "Allow"} ${FAMILY_LABEL[id]} for this agent`}
+                className={`chip-check${on(id) ? " on" : ""}`}
+                disabled={!access}
+                onClick={() => toggle(id)}
+              >
+                {access && on(id) ? <Icon name="check" /> : null}
+              </button>
+            ),
+          }))}
+          onChange={setFamily}
+        />
       </div>
       <p className="scope-line small">
         <strong>{agentName ?? "This agent"}</strong> only — each box narrows what every agent gets

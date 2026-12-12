@@ -1,6 +1,6 @@
 ---
 name: lettuce-ui-conventions
-description: 'lettuce UI conventions that are ours: BFF-kept pin/archive lists and the one AgentMenu; agent faces (AvatarSheet, AgentAvatar, --agent); the desktop rail (agent rows, folding pin, panes, Settings door), the conversation drawer (pinned column or peek, hover borrow, its Rename/Archive/Delete… menu and DeleteConversationSheet), the phone bottom bar and header face; secondary panes, .pane-close and Back; viewers that borrow a pane; the Settings pane vs the Agent tab; the band status light; chip boxes instead of native checkboxes. Read before touching NavRail, Sidebar, Switcher, ConversationMenu, AvatarSheet, AgentAvatar, AgentToolsSection, settings-sections.ts or tabs.ts.'
+description: 'lettuce UI conventions that are ours: the window rulebook (Window types — width by what a window holds, one footer shape, ConfirmSheet for every confirmation, PopoverMenu for every dot-dot-dot menu, Segmented for every view switch, one save model per Settings section, two error styles, one wording per empty state, where a delete lives); BFF-kept pin/archive lists and the one AgentMenu; agent faces (AvatarSheet, AgentAvatar, --agent); the desktop rail (agent rows, folding pin, panes, Settings door), the conversation drawer (pinned column or peek, hover borrow, its Rename/Archive/Delete… menu), the phone bottom bar; secondary panes, .pane-close and Back; viewers that borrow a pane; the Settings pane vs the Agent tab; the band status light; chip boxes instead of native checkboxes. Read before building or touching any sheet, dialog, menu or pane — Sheet, ConfirmSheet, PopoverMenu, Segmented, NavRail, Sidebar, Switcher, AvatarSheet, AgentToolsSection, settings-sections.ts or tabs.ts.'
 ---
 
 # Agent list, navigation and settings UI conventions
@@ -140,6 +140,65 @@ glyph in the band — the door is a rail row.
   short names. `web/src/lib/settings-sections.ts` is the one registry — `label` (title and rail row), `short`
   (chip), icon, compose-token gate. Feature-gated sections render from `features` and hide from both rail and
   chips (`visibleGroups`). The open section is App's, per device; no default.
+
+## Window types
+
+Every window the app opens is one of ten types — **menu sheet, picker, form, confirmation, notice,
+document sheet, blocking dialog, popover menu, full-screen overlay, pane** — and the type answers the
+questions a new screen would otherwise re-decide. `Sheet.tsx`'s own doc comments carry the width and
+footer rules in full; `web/design-system/catalog.html`'s `#windows` section shows one specimen of each
+type. The rules:
+
+1. **A confirmation is a sheet, never `window.confirm`** — `ConfirmSheet`, or `useConfirmation()` when the
+   caller only has a question and an action (`ask({ title, body, run })`, render `{element}`). Amber
+   `p.warning small` of what is lost, one quiet line of what survives, `Cancel · button danger`. A
+   question whose exits are not Cancel-and-delete says so (`Keep editing · Discard` in `FileViewer`).
+2. **A popover menu is `PopoverMenu`** — the caller hands it the ⋯ button's `DOMRect` and items only. The
+   shell owns Back, Escape, the outside press that ignores the anchor, focus on the first enabled item, and
+   ArrowUp/Down/Home/End. It is fixed to the viewport (a list clips an absolutely positioned box), so the
+   caller scrolls the row into view **before** reading the rect. `App`'s Escape guard names
+   `.switcher-menu` so one press closes the menu and not the pane under it.
+3. **A view switch is `Segmented`** — `role="group"` of buttons, the current one `aria-current="true"` (plus
+   `.active`, which is what the sheet reads). Never `role="tab"`: nothing here wires panels, so nothing here
+   may promise `aria-selected`. It takes `className` so the row *is* the pane bar
+   (`className="pane-bar section-tabs"`) instead of sitting inside a second wrapper.
+4. **The width tier follows what the window holds**, never its longest line: `compact` (480) for a window
+   that asks (notice, confirmation), omitted **standard** (560) for a menu or an ordinary form, `spacious`
+   (880, with `fill` for a document). A form with roomy fields is standard; squeezing it to 480 is a bug in
+   the tier, not in the field. Below 900px every sheet is full width, so this is desktop-only.
+5. **A footer has one shape**: an action that is neither dismissal nor decision first with
+   `className="… leading"`, then the quiet way out (`button ghost`), then **exactly one** filled `button`.
+   A destructive primary is `button danger`; a destructive that should not be mistaken for the answer is
+   `button danger outline leading` (`ModelEditSheet`'s Remove). A menu, a notice, and any run you cannot
+   act on have **no footer** — a footer with no verb in it is one.
+6. **A live run's Stop sits in the leading slot of the sheet that can honour it** — the subagent's, as
+   `button danger outline leading`. The sheets whose run has no cancel verb (Claude, Codex, task, Remote
+   Pi) keep no footer, because a Stop that cannot stop anything is worse than no Stop; adding one needs a
+   BFF cancel first.
+7. **One save model per Settings section, decided by what it edits** (the operator's call, LET-39): a list
+   of separate objects applies at once (providers, MCP servers, skills — each row names one object); a
+   switch-only section applies at once **and says so** (web search, notifications); a record the server
+   holds as one object drafts **everything** behind one Save, the enable switch included, and the Save
+   appears only while the draft differs, with "Unsaved changes" beside it (Codex, Claude, Remote Pi,
+   Images, Google, Telegram, Agent → General — `isDirty(draft, settings)`, the `PiSection` shape). Verbs —
+   Connect, Revoke, Test, pair — take neither model; that is why Google reads mixed and is not two models.
+8. **Two error styles, by where the failure is**: a pane's failure is `p.warning small` with a way to retry
+   (`GoogleSection`, `TelegramSection`, `WebToolsSection` all look alike now); a sheet's refusal goes through
+   its `status` line above the footer, never a line of its own (`ConfirmSheet`'s `status`,
+   `ProviderFormSheet`'s `error`). Nothing paints a `bad pad` box any more.
+9. **One empty state, one wording per state**: a full sentence in `p.muted pad`, and the same state reads
+   the same everywhere — `No agent selected. Pick one from the agent list.` is that sentence in all five
+   panes that need it. No one-word empties ("No matches", "Empty").
+10. **A list pane that does not poll offers a refresh** in its pane bar (`FilesTab`, `TasksTab`);
+    `RunsTab` has none because it polls, and says so where the button would be. **A pane names itself**
+    with `h3.pane-title` under `useWide()` — the band already names it on a phone, so stacking a second
+    title there is noise; on desktop the word is the pane's fuller name (`Workspace files`), not the band's
+    word twice.
+
+**Where a delete lives**: an object's delete is a `danger outline` zone at the end of its own form
+(`Agent → General`'s delete agent), a row's is a `link danger` or a trash glyph in the row
+(`TaskRow`, the file list) — and either one opens a `ConfirmSheet`, never a native dialog. A delete that
+names the thing in prose (`DeleteConversationSheet`) is the same shell with its own words.
 
 ## Controls
 

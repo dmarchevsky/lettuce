@@ -106,7 +106,7 @@ export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
           ) : null}
 
           {approval.blockedPath ? (
-            <p className="warning">
+            <p className="warning small">
               Blocked path: <code>{approval.blockedPath}</code>
             </p>
           ) : null}

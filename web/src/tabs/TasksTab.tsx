@@ -5,6 +5,7 @@ import type {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClaudeRunSheet } from "../components/ClaudeRunSheet.tsx";
 import { CodexRunSheet } from "../components/CodexRunSheet.tsx";
+import { useConfirmation } from "../components/ConfirmSheet.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { ToggleRow } from "../components/MenuRow.tsx";
 import { Sheet } from "../components/Sheet.tsx";
@@ -31,6 +32,7 @@ import { formatEntryTime } from "../lib/timestamps.ts";
 import type { ConversationSummary } from "../state/use-agents.ts";
 import type { BackgroundProcessSummary } from "../state/use-conversation.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useWide } from "../state/use-wide.ts";
 
 interface CronTask {
   id: string;
@@ -167,6 +169,8 @@ export function TasksTab({
   const [launching, setLaunching] = useState(false);
   const [subagent, setSubagent] = useState({ ...BLANK_SUBAGENT });
   const [launchBusy, setLaunchBusy] = useState(false);
+  const confirmation = useConfirmation();
+  const wide = useWide();
 
   /** Which live child's event log is open, and through which viewer. */
   type OpenTranscript =
@@ -394,13 +398,19 @@ export function TasksTab({
   if (!agentId) {
     return (
       <div className="pane">
-        <p className="muted pad">Select an agent.</p>
+        <p className="muted pad">No agent selected. Pick one from the agent list.</p>
       </div>
     );
   }
 
   return (
     <div className="pane">
+      {/* On desktop the band prints the tab's word and the rail only marks the open
+          row, so the pane names itself — the row Settings' sections carry, with the
+          pane's own fuller name rather than the band's word twice. On a phone nothing
+          is added: the header above the list already says it, and a title there would
+          cost a row of scrolling for a word already on screen. */}
+      {wide ? <h3 className="pane-title">Scheduled tasks</h3> : null}
       <div className="pane-bar">
         <button
           type="button"
@@ -622,11 +632,18 @@ export function TasksTab({
               <button
                 type="button"
                 className="link danger"
-                onClick={() => {
-                  if (confirm(`Delete "${task.name}"?`)) {
-                    void act("cron_delete", { task_id: task.id }, "Deleting");
-                  }
-                }}
+                onClick={() =>
+                  confirmation.ask({
+                    title: "Delete task",
+                    body: (
+                      <p className="warning small">
+                        <strong>{task.name}</strong> is deleted and will not run on its schedule
+                        again.
+                      </p>
+                    ),
+                    run: () => act("cron_delete", { task_id: task.id }, "Deleting"),
+                  })
+                }
               >
                 Delete
               </button>
@@ -678,7 +695,7 @@ export function TasksTab({
           </li>
         ))}
         {tasks.length === 0 && cronJobs.length === 0 && !status ? (
-          <li className="muted pad">No scheduled tasks</li>
+          <li className="muted pad">No scheduled tasks yet.</li>
         ) : null}
       </ul>
       {cronError ? <p className="warning small">{cronError}</p> : null}
@@ -886,6 +903,8 @@ export function TasksTab({
           </label>
         </Sheet>
       ) : null}
+
+      {confirmation.element}
     </div>
   );
 }

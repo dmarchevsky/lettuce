@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import type { AgentsApi } from "../state/use-agents.ts";
-import { Sheet } from "./Sheet.tsx";
+import { ConfirmSheet } from "./ConfirmSheet.tsx";
 import { toast } from "./Toast.tsx";
 
 interface Props {
@@ -26,9 +26,10 @@ interface Props {
  * an agent's name, so echoing it proves nothing a mis-tap could not already have done — the row
  * being a deliberate ⋯ press is the safety, and this is the last look.
  *
- * The shape is the one `DeleteAgentSheet` sets: the amber line of what is lost, one quiet line of
- * what is not, and nothing else. A confirmation is read under pressure, so it says the two facts
- * that change a decision and leaves the rest to the toast.
+ * The shape is the one `ConfirmSheet` gives every confirmation: the amber line of what is lost, one
+ * quiet line of what is not, and nothing else. A confirmation is read under pressure, so it says the
+ * two facts that change a decision and leaves the rest to the toast. The words stay here because
+ * they are this sheet's own; the shell and the footer do not.
  */
 export function DeleteConversationSheet({
   agents,
@@ -58,28 +59,16 @@ export function DeleteConversationSheet({
   };
 
   return (
-    <Sheet
+    <ConfirmSheet
       title="Delete conversation"
-      size="compact"
       onClose={onClose}
+      onConfirm={remove}
+      busy={busy}
+      disabled={responding}
+      pendingLabel="Deleting…"
       status={status}
-      actions={
-        <>
-          <button type="button" className="button ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="button danger"
-            disabled={busy || responding}
-            onClick={() => void remove()}
-          >
-            {busy ? "Deleting…" : "Delete"}
-          </button>
-        </>
-      }
     >
-      <p className="warning">
+      <p className="warning small">
         Deleting <strong>{conversation.summary || conversation.id}</strong> removes its transcript —
         every message and tool run in it. This cannot be undone.
       </p>
@@ -93,6 +82,6 @@ export function DeleteConversationSheet({
           the disk the next time Lettuce restarts.
         </p>
       )}
-    </Sheet>
+    </ConfirmSheet>
   );
 }

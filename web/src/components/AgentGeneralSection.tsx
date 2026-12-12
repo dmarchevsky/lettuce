@@ -380,23 +380,26 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
         letta-code 0.33.3 or later).
       </p>
 
-      <button
-        type="button"
-        className="button"
-        disabled={
-          busy ||
-          !dirty ||
-          !draft.name.trim() ||
-          stepLimitValue === undefined ||
-          // Only a *dirty* unparseable % blocks Save: a loaded fraction above 80
-          // (upstream's own self-configuration skill can store one) must not brick
-          // the whole form — nothing about it is being written.
-          (showDropPercent && dropPercentValue === undefined && dropPercent !== dropPercentSaved)
-        }
-        onClick={() => void save()}
-      >
-        {busy ? "Saving…" : "Save"}
-      </button>
+      {/* The Save is the draft's: while the form matches what is stored there is no
+          press to offer (the rulebook in `lettuce-ui-conventions`, rule 7). */}
+      {dirty ? (
+        <button
+          type="button"
+          className="button"
+          disabled={
+            busy ||
+            !draft.name.trim() ||
+            stepLimitValue === undefined ||
+            // Only a *dirty* unparseable % blocks Save: a loaded fraction above 80
+            // (upstream's own self-configuration skill can store one) must not brick
+            // the whole form — nothing about it is being written.
+            (showDropPercent && dropPercentValue === undefined && dropPercent !== dropPercentSaved)
+          }
+          onClick={() => void save()}
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+      ) : null}
 
       <p className="section-note agent-delete-head">Delete</p>
       <button

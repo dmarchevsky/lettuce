@@ -19,6 +19,7 @@ import {
   wouldNarrow,
 } from "../lib/google.ts";
 import { describeGoogleTools, fetchNativeTools, type NativeTools } from "../lib/native-tools.ts";
+import { useConfirmation } from "./ConfirmSheet.tsx";
 import { ToggleRow } from "./MenuRow.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -67,6 +68,7 @@ export function GoogleSection() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [nativeTools, setNativeTools] = useState<NativeTools | null>(null);
+  const confirmation = useConfirmation();
 
   // A status line, not a gate: a failure here leaves the section as it was.
   const loadNativeTools = useCallback(() => {
@@ -117,7 +119,9 @@ export function GoogleSection() {
     return (
       <>
         {message ? (
-          <p className="small bad pad">{message}</p>
+          <p className="warning small" role="alert">
+            <span>{message}</span>
+          </p>
         ) : (
           <p className="muted pad">Loading…</p>
         )}
@@ -154,21 +158,33 @@ export function GoogleSection() {
       allowedRecipients: recipientLines(draft.allowedRecipients),
     };
     if (draft.clientSecret.trim()) update.clientSecret = draft.clientSecret.trim();
+    const apply = () => run(() => saveGoogleSettings(update), "Saved.");
     const revokes =
       settings.grant !== null &&
       (wouldNarrow(settings.effective, draft.permissions) ||
         update.clientSecret !== undefined ||
         draft.clientId.trim() !== settings.clientId);
-    if (
-      revokes &&
-      !window.confirm(
-        "This takes access away from the current Google token, so it will be revoked. " +
-          "Agents lose Google until you connect again. Continue?",
-      )
-    ) {
+    if (revokes) {
+      // Narrowing the levels, replacing the client or its secret all end the current
+      // grant, so the save says so before it takes the token away.
+      confirmation.ask({
+        title: "Revoke the Google token?",
+        confirmLabel: "Revoke and save",
+        pendingLabel: "Saving…",
+        body: (
+          <>
+            <p className="warning small">
+              The access you picked is narrower than what the current token holds, so that token is
+              revoked. Agents lose Google until you connect again.
+            </p>
+            <p className="muted small">Nothing is written until this is confirmed.</p>
+          </>
+        ),
+        run: apply,
+      });
       return;
     }
-    void run(() => saveGoogleSettings(update), "Saved.");
+    void apply();
   };
 
   const connect = async () => {
@@ -182,8 +198,23 @@ export function GoogleSection() {
   };
 
   const disconnect = () => {
-    if (!window.confirm("Revoke the Google token? Agents lose Google access at once.")) return;
-    void run(disconnectGoogle, "Disconnected. The token was revoked at Google.");
+    confirmation.ask({
+      title: "Revoke the Google token?",
+      confirmLabel: "Revoke",
+      pendingLabel: "Revoking…",
+      body: (
+        <>
+          <p className="warning small">
+            The token is revoked at Google, so every agent loses Gmail, Calendar, Tasks and Contacts
+            at once.
+          </p>
+          <p className="muted small">
+            The settings on this page stay as they are — connecting again grants access.
+          </p>
+        </>
+      ),
+      run: () => run(disconnectGoogle, "Disconnected. The token was revoked at Google."),
+    });
   };
 
   return (
@@ -360,9 +391,16 @@ export function GoogleSection() {
         </label>
 
         <div className="button-row">
-          <button type="button" className="button" disabled={locked || !dirty} onClick={save}>
-            {busy ? "Working…" : "Save"}
-          </button>
+          {/* The record drafts, the verbs beside it act. The Save is the draft's, so it
+              is only there while the draft differs; Connect, Check and Disconnect answer
+              a press rather than a draft, so they stay in sight either way. The marker
+              names the one button that writes, so it sits right after it. */}
+          {dirty ? (
+            <button type="button" className="button" disabled={locked} onClick={save}>
+              {busy ? "Working…" : "Save"}
+            </button>
+          ) : null}
+          {dirty && !busy ? <span className="muted small">Unsaved changes</span> : null}
           <button
             type="button"
             className="button ghost"
@@ -407,6 +445,8 @@ export function GoogleSection() {
           </details>
         ) : null}
       </div>
+
+      {confirmation.element}
     </>
   );
 }

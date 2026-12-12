@@ -157,7 +157,7 @@ function ListView({
   if (notARepo !== null) {
     return (
       <>
-        <p className="warning">
+        <p className="warning small">
           This folder isn&apos;t a git repository, so there is no history to show.
         </p>
         <button type="button" className="tool-head" onClick={() => onShowRaw(!showRaw)}>

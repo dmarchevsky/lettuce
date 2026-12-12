@@ -547,14 +547,14 @@ export function PiSection() {
         />
 
         <div className="button-row">
-          <button
-            type="button"
-            className="button"
-            disabled={saving || !dirty}
-            onClick={() => void save()}
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
+          {/* The record is one object, so the Save answers a draft and nothing else:
+              with nothing unsaved there is no press to offer (the Codex and Claude
+              sections, and the rulebook in `lettuce-ui-conventions`, say the same). */}
+          {dirty ? (
+            <button type="button" className="button" disabled={saving} onClick={() => void save()}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+          ) : null}
           <button
             type="button"
             className="button ghost"

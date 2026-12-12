@@ -300,7 +300,7 @@ async function avatarSheetChecks(page: Page, label: string): Promise<void> {
   // The sheet opens on whichever tab the agent's saved face lives on, so a run
   // against a stack where somebody already uploaded one must not be fooled into
   // thinking the glyph grid is missing.
-  await sheet.locator('.avatar-tab:text-is("Glyph")').click();
+  await sheet.locator('.segmented button:text-is("Glyph")').click();
   await page.waitForTimeout(200);
   const tiles = await sheet.locator(".avatar-glyph").count();
   check(`${label}: the grid offers the whole library`, tiles >= 144, { tiles });
@@ -334,7 +334,7 @@ async function avatarSheetChecks(page: Page, label: string): Promise<void> {
   const staged = await field.locator(".agent-avatar").first().innerText();
   check(`${label}: the picked glyph is staged in the form`, staged.includes("🦉"), { staged });
 
-  await sheet.locator('.avatar-tab:has-text("Image")').click();
+  await sheet.locator('.segmented button:has-text("Image")').click();
   await page.waitForTimeout(250);
   check(
     `${label}: the image tab has an upload target`,
@@ -357,7 +357,7 @@ async function avatarSheetChecks(page: Page, label: string): Promise<void> {
     };
     return answer.settings?.baseUrl && answer.settings?.model ? answer.settings : null;
   });
-  const drawTab = sheet.locator('.avatar-tab:has-text("Draw")');
+  const drawTab = sheet.locator('.segmented button:has-text("Draw")');
   check(
     `${label}: the Draw tab is there exactly when an endpoint is configured`,
     (await drawTab.count()) === (images ? 1 : 0),
@@ -1107,7 +1107,7 @@ try {
           has: page.locator(".switcher-card-title", { hasText: otherName }),
         });
       await otherCard().locator(".switcher-more").click();
-      await page.locator('.agent-menu button:has-text("Archive")').click();
+      await page.locator('.switcher-menu.floating button:has-text("Archive")').click();
       await page.waitForTimeout(600);
       check("an archived agent leaves the list", (await otherCard().count()) === 0);
       const reveal = page.locator(
@@ -1127,16 +1127,16 @@ try {
       await archivedMore.scrollIntoViewIfNeeded();
       await page.waitForTimeout(400);
       await archivedMore.click();
-      const archivedItems = (await page.locator(".agent-menu button").allInnerTexts()).map((t) =>
-        t.trim(),
-      );
+      const archivedItems = (
+        await page.locator(".switcher-menu.floating button").allInnerTexts()
+      ).map((t) => t.trim());
       check(
         "an archived agent's menu offers Unarchive, not Pin",
         JSON.stringify(archivedItems) === JSON.stringify(["Edit", "Unarchive", "Delete…"]),
         archivedItems,
       );
       await shot(page, "phone-archived-agent");
-      await page.locator('.agent-menu button:has-text("Unarchive")').click();
+      await page.locator('.switcher-menu.floating button:has-text("Unarchive")').click();
       // The un-archive round-trip is a sync, not a sleep: wait for the card to
       // return rather than reading after a fixed beat.
       await otherCard()
@@ -1825,7 +1825,7 @@ try {
       (await page.locator(".settings-pane .section-tabs").count()) === 1 &&
         (await page.locator("nav.rail").isVisible()) === false &&
         (await page.locator(".settings-pane").isVisible()) &&
-        (await page.locator(".settings-content-title").count()) === 0,
+        (await page.locator(".pane-title").count()) === 0,
     );
     check(
       "the bar knows the open pane is Settings' own slot",
@@ -2173,7 +2173,7 @@ try {
     // switcher opens — and at the mouse it now speaks the rail's row scale, which
     // the height check under the screenshot proves.
     await page.locator(".rail .rail-agent.active").click({ button: "right" });
-    const deskMenu = page.locator(".agent-menu");
+    const deskMenu = page.locator(".switcher-menu.floating");
     const deskItems = (await deskMenu.locator("button").allInnerTexts()).map((t) => t.trim());
     check(
       "the rail's agent menu offers the same actions",
@@ -2218,7 +2218,10 @@ try {
     );
     await railMore.click();
     await page.waitForTimeout(250);
-    check("the row's ⋯ opens the agent menu", (await page.locator(".agent-menu").count()) === 1);
+    check(
+      "the row's ⋯ opens the agent menu",
+      (await page.locator(".switcher-menu.floating").count()) === 1,
+    );
     await shot(page, "desktop-rail-agent-more");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(250);
@@ -3071,7 +3074,7 @@ try {
     await page.locator(".settings-pane").waitFor();
     check(
       "the skills link opens global skills",
-      (await page.locator(".settings-content-title").innerText()) === "Global skills",
+      (await page.locator(".pane-title").innerText()) === "Global skills",
     );
     // A pane answers Escape now — the press it used to hand straight to a sheet is
     // the same step the corner X takes. The corner stays the second way out, so
@@ -3113,7 +3116,7 @@ try {
     check(
       "and the pane carries no second list — the rail is the desktop's list",
       (await page.locator(".settings-pane .section-tabs").count()) === 0 &&
-        (await page.locator(".settings-content-title").count()) === 1,
+        (await page.locator(".pane-title").count()) === 1,
     );
     check(
       "the sections-only rail holds Back, the sections and the all cell — no panes, no faces",
@@ -4223,7 +4226,7 @@ try {
     if (featureOn(linkFeatures, "google")) {
       check(
         "?settings=google opens Settings on Google Workspace",
-        (await page.locator(".settings-content-title").innerText()) === "Google Workspace",
+        (await page.locator(".pane-title").innerText()) === "Google Workspace",
       );
       // The link does not only open the pane, it opens it on that section — which on
       // desktop means the rail cell carrying it, since the rail is the section list.
@@ -4396,7 +4399,7 @@ try {
         label === "phone"
           ? (await page.locator(".settings-pane .section-tabs button.active").innerText()) ===
               "Images"
-          : (await page.locator(".settings-content-title").innerText()) === "Image generation",
+          : (await page.locator(".pane-title").innerText()) === "Image generation",
       );
       // The fields the operator needs, in the order that reads top to bottom, and
       // the two verbs that make the setting real: Save and the test Draw. The
@@ -4438,13 +4441,26 @@ try {
         `the server type offers both dialects (${label})`,
         (await page.locator('.settings-pane .field select option[value="sd-cpp"]').count()) === 1,
       );
+      // The section drafts one record, so a pristine load offers no Save at all: the
+      // button belongs to the draft and arrives with it (`lettuce-ui-conventions`,
+      // rule 7). Filling the timeout dirties the draft without pressing Save, so this
+      // still reads the page rather than changing one.
       check(
-        `it has the toggle, Save and a test draw (${label})`,
+        `it has the toggle, a test draw and no Save while the draft matches (${label})`,
         (await page
           .locator('.settings-pane .menu-row:has-text("Native image generation")')
           .count()) === 1 &&
-          (await page.locator('.settings-pane button:has-text("Save")').count()) === 1 &&
-          (await page.locator('.settings-pane button:has-text("Draw")').count()) === 1,
+          (await page.locator('.settings-pane button:has-text("Draw")').count()) === 1 &&
+          (await page.locator('.settings-pane button:has-text("Save")').count()) === 0,
+      );
+      await page
+        .locator('.settings-pane .field:has-text("Request timeout") input')
+        .first()
+        .fill("181");
+      check(
+        `a change brings its Save and the marker (${label})`,
+        (await page.locator('.settings-pane button:has-text("Save")').count()) === 1 &&
+          (await page.locator(".settings-pane >> text=Unsaved changes").count()) === 1,
       );
       // The key never comes back from the server, so the field has to be a
       // password field whatever is stored — a readable key input here is a leak.
@@ -4483,7 +4499,7 @@ try {
           ? // The tab bar carries the short label on a phone — "Models", not the
             // section's full name — so this asks for what the tab actually says.
             (await pane.locator(".section-tabs button.active").innerText()).includes("Models")
-          : (await page.locator(".settings-content-title").innerText()).includes("Providers"),
+          : (await page.locator(".pane-title").innerText()).includes("Providers"),
       );
       // A labelled verb, not an icon nobody would press twice: the whole point of
       // the button is that it answers, and an icon says nothing about that.
@@ -4544,7 +4560,7 @@ try {
       // surface's door: it must be there, swap the body, and say which one is on.
       // A stack whose agent has no memory has no Memory pane to toggle, so say so
       // rather than clicking a control that is not there and throwing.
-      const toggle = page.locator(".memory-view-toggle");
+      const toggle = page.locator('.segmented[aria-label="Memory view"]');
       if ((await toggle.count()) === 0) {
         console.log(`  SKIP  memory link graph (${label}: this agent has no memory)`);
         await page.close();
@@ -4552,11 +4568,13 @@ try {
       }
       check(`memory offers a tree/graph toggle (${label})`, (await toggle.count()) === 1);
       const treeRows = await page.locator(".memory-tree li button").count();
-      await page.locator('.memory-view-toggle button:text-is("Graph")').click();
+      await page.locator('.segmented[aria-label="Memory view"] button:text-is("Graph")').click();
       await page.waitForTimeout(900);
       check(
         `graph is the current view (${label})`,
-        (await page.locator('.memory-view-toggle strong:text-is("Graph")').count()) === 1,
+        (await page
+          .locator('.segmented[aria-label="Memory view"] button.active:text-is("Graph")')
+          .count()) === 1,
       );
       const nodes = await page.locator(".memory-graph .mg-node:not(.lone)").count();
       const empty = await page.locator("text=No links yet.").count();
@@ -4605,7 +4623,7 @@ try {
           await page.waitForTimeout(300);
         }
       }
-      await page.locator('.memory-view-toggle button:text-is("Tree")').click();
+      await page.locator('.segmented[aria-label="Memory view"] button:text-is("Tree")').click();
       await page.waitForTimeout(600);
       check(
         `the tree comes back (${label})`,
