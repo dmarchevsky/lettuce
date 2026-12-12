@@ -300,7 +300,7 @@ async function avatarSheetChecks(page: Page, label: string): Promise<void> {
   // The sheet opens on whichever tab the agent's saved face lives on, so a run
   // against a stack where somebody already uploaded one must not be fooled into
   // thinking the glyph grid is missing.
-  await sheet.locator('.avatar-tab:text-is("Glyph")').click();
+  await sheet.locator('.segmented button:text-is("Glyph")').click();
   await page.waitForTimeout(200);
   const tiles = await sheet.locator(".avatar-glyph").count();
   check(`${label}: the grid offers the whole library`, tiles >= 144, { tiles });
@@ -334,7 +334,7 @@ async function avatarSheetChecks(page: Page, label: string): Promise<void> {
   const staged = await field.locator(".agent-avatar").first().innerText();
   check(`${label}: the picked glyph is staged in the form`, staged.includes("🦉"), { staged });
 
-  await sheet.locator('.avatar-tab:has-text("Image")').click();
+  await sheet.locator('.segmented button:has-text("Image")').click();
   await page.waitForTimeout(250);
   check(
     `${label}: the image tab has an upload target`,
@@ -357,7 +357,7 @@ async function avatarSheetChecks(page: Page, label: string): Promise<void> {
     };
     return answer.settings?.baseUrl && answer.settings?.model ? answer.settings : null;
   });
-  const drawTab = sheet.locator('.avatar-tab:has-text("Draw")');
+  const drawTab = sheet.locator('.segmented button:has-text("Draw")');
   check(
     `${label}: the Draw tab is there exactly when an endpoint is configured`,
     (await drawTab.count()) === (images ? 1 : 0),
@@ -4544,7 +4544,7 @@ try {
       // surface's door: it must be there, swap the body, and say which one is on.
       // A stack whose agent has no memory has no Memory pane to toggle, so say so
       // rather than clicking a control that is not there and throwing.
-      const toggle = page.locator(".memory-view-toggle");
+      const toggle = page.locator('.segmented[aria-label="Memory view"]');
       if ((await toggle.count()) === 0) {
         console.log(`  SKIP  memory link graph (${label}: this agent has no memory)`);
         await page.close();
@@ -4552,11 +4552,13 @@ try {
       }
       check(`memory offers a tree/graph toggle (${label})`, (await toggle.count()) === 1);
       const treeRows = await page.locator(".memory-tree li button").count();
-      await page.locator('.memory-view-toggle button:text-is("Graph")').click();
+      await page.locator('.segmented[aria-label="Memory view"] button:text-is("Graph")').click();
       await page.waitForTimeout(900);
       check(
         `graph is the current view (${label})`,
-        (await page.locator('.memory-view-toggle strong:text-is("Graph")').count()) === 1,
+        (await page
+          .locator('.segmented[aria-label="Memory view"] button.active:text-is("Graph")')
+          .count()) === 1,
       );
       const nodes = await page.locator(".memory-graph .mg-node:not(.lone)").count();
       const empty = await page.locator("text=No links yet.").count();
@@ -4605,7 +4607,7 @@ try {
           await page.waitForTimeout(300);
         }
       }
-      await page.locator('.memory-view-toggle button:text-is("Tree")').click();
+      await page.locator('.segmented[aria-label="Memory view"] button:text-is("Tree")').click();
       await page.waitForTimeout(600);
       check(
         `the tree comes back (${label})`,

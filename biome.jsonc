@@ -72,6 +72,18 @@
           "style": { "noNonNullAssertion": "off" }
         }
       }
+    },
+    {
+      // The catalog's specimens are the app's DOM captured by scripts/design-catalog.ts,
+      // ARIA and all, so a suggested "use the semantic element" is a change to a
+      // component rather than to this file — and a suppression comment written here is
+      // erased the next time the generator rewrites its half. Fix the component.
+      "includes": ["web/design-system/**"],
+      "linter": {
+        "rules": {
+          "a11y": { "useSemanticElements": "off" }
+        }
+      }
     }
   ]
 }
