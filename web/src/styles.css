@@ -5612,17 +5612,6 @@ textarea.mono {
   margin: var(--space-6) 0 var(--space-1_5);
 }
 
-/* Settings → Google Workspace when Google refused the token: the way out comes first. */
-.google-lost {
-  margin: var(--space-1) 0 var(--space-3);
-  padding: var(--space-2_5) var(--space-3);
-  border: 1px solid var(--bad);
-  background: color-mix(in srgb, var(--bad) 8%, transparent);
-}
-.google-lost p {
-  margin: 0 0 var(--space-2);
-}
-
 /* An agent's ⋯ menu: fixed to the viewport, because the agents' own scrolling box
    would clip it (see `PopoverMenu`). `left`/`right` and `top`/`bottom` come from the
    measured button, and a menu that will not fit below it is placed by its `bottom`. */
