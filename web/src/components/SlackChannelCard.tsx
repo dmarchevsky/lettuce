@@ -183,8 +183,16 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
     );
   }
 
-  const agentName = (id: string | null): string =>
-    !id ? "no agent" : (agents?.find((agent) => agent.id === id)?.name ?? id);
+  // A stored id the loaded list does not contain is named as what it is: a sentence
+  // that reads "…as agent-probe" when no such agent exists is a lie of the same
+  // shape as a select that silently reads "Choose an agent". While the list is
+  // still loading the id alone is all we may claim.
+  const agentName = (id: string | null): string => {
+    if (!id) return "no agent";
+    const known = agents?.find((agent) => agent.id === id)?.name;
+    if (known) return known;
+    return agents ? `${id} (no longer an agent)` : id;
+  };
 
   // A stored agent id this app no longer lists is shown as itself, labelled: the
   // alternative is a select that quietly reads "Choose an agent" while the gateway
@@ -416,10 +424,13 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             the app&apos;s agent; the first message is what creates the row here.
           </p>
         </>
-      ) : account ? (
+      ) : account?.enabled && account.agentId ? (
         // Nothing to list is a state of its own, and the one seen first after a
-        // connect: say what makes a row instead of leaving a silent absence.
-        <p className="small pad">
+        // connect: say what makes a row instead of leaving a silent absence. Only
+        // while an agent is bound and the switch is on — an app with neither has its
+        // own sentence above, and inviting a DM to an app that would refuse it is worse
+        // than the silence this replaced.
+        <p className="muted pad">
           No chats yet. A direct message, or a mention in a channel the app is installed to, opens
           its own conversation with {agentName(account.agentId)} and shows up here.
         </p>

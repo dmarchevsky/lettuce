@@ -218,10 +218,31 @@ test("one channel, two threads: two rows, and Remove unbinds the row it sits on"
   f.handle.unmount();
 });
 
-test("a configured app with no chats says what makes one", async () => {
+test("a configured app with no chats says what makes one, for which agent", async () => {
   const f = await setup(account());
+  // The tails line above names the agent too, so assert on the note's own element.
+  const note = f.handle.all("p").find((el) => el.textContent?.includes("No chats yet."));
+  expect(note?.textContent ?? "").toContain("with Assistant and shows up here");
+  f.handle.unmount();
+});
+
+test("an app with no agent bound invites nobody to message it", async () => {
+  // The refusal owns this state: an invitation under it would contradict it.
+  const f = await setup(account({ agentId: null }));
+  expect(f.handle.byText("No chats yet.")).toBeNull();
+  f.handle.unmount();
+});
+
+test("a switched-off app does not invite a message either", async () => {
+  const f = await setup(account({ enabled: false }));
+  expect(f.handle.byText("No chats yet.")).toBeNull();
+  f.handle.unmount();
+});
+
+test("a stored agent id that is gone is named as gone, not as an agent", async () => {
+  const f = await setup(account({ agentId: "agent-gone" }));
   expect(f.handle.byText("No chats yet.")).not.toBeNull();
-  expect(f.handle.byText("Assistant")).not.toBeNull();
+  expect(f.handle.byText("agent-gone (no longer an agent)")).not.toBeNull();
   f.handle.unmount();
 });
 
