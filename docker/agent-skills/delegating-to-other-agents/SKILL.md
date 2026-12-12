@@ -1,6 +1,6 @@
 ---
 name: delegating-to-other-agents
-description: Load when a request belongs to a different Letta agent in this install — one with other memory, other tools or another persona (mail, calendar, coding, research) — or when you are the agent a Telegram chat talks to and need to hand the request to a specialist and bring its answer back. It says how to find the other agents, how to start one and get its report, what a hand-off prompt must contain, and how to answer back through Telegram.
+description: Load when a request belongs to a different Letta agent in this install — one with other memory, other tools or another persona (mail, calendar, coding, research) — or when you are the agent a chat channel (a Telegram chat or a Slack conversation) talks to and need to hand the request to a specialist and bring its answer back. It says how to find the other agents, how to start one and get its report, what a hand-off prompt must contain, and how to answer back through the channel.
 ---
 
 # Handing work to another Letta agent
@@ -65,27 +65,32 @@ For a follow-up to a job that already ran, use **SendAgentMessage** with that `a
 `Handoff` is for the coding CLIs (Codex, Claude Code); `Agent` is for a Letta agent and will not start Codex. A
 task you started can be stopped with `TaskStop`; what your conversations have outstanding is in `ListAgents`.
 
-## Answering back through Telegram
+## Answering back through a chat channel
 
-A Telegram chat is routed to exactly **one agent-conversation**, and a `chat_id` send only works from inside
-that conversation: upstream matches the route against the agent *and* the conversation that is sending, and
-Telegram has no explicit outbound target for anyone else. So:
+A Telegram chat, or a Slack direct message or channel that mentioned the app, is routed to exactly **one
+agent-conversation**, and a send only works from inside that conversation: upstream matches the route against
+the agent *and* the conversation that is sending, and neither channel has an explicit outbound target for
+anyone else. So:
 
 - **You are the routed conversation.** Make the acknowledgement a `MessageChannel` send as well — *"On it — asking
-  the mail agent, back in a moment"* — because plain assistant text is **not** delivered to Telegram, and the
+  the mail agent, back in a moment"* — because plain assistant text is **not** delivered to a channel, and the
   specialist's answer arrives later regardless. Then send the report the same way: `action="send"`,
-  `channel="telegram"`, and the `channel` + `chat_id` of the `<channel-notification>` earlier in this conversation
-  — that is still the right target when you answer after the specialist reports back. Every message this chat ever
-  sees from you is one tool call.
-- **You are not the routed conversation.** Do not talk to the Bot API yourself — no `curl` against
-  `api.telegram.org`, no script, even though the bot's token is readable on the state root. Send your text and
-  where it should go to the routed agent with `SendAgentMessage` and let it post. If you do not know which agent
-  a chat is routed to, ask your user.
+  `channel="telegram"` or `channel="slack"`, and the `channel` + `chat_id` of the `<channel-notification>` earlier
+  in this conversation — that is still the right target when you answer after the specialist reports back. Every
+  message this chat ever sees from you is one tool call.
+- **You are not the routed conversation.** Do not talk to the provider yourself — no `curl` against
+  `api.telegram.org` or `slack.com/api`, no script, even though the bot's token is readable on the state root.
+  Send your text and where it should go to the routed agent with `SendAgentMessage` and let it post. If you do
+  not know which agent a chat is routed to, ask your user.
 - **Nothing has come back yet.** Say it is still running. Never write the specialist's answer before it arrives,
   and never fill in the gap with your own guess.
 
-The dispatched agent's own questions cannot reach a user who is in Telegram. If it reported an assumption
+The dispatched agent's own questions cannot reach a user who is in a chat channel. If it reported an assumption
 instead of an answer, relay the assumption: *"it assumed your work inbox, say the word for personal"*.
+
+One asymmetry worth knowing: Slack also accepts a proactive `target` — a channel (`#general`), a channel id, or
+`user:U…` — so a Slack agent can post somewhere it was never spoken to; Telegram has no such target, only the
+route it was paired onto. That is a wider door, not a licence: post where you were asked.
 
 ## Limits
 

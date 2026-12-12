@@ -20,16 +20,16 @@ import { toast } from "./Toast.tsx";
  * for one agent (bff/src/channels/).
  *
  * Two things make it read differently from the Telegram block, and both are
- * upstream's doing rather than ours: Slack has no pairing — an unlisted member is
- * refused on the spot rather than being sent a code (`channels/access-control.ts`
- * answers `allow` for Slack under a pairing policy), so the gate here is the
- * member list beside the agent it protects — and the app must be told which agent
- * it represents before it answers anything at all (`registry-routes.ts`
- * `ensureSlackRoute`), which is why an agent is part of every save rather than a
- * per-chat choice as in Telegram.
+ * upstream's doing rather than ours: Slack has no pairing — a member who is not
+ * allowed is refused on the spot rather than being sent a code, so the gate here is
+ * the member list beside the agent it protects — and the app must be told which
+ * agent it represents before it answers anything at all, which is why an agent is
+ * part of every save rather than a per-chat choice as in Telegram.
  *
- * Neither token is ever shown again: like a provider key, it is write-only, and
- * only its last four characters come back.
+ * Neither token is ever shown again: like a provider key it is write-only, and only
+ * its last four characters come back. So the order of the fields follows what the
+ * operator came to do: with nothing connected yet, the two tokens lead; once the app
+ * exists, what it *is* leads and the tokens are a replacement.
  */
 
 type DmPolicy = "open" | "allowlist";
@@ -160,7 +160,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
         ? "Saved — the gateway reloads with it in a few seconds."
         : // Neither token is asked of Slack at save time: a wrong one saves and
           // simply leaves the app silent. Say who can actually tell.
-          "Saved — now message the bot in Slack. If it stays silent, the gateway log says so.",
+          "Saved — now message the app in Slack. If it stays silent, the gateway log says why.",
     );
   };
 
@@ -187,21 +187,108 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
     !id ? "no agent" : (agents?.find((agent) => agent.id === id)?.name ?? id);
 
   // A stored agent id this app no longer lists is shown as itself, labelled: the
-  // alternative is a select that silently reads "Choose an agent" while the
-  // gateway is pointed at something, and that is a worse thing to be told.
+  // alternative is a select that quietly reads "Choose an agent" while the gateway
+  // is pointed at something, and that is a worse thing to be told.
   const storedAgentGone =
-    account?.agentId && agents
-      ? !agents.some((agent) => agent.id === account.agentId)
-        ? account.agentId
-        : null
+    account?.agentId && agents && !agents.some((agent) => agent.id === account.agentId)
+      ? account.agentId
       : null;
+
+  const tokenFields = (
+    <>
+      <label className="field">
+        {account ? "Replace app token" : "App token"}
+        <input
+          type="password"
+          value={appToken}
+          placeholder="xapp-…"
+          autoComplete="off"
+          onChange={(event) => setAppToken(event.target.value)}
+        />
+        {!account ? (
+          <span className="muted small">
+            From the Slack app&apos;s Socket Mode settings. Saved to the gateway&apos;s state; the UI
+            never shows it back.
+          </span>
+        ) : null}
+      </label>
+      <label className="field">
+        {account ? "Replace bot token" : "Bot token"}
+        <input
+          type="password"
+          value={botToken}
+          placeholder="xoxb-…"
+          autoComplete="off"
+          onChange={(event) => setBotToken(event.target.value)}
+        />
+        {!account ? (
+          <span className="muted small">
+            From the same app, once it is installed to the workspace.
+          </span>
+        ) : null}
+      </label>
+    </>
+  );
+
+  const identityFields = (
+    <>
+      <label className="field">
+        This app speaks for
+        <select value={agentId} onChange={(event) => setAgentId(event.target.value)}>
+          <option value="" disabled>
+            {agents === null ? "Loading agents…" : "Choose an agent"}
+          </option>
+          {agents?.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.name}
+            </option>
+          ))}
+          {storedAgentGone ? (
+            <option value={storedAgentGone}>{storedAgentGone} (no longer an agent)</option>
+          ) : null}
+        </select>
+        <span className="muted small">
+          {account
+            ? "Change it and the chats already connected keep their own agent; new ones get this one."
+            : "Every chat that finds this app gets its own conversation with that agent."}
+        </span>
+      </label>
+
+      <label className="field">
+        Who may use it
+        <select value={dmPolicy} onChange={(event) => setDmPolicy(event.target.value as DmPolicy)}>
+          <option value="open">Everyone in the workspace</option>
+          <option value="allowlist">Only the member IDs I list</option>
+        </select>
+      </label>
+
+      {/* The list is worth the typing only under `allowlist`, and it is the one
+          field that says what `open` costs: any member of the workspace. */}
+      {dmPolicy === "allowlist" ? (
+        <label className="field">
+          Member IDs
+          <textarea
+            value={memberIds}
+            rows={2}
+            spellCheck={false}
+            placeholder="U01AB2CDE3, U09ZZ8YX7W"
+            onChange={(event) => setMemberIds(event.target.value)}
+          />
+          <span className="muted small">
+            Slack → your profile → ⋯ → Copy member ID. Anyone not listed gets a refusal, not the
+            agent.
+          </span>
+        </label>
+      ) : null}
+    </>
+  );
 
   return (
     <>
       <p className="muted small pad">
         One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and no
-        new sign-in route. Slack has no pairing codes: the app speaks for{" "}
-        <em>one agent</em>, and a workspace member reaches it only if you allow them.
+        new sign-in route. Slack has no pairing codes: the app speaks for <em>one agent</em>, and a
+        workspace member reaches it only if you allow them.
       </p>
 
       {account ? (
@@ -210,7 +297,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             title="Slack channel"
             description="Off stops the app within ~10 seconds; the chats below are kept."
             checked={account.enabled}
-            disabled={busy}
+            disabled={busy || !account.agentId}
             onChange={(next) =>
               void act(
                 () => saveSlackAccount({ enabled: next, agentId: account.agentId ?? "" }),
@@ -243,89 +330,20 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
 
       <p className="section-note">{account ? "App settings" : "Connect a Slack app"}</p>
       <div className="pad-x">
-        <label className="field">
-          This app speaks for
-          <select value={agentId} onChange={(event) => setAgentId(event.target.value)}>
-            <option value="" disabled>
-              {agents === null ? "Loading agents…" : "Choose an agent"}
-            </option>
-            {agents?.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-            {storedAgentGone ? (
-              <option value={storedAgentGone}>{storedAgentGone} (no longer an agent)</option>
-            ) : null}
-          </select>
-          <span className="muted small">
-            {account
-              ? "Change it and the chats already connected keep their own agent; new ones get this one."
-              : "Every chat that finds this app gets its own conversation with that agent."}
-          </span>
-        </label>
+        {account ? (
+          <>
+            {identityFields}
+            {tokenFields}
+          </>
+        ) : (
+          <>
+            {tokenFields}
+            {identityFields}
+          </>
+        )}
 
-        <label className="field">
-          Who may use it
-          <select
-            value={dmPolicy}
-            onChange={(event) => setDmPolicy(event.target.value as DmPolicy)}
-          >
-            <option value="open">Everyone in the workspace</option>
-            <option value="allowlist">Only the member IDs I list</option>
-          </select>
-        </label>
-
-        {dmPolicy === "allowlist" ? (
-          <label className="field">
-            Member IDs
-            <textarea
-              value={memberIds}
-              rows={2}
-              spellCheck={false}
-              placeholder="U01AB2CDE3, U09ZZ8YX7W"
-              onChange={(event) => setMemberIds(event.target.value)}
-            />
-            <span className="muted small">
-              Slack → your profile → ⋯ → Copy member ID. Anyone not listed gets a refusal, not the
-              agent.
-            </span>
-          </label>
-        ) : null}
-
-        <label className="field">
-          {account ? "Replace app token" : "App token"}
-          <input
-            type="password"
-            value={appToken}
-            placeholder="xapp-…"
-            autoComplete="off"
-            onChange={(event) => setAppToken(event.target.value)}
-          />
-          {!account ? (
-            <span className="muted small">
-              From the Slack app&apos;s Socket Mode settings. Saved to the gateway&apos;s state; the
-              UI never shows it back.
-            </span>
-          ) : null}
-        </label>
-
-        <label className="field">
-          {account ? "Replace bot token" : "Bot token"}
-          <input
-            type="password"
-            value={botToken}
-            placeholder="xoxb-…"
-            autoComplete="off"
-            onChange={(event) => setBotToken(event.target.value)}
-          />
-          {!account ? (
-            <span className="muted small">
-              From the same app, once it is installed to the workspace.
-            </span>
-          ) : null}
-        </label>
-
+        {/* The first save waits for what the gateway itself refuses to go without: an
+            agent, and both tokens. A press that could only be refused is no press. */}
         {dirty ? (
           <div className="button-row">
             <button
@@ -343,8 +361,8 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
 
       {!account ? (
         <p className="small pad">
-          Start the Slack app with a token and an agent chosen, then message it: the first message
-          opens the conversation, and it appears under Chats below.
+          Save it with both tokens and an agent, then message the app: the first message opens its own
+          conversation, and it appears under Chats below.
         </p>
       ) : null}
 
@@ -384,8 +402,8 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             </ul>
           </div>
           <p className="small pad">
-            A direct message or a channel mention that is allowed opens its own conversation with the
-            app&apos;s agent; the first message you send is what creates the row here.
+            A direct message, or a channel that mentions the app, opens its own conversation with the
+            app&apos;s agent; the first message is what creates the row here.
           </p>
         </>
       ) : null}
