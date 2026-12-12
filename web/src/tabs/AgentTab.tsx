@@ -3,6 +3,7 @@ import { AgentGeneralSection } from "../components/AgentGeneralSection.tsx";
 import { AgentToolsSection } from "../components/AgentToolsSection.tsx";
 import { ReflectionSection } from "../components/ReflectionSection.tsx";
 import { SecretsSection } from "../components/SecretsSection.tsx";
+import { Segmented } from "../components/Segmented.tsx";
 import { AgentSkills } from "../components/SkillsSections.tsx";
 import type { FeatureFlags } from "../lib/features.ts";
 import type { AgentsApi } from "../state/use-agents.ts";
@@ -76,18 +77,16 @@ export function AgentTab({
 
   return (
     <div className="pane">
-      <div className="pane-bar section-tabs">
-        {visibleSections.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className={section === name ? "active" : undefined}
-            onClick={() => setSection(name)}
-          >
-            {SECTION_LABELS[name]}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        className="pane-bar section-tabs"
+        label="Agent sections"
+        value={section}
+        options={visibleSections.map((name) => ({
+          value: name,
+          label: SECTION_LABELS[name],
+        }))}
+        onChange={setSection}
+      />
       {/* No scope line here: every section below belongs to this agent alone, and
           the rail's Settings cell is the way to the shared settings. A link that
           read "Settings for every agent" above a per-agent section was read as a

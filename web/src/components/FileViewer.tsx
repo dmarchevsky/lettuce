@@ -29,6 +29,7 @@ import type { SessionApi } from "../state/use-session.ts";
 import { useConfirmation } from "./ConfirmSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -232,13 +233,18 @@ export function FileViewer({
         {mode === "edit" ? (
           <>
             {markdown ? (
-              <button
-                type="button"
-                className="link file-preview-toggle"
-                onClick={() => setPreview((on) => !on)}
-              >
-                {preview ? "Edit source" : "Preview"}
-              </button>
+              // A view, not a verb: the two states of the same buffer are a choice
+              // between renderings of it, so they are chips and not a `link` that
+              // pretends to do something.
+              <Segmented
+                label="Markdown as rendered or as typed"
+                value={preview ? "preview" : "edit"}
+                options={[
+                  { value: "preview", label: "Preview" },
+                  { value: "edit", label: "Edit source" },
+                ]}
+                onChange={(next) => setPreview(next === "preview")}
+              />
             ) : null}
             {preview ? (
               <div className="md-document">

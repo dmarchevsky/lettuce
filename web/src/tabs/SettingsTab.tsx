@@ -9,6 +9,7 @@ import { McpEditor } from "../components/McpEditor.tsx";
 import { NotificationsSection } from "../components/NotificationsSection.tsx";
 import { PiSection } from "../components/PiSection.tsx";
 import { ProvidersSection } from "../components/ProvidersSection.tsx";
+import { Segmented } from "../components/Segmented.tsx";
 import { SignInSection } from "../components/SignInSection.tsx";
 import { GlobalSkills } from "../components/SkillsSections.tsx";
 import { TelegramSection } from "../components/TelegramSection.tsx";
@@ -128,21 +129,15 @@ export function SettingsPane({
           next section cost a tap per visit. On desktop the rail IS the section list,
           and a second copy beside it is the drift this pane used to carry. */}
       {wide ? null : (
-        <nav className="pane-bar section-tabs wrap" aria-label="Settings sections">
-          {visibleGroups(features)
+        <Segmented
+          className="pane-bar section-tabs"
+          label="Settings sections"
+          value={section}
+          options={visibleGroups(features)
             .flatMap((group) => group.sections)
-            .map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={item.id === section ? "active" : undefined}
-                aria-current={item.id === section ? "true" : undefined}
-                onClick={() => onPick(item.id)}
-              >
-                {item.short}
-              </button>
-            ))}
-        </nav>
+            .map((item) => ({ value: item.id, label: item.short }))}
+          onChange={onPick}
+        />
       )}
 
       {/* The section's own name, because the chips are abbreviated and the rail's word

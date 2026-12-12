@@ -2,6 +2,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "r
 import { FilterField } from "../components/FilterField.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { MemoryGraph } from "../components/MemoryGraph.tsx";
+import { Segmented } from "../components/Segmented.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { toast } from "../components/Toast.tsx";
 import { shortDate } from "../lib/conversation-groups.ts";
@@ -329,25 +330,15 @@ export function MemoryTab({ session, agentId }: Props) {
         ) : null}
         <span className="spacer" />
         {hasMemory ? (
-          <span className="memory-view-toggle">
-            {view === "tree" ? (
-              <strong>Tree</strong>
-            ) : (
-              <button type="button" className="link" onClick={() => switchView("tree")}>
-                Tree
-              </button>
-            )}
-            <span aria-hidden="true" className="muted small">
-              |
-            </span>
-            {view === "graph" ? (
-              <strong>Graph</strong>
-            ) : (
-              <button type="button" className="link" onClick={() => switchView("graph")}>
-                Graph
-              </button>
-            )}
-          </span>
+          <Segmented
+            label="Memory view"
+            value={view}
+            options={[
+              { value: "tree", label: "Tree" },
+              { value: "graph", label: "Graph" },
+            ]}
+            onChange={switchView}
+          />
         ) : null}
         <span className="spacer" />
         <button

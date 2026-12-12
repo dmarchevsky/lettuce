@@ -3584,16 +3584,21 @@ p.warning code,
 .pane-bar.wrap {
   flex-wrap: wrap;
 }
-/* A pane's own section switcher (Settings). Bordered chips, not the main
-   `.tabs` look: two identical tab bars stacked read as one level. Wraps onto a
-   second row instead of scrolling: the sections are wider than a phone, and a
-   sideways-scrolling pane hid the ones past the edge. */
-.section-tabs {
+/* The one view switch (`Segmented`): bordered chips, not the main `.tabs` look —
+   two identical tab bars stacked read as one level — and one current chip. Every row
+   that switches which view is showing renders these rules, in a pane bar or inside a
+   sheet. It wraps instead of scrolling: a row of sections is wider than a phone, and a
+   sideways-scrolling row hid the ones past the edge. The current chip carries
+   `.active` for the look and `aria-current="true"` for the reader; it is not a tab, so
+   it says neither `aria-selected` nor `role` anything. */
+.segmented {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1_5);
-  padding: var(--space-2_5) var(--space-3);
+  flex-shrink: 0;
 }
-.section-tabs button {
+.segmented button {
   background: none;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -3603,7 +3608,7 @@ p.warning code,
   font-weight: 500;
   white-space: nowrap;
 }
-.section-tabs button.active {
+.segmented button.active {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   border-color: var(--accent);
   color: var(--text);
@@ -3612,9 +3617,15 @@ p.warning code,
    padding "Memory" got a row to itself and took 40px off the tallest form in the
    app. Same squeeze `.tabs` already uses for six tab names at 390. */
 @media (max-width: 640px) {
-  .section-tabs button {
+  .segmented button {
     padding: 5px var(--space-1_5);
   }
+}
+/* The two section switchers that ARE a pane's bar (`Segmented className="pane-bar
+   section-tabs"`) keep the section bar's own air; the chips, the gap and the wrap are
+   `.segmented`'s. */
+.pane-bar.section-tabs {
+  padding: var(--space-2_5) var(--space-3);
 }
 /* Tools: a family's chip is its on/off box and its name, welded into one pill so the
    box reads as part of the chip and not as a third chip. The box is a `<button
@@ -4060,13 +4071,6 @@ p.warning code,
   display: flex;
   gap: var(--space-2_5);
 }
-/* `Tree | Graph`, the same link-pair the file viewer uses for its own two views. */
-.memory-view-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  white-space: nowrap;
-}
 .one-line {
   display: block;
   overflow: hidden;
@@ -4292,11 +4296,6 @@ p.warning code,
     Menlo,
     monospace;
   resize: vertical;
-}
-
-/* The markdown Preview / Edit source toggle above the editor. */
-.file-preview-toggle {
-  align-self: flex-start;
 }
 
 .match-text {
@@ -5808,29 +5807,11 @@ textarea.mono {
   border-radius: var(--radius-round);
 }
 
-/* Two choices, so two equal halves rather than a tab strip with an underline — and a
-   third when an image endpoint is configured, which takes its equal share too, so the
-   strip is halves or thirds and never a ragged pair beside a narrow tab. */
-.avatar-tabs {
-  display: flex;
-  gap: var(--space-1_5);
+/* The avatar sheet's source row (Glyph · Image · Draw): the chips, left-aligned,
+   with the sheet body's own air above and below. It stopped being two full-width
+   halves: two chips read as the same control the pane bars are, which is the point. */
+.avatar-kinds {
   margin: var(--space-3) 0;
-}
-.avatar-tab {
-  flex: 1;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: var(--text-md);
-  font-weight: 600;
-  cursor: pointer;
-}
-.avatar-tab.sel {
-  background: var(--surface);
-  border-color: var(--accent);
-  color: var(--text);
 }
 
 /* Category chips, so the library can be browsed by heading or jumped to. Not
