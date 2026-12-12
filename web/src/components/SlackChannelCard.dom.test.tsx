@@ -195,17 +195,26 @@ test("one channel, two threads: two rows, and Remove unbinds the row it sits on"
     enabled: true,
   });
   const f = await setup(account(), {
-    routes: [thread(null, "conv-channel"), thread("1758300000.000100", "conv-thread")],
+    routes: [thread(null, "conv-channel"), thread("1758460000.000100", "conv-thread")],
   });
   expect(f.chatRows().length).toBe(2);
-  expect(f.chatRows()[1]).toContain("thread");
+  // The row says which thread it is, in the id the route is actually keyed by —
+  // a shortened one would collide between two threads of one second.
+  expect(f.chatRows()[1]).toContain("thread 1758460000.000100");
 
-  const remove = f.handle.all("button").filter((el) => (el.textContent ?? "") === "Remove")[1];
-  await click(remove as HTMLButtonElement);
+  const remove = f.handle.all("button").filter((el) => (el.textContent ?? "") === "Remove");
+  // The plain row goes first, and names no thread: an empty thread would arrive as
+  // `threadId=` and match nothing, so "this chat" has to be said by silence.
+  await click(remove[0] as HTMLButtonElement);
   await settle();
-  expect(f.deletes.length).toBe(1);
+  expect(f.deletes[0]).not.toContain("threadId");
   expect(f.deletes[0]).toContain("chatId=C02M7RT41B");
-  expect(f.deletes[0]).toContain("threadId=1758300000.000100");
+
+  await click(remove[1] as HTMLButtonElement);
+  await settle();
+  expect(f.deletes.length).toBe(2);
+  expect(f.deletes[1]).toContain("chatId=C02M7RT41B");
+  expect(f.deletes[1]).toContain("threadId=1758460000.000100");
   f.handle.unmount();
 });
 

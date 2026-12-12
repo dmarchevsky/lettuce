@@ -378,7 +378,10 @@ export function TelegramSection({ session }: { session: SessionApi }) {
           <div className="pad-x">
             <ul className="menu-list">
               {status.routes.map((route) => (
-                <li key={`${route.chatId}`}>
+                // A topics group routes one chat by chat *and* topic, so the row is
+                // the pair and Remove is that row's verb alone — the same rule the
+                // Slack block follows for its threads.
+                <li key={`${route.chatId}|${route.threadId ?? ""}`}>
                   <div className="menu-row">
                     <span className="menu-row-text">
                       <span className="menu-row-title">
@@ -395,7 +398,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
                       disabled={busy}
                       onClick={() =>
                         void act(
-                          () => removeTelegramRoute(route.chatId),
+                          () => removeTelegramRoute(route.chatId, route.threadId),
                           "Unbound — messages from that chat stop reaching the agent.",
                         )
                       }

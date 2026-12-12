@@ -39,11 +39,6 @@ function chatKind(chatId: string): string {
   return chatId.startsWith("D") ? "direct message" : "channel mention";
 }
 
-/** A thread stamp is long and share a prefix; the tail tells two of them apart. */
-function threadTail(threadId: string): string {
-  return threadId.length > 8 ? threadId.slice(-6) : threadId;
-}
-
 /** The member ids as typed — any comma, space or newline separates two of them. */
 function parseMemberIds(text: string): string[] {
   return text
@@ -375,11 +370,12 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
         <>
           <p className="section-note">Chats</p>
           <div className="pad-x">
+            {/* Upstream keys a route by chat *and* thread and gives each one its own
+                conversation, so one channel can hold several of these: each is a row,
+                and Remove is that row's verb alone. */}
             <ul className="menu-list">
               {status.routes.map((route) => (
-                // One channel can hold several of these: upstream keys a route by
-                // chat *and* thread, and gives each one its own conversation, so a
-                // thread is a row of its own and unbinding it is one row's verb.
+                // The row is the pair, not the chat — see the note above the list.
                 <li key={`${route.chatId}|${route.threadId ?? ""}`}>
                   <div className="menu-row">
                     <span className="menu-row-text">
@@ -388,7 +384,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
                         {route.threadId ? (
                           <>
                             {" · "}
-                            thread <span className="mono">{threadTail(route.threadId)}</span>
+                            thread <span className="mono">{route.threadId}</span>
                           </>
                         ) : null}
                         {!route.enabled ? " (disabled)" : ""}

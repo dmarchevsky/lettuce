@@ -171,9 +171,12 @@ export async function removeChannelRoute(
   await ok(await fetch(`/api/channels/${channel}/routes?${query}`, { method: "DELETE" }));
 }
 
-/** @deprecated use `removeChannelRoute("telegram", chatId)`. */
-export async function removeTelegramRoute(chatId: string): Promise<void> {
-  await removeChannelRoute("telegram", chatId);
+/** @deprecated use `removeChannelRoute("telegram", chatId, threadId)`. */
+export async function removeTelegramRoute(
+  chatId: string,
+  threadId: string | null = null,
+): Promise<void> {
+  await removeChannelRoute("telegram", chatId, threadId);
 }
 
 /** "expires in 11 min" — the code's own clock, worded before it lapses. */
