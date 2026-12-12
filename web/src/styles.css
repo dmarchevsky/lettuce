@@ -2793,6 +2793,12 @@ button {
   margin: 0 0 var(--space-3);
   font-size: var(--text-title);
 }
+/* A group title inside a sheet body: the body already insets what it holds, so the
+   title's own inset would double it. The MCP editor's draft carried this as an inline
+   style; the section grammar names the heading, so the fix is named here. */
+.sheet-body .pane-section-title {
+  margin-left: 0;
+}
 
 /* A filter box that heads a sheet stays put while its list scrolls under it:
    the negative margin and matching padding take over the body's own top padding
