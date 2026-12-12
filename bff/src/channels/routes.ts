@@ -153,8 +153,11 @@ export function registerChannelRoutes<Env extends RouteEnv>(
     if ("error" in g) return g.error;
     const chatId = c.req.query("chatId")?.trim() ?? "";
     if (!chatId) return c.text("chatId is required", 400);
+    // Optional, because a thread is a row of its own: without it the whole chat
+    // goes, with it only that thread's conversation does.
+    const threadId = c.req.query("threadId")?.trim() || null;
     try {
-      return (await dropRoutes(io, g.channel, chatId))
+      return (await dropRoutes(io, g.channel, chatId, threadId))
         ? c.json({ dropped: true })
         : c.text("No route for this chat", 404);
     } catch (error) {

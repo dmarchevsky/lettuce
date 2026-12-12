@@ -56,7 +56,9 @@ function setup(
 ) {
   const store = new Map<string, string>();
   for (const [path, value] of Object.entries(options.files ?? {})) {
-    store.set(path, JSON.stringify(value, null, 2));
+    // A string in the fixture is already the file's text — a corrupt one is
+    // exactly that, and re-encoding it would store something nobody could write.
+    store.set(path, typeof value === "string" ? value : JSON.stringify(value, null, 2));
   }
   const reads: string[] = [];
   const io: ChannelsIo = {
@@ -320,6 +322,30 @@ describe("PUT /api/channels/slack/account", () => {
   });
 });
 
+describe("a slack state file that is present but unreadable", () => {
+  test("a save is refused outright; a read still answers an empty store", async () => {
+    // Lenient to read, strict to write: a torn file reads as nothing, and that is
+    // exactly why nothing may be written over it — the file may hold an account
+    // the parse lost, and the state root is not something this app may recreate.
+    const t = setup({ files: { [SLACK.accounts]: '{ "accounts": [\n  broken' } });
+    expect(await (await t.send("GET", "/api/channels/slack")).json()).toEqual({
+      configured: false,
+      account: null,
+      routes: [],
+      pending: [],
+    });
+    const response = await t.send("PUT", "/api/channels/slack/account", {
+      appToken: APP_TOKEN,
+      botToken: BOT_TOKEN,
+      agentId: "agent-1",
+    });
+    expect(response.status).toBe(502);
+    // Straight off the store, not through `disk`: the file is the point, and it is
+    // not parseable — that is what the save refused to write over.
+    expect(t.store.get(SLACK.accounts)).toBe('{ "accounts": [\n  broken');
+  });
+});
+
 describe("the verbs slack does not have", () => {
   const body = { code: "K7QX2M", agentId: "a", conversationId: "c" };
 
@@ -373,5 +399,52 @@ describe("DELETE /api/channels/slack/routes", () => {
     const t = setup({ files: { [SLACK.routing]: { routes: [route("D01H9KQ2L7")] } } });
     expect((await t.send("DELETE", "/api/channels/slack/routes?chatId=Dnope")).status).toBe(404);
     expect((await t.send("DELETE", "/api/channels/slack/routes")).status).toBe(400);
+  });
+
+  test("a thread is a row of its own: naming it unbinds that conversation alone", async () => {
+    // Upstream keys a slack route by (account, chat, thread), so one channel can
+    // hold several conversations under one chat id. A list that folded them into
+    // one row would promise a Remove that silently cut the others off.
+    const thread = (chatId: string, threadId: string, conversationId: string) => ({
+      ...route(chatId),
+      threadId,
+      conversationId,
+    });
+    const t = setup({
+      files: {
+        [SLACK.routing]: {
+          routes: [
+            route("C02M7RT41B"),
+            thread("C02M7RT41B", "1758300000.000100", "conv-thread"),
+            thread("C02M7RT41B", "1758399999.000200", "conv-other-thread"),
+          ],
+        },
+      },
+    });
+
+    const listed = (await (await t.send("GET", "/api/channels/slack")).json()) as {
+      routes: { chatId: string; threadId: string | null }[];
+    };
+    expect(listed.routes.map((r) => r.threadId)).toEqual([
+      null,
+      "1758300000.000100",
+      "1758399999.000200",
+    ]);
+
+    expect(
+      (
+        await t.send(
+          "DELETE",
+          "/api/channels/slack/routes?chatId=C02M7RT41B&threadId=1758300000.000100",
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (t.disk(SLACK.routing)!.routes as Record<string, unknown>[]).map((r) => r.threadId),
+    ).toEqual([null, "1758399999.000200"]);
+
+    // No thread named is the chat as a whole: what is left of it goes too.
+    await t.send("DELETE", "/api/channels/slack/routes?chatId=C02M7RT41B");
+    expect(t.disk(SLACK.routing)!.routes).toEqual([]);
   });
 });

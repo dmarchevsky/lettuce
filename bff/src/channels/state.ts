@@ -102,6 +102,13 @@ export interface TelegramAccountSummary {
 /** One routing row, as the settings screen lists and removes them. */
 export interface TelegramRouteSummary {
   chatId: string;
+  /**
+   * The thread or topic within a chat, when the route is one: upstream keys a
+   * route by `(accountId, chatId, threadId)`, so one Slack channel can hold
+   * several routes — each its own conversation — under one `chatId`. A row is
+   * therefore identified by the pair, not by the chat.
+   */
+  threadId: string | null;
   agentId: string | null;
   conversationId: string | null;
   enabled: boolean;
@@ -326,6 +333,7 @@ export function toPublicRoute(entry: RawEntry): TelegramRouteSummary | null {
   if (!chatId) return null;
   return {
     chatId,
+    threadId: optionalText(entry.threadId),
     agentId: optionalText(entry.agentId),
     conversationId: optionalText(entry.conversationId),
     enabled: entry.enabled !== false,

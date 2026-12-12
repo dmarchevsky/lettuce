@@ -404,10 +404,16 @@ export async function dropRoutes(
   io: ChannelsIo,
   channel: ChannelId,
   chatId: string,
+  threadId: string | null = null,
 ): Promise<boolean> {
   const { routes, raw } = await readChannelFiles(io, channel);
   assertParseable("routing.json", raw.routing);
-  const kept = routes.filter((entry) => entry.chatId !== chatId);
+  // A chat with threads is several routes: naming a thread unbinds that one
+  // conversation and leaves the chat's others answering; naming no thread is
+  // "this chat", which is what the Telegram screen has always meant.
+  const sameRow = (entry: RawEntry) =>
+    entry.chatId === chatId && (threadId === null || entry.threadId === threadId);
+  const kept = routes.filter((entry) => !sameRow(entry));
   if (kept.length === routes.length) return false;
   await io.write(channelPaths(channel).routing, renderRoutes(kept));
   return true;

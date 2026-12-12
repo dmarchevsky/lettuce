@@ -68,9 +68,9 @@ task you started can be stopped with `TaskStop`; what your conversations have ou
 ## Answering back through a chat channel
 
 A Telegram chat, or a Slack direct message or channel that mentioned the app, is routed to exactly **one
-agent-conversation**, and a send only works from inside that conversation: upstream matches the route against
-the agent *and* the conversation that is sending, and neither channel has an explicit outbound target for
-anyone else. So:
+agent-conversation**, and a send answering it only works from inside that conversation: upstream matches the
+route against the agent *and* the conversation that is sending. No agent but the routed one can post into
+that chat. So:
 
 - **You are the routed conversation.** Make the acknowledgement a `MessageChannel` send as well — *"On it — asking
   the mail agent, back in a moment"* — because plain assistant text is **not** delivered to a channel, and the
@@ -88,9 +88,10 @@ anyone else. So:
 The dispatched agent's own questions cannot reach a user who is in a chat channel. If it reported an assumption
 instead of an answer, relay the assumption: *"it assumed your work inbox, say the word for personal"*.
 
-One asymmetry worth knowing: Slack also accepts a proactive `target` — a channel (`#general`), a channel id, or
-`user:U…` — so a Slack agent can post somewhere it was never spoken to; Telegram has no such target, only the
-route it was paired onto. That is a wider door, not a licence: post where you were asked.
+One asymmetry, and it is about starting something new rather than answering: Slack also takes a proactive
+`target` — a channel (`#general` or its id) or `user:U…` — so a Slack agent can open a conversation somewhere it
+was never spoken to. Telegram has no such target, only the route it was paired onto. That is a wider door, not
+a licence: answer where you were asked, and start a new conversation only when the user asked for one there.
 
 ## Limits
 

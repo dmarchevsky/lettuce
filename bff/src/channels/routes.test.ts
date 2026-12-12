@@ -199,8 +199,20 @@ describe("GET /api/channels/telegram", () => {
       updatedAt: "2026-09-01T10:00:00.000Z",
     });
     expect(json.routes).toEqual([
-      { chatId: "555111", agentId: "agent_old", conversationId: "conv_old", enabled: true },
-      { chatId: "777222", agentId: "agent_a", conversationId: "conv_a", enabled: false },
+      {
+        chatId: "555111",
+        threadId: null,
+        agentId: "agent_old",
+        conversationId: "conv_old",
+        enabled: true,
+      },
+      {
+        chatId: "777222",
+        threadId: null,
+        agentId: "agent_a",
+        conversationId: "conv_a",
+        enabled: false,
+      },
     ]);
     // Only the unexpired pending is listed.
     expect(json.pending).toEqual([
@@ -428,6 +440,7 @@ describe("POST /api/channels/telegram/pairings/approve", () => {
     expect(await response.json()).toEqual({
       route: {
         chatId: "555111",
+        threadId: null,
         agentId: "agent_home",
         conversationId: "conv_home",
         enabled: true,

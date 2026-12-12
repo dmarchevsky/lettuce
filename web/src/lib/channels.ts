@@ -41,6 +41,12 @@ export interface SlackAccount {
 
 export interface TelegramRoute {
   chatId: string;
+  /**
+   * The thread or topic a route belongs to, when it does: upstream keys a route by
+   * chat *and* thread, so one channel can hold several conversations under one chat
+   * id — a row is that pair, not the chat alone.
+   */
+  threadId: string | null;
   agentId: string | null;
   conversationId: string | null;
   enabled: boolean;
@@ -149,13 +155,20 @@ export async function ignoreTelegramPairing(code: string): Promise<void> {
   );
 }
 
-/** Unbind a chat. Both channels: the chat id is theirs, the verb is the same. */
-export async function removeChannelRoute(channel: ChannelName, chatId: string): Promise<void> {
-  await ok(
-    await fetch(`/api/channels/${channel}/routes?chatId=${encodeURIComponent(chatId)}`, {
-      method: "DELETE",
-    }),
-  );
+/**
+ * Unbind a chat, or one thread of one. Both channels take the same verb; the thread
+ * is named only when the row is a thread, because a bare chat id means "every
+ * conversation this chat has".
+ */
+export async function removeChannelRoute(
+  channel: ChannelName,
+  chatId: string,
+  threadId: string | null = null,
+): Promise<void> {
+  const query = `chatId=${encodeURIComponent(chatId)}${
+    threadId ? `&threadId=${encodeURIComponent(threadId)}` : ""
+  }`;
+  await ok(await fetch(`/api/channels/${channel}/routes?${query}`, { method: "DELETE" }));
 }
 
 /** @deprecated use `removeChannelRoute("telegram", chatId)`. */

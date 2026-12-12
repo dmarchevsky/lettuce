@@ -6,7 +6,7 @@
  * agent. As in the Telegram half, the fake `fetch` is the whole seam.
  */
 import { afterEach, expect, test } from "bun:test";
-import type { SlackAccount, SlackStatus } from "../lib/channels.ts";
+import type { SlackAccount, SlackStatus, TelegramRoute } from "../lib/channels.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { click, mount, pick, settle, type } from "../test/harness.tsx";
 import { SlackChannelCard } from "./SlackChannelCard.tsx";
@@ -29,6 +29,8 @@ function account(over: Partial<SlackAccount> = {}): SlackAccount {
 interface Fixture {
   handle: Awaited<ReturnType<typeof mount>>;
   puts: Record<string, unknown>[];
+  /** The unbind calls, as the URLs they went to. */
+  deletes: string[];
   field(label: string): HTMLElement;
   save(): HTMLButtonElement | null;
   /** The Slack chats as titled rows, or none. */
@@ -37,17 +39,23 @@ interface Fixture {
 
 async function setup(
   stored: SlackAccount | null = account(),
-  options: { failSave?: boolean; agents?: { id: string; name: string }[] } = {},
+  options: {
+    failSave?: boolean;
+    agents?: { id: string; name: string }[];
+    routes?: TelegramRoute[];
+  } = {},
 ): Promise<Fixture> {
   const status: SlackStatus = {
     configured: stored !== null,
     account: stored,
-    routes: [],
+    routes: options.routes ?? [],
     pending: [],
   };
   const puts: Record<string, unknown>[] = [];
+  const deletes: string[] = [];
   const previousFetch = globalThis.fetch;
-  globalThis.fetch = (async (_url: unknown, init?: { method?: string; body?: string }) => {
+  globalThis.fetch = (async (url: unknown, init?: { method?: string; body?: string }) => {
+    if ((init?.method ?? "GET") === "DELETE") deletes.push(String(url));
     if ((init?.method ?? "GET") === "PUT") {
       if (options.failSave) return new Response("no agent named that", { status: 400 });
       puts.push(JSON.parse(String(init?.body)));
@@ -73,6 +81,7 @@ async function setup(
   return {
     handle,
     puts,
+    deletes,
     field: (label) =>
       handle.all("label.field").find((el) => (el.textContent ?? "").startsWith(label)) ??
       (() => {
@@ -83,7 +92,8 @@ async function setup(
         null) as HTMLButtonElement | null,
     chatRows: () =>
       handle
-        .all(".menu-row-title")
+        // The enable switch is a menu list too; the chats are the other one.
+        .all(".menu-list:not(.toggle-row) .menu-row-title")
         .map((el) => (el.textContent ?? "").trim())
         .filter((text) => text.length > 0),
   };
@@ -170,6 +180,32 @@ test("an agent the app no longer lists is shown as itself, labelled", async () =
   const select = f.field("This app speaks for").querySelector("select") as HTMLSelectElement;
   expect(select.value).toBe("agent-gone");
   expect(select.options[select.selectedIndex]?.textContent).toContain("no longer an agent");
+  f.handle.unmount();
+});
+
+test("one channel, two threads: two rows, and Remove unbinds the row it sits on", async () => {
+  // Upstream keys a route by chat *and* thread, so a channel that mentioned the
+  // app twice is two conversations under one chat id. Folding them into one row
+  // would make Remove cut off a chat the operator only meant to tidy.
+  const thread = (threadId: string | null, conversationId: string): TelegramRoute => ({
+    chatId: "C02M7RT41B",
+    threadId,
+    agentId: "agent-1",
+    conversationId,
+    enabled: true,
+  });
+  const f = await setup(account(), {
+    routes: [thread(null, "conv-channel"), thread("1758300000.000100", "conv-thread")],
+  });
+  expect(f.chatRows().length).toBe(2);
+  expect(f.chatRows()[1]).toContain("thread");
+
+  const remove = f.handle.all("button").filter((el) => (el.textContent ?? "") === "Remove")[1];
+  await click(remove as HTMLButtonElement);
+  await settle();
+  expect(f.deletes.length).toBe(1);
+  expect(f.deletes[0]).toContain("chatId=C02M7RT41B");
+  expect(f.deletes[0]).toContain("threadId=1758300000.000100");
   f.handle.unmount();
 });
 

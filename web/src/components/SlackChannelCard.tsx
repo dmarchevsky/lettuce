@@ -39,6 +39,11 @@ function chatKind(chatId: string): string {
   return chatId.startsWith("D") ? "direct message" : "channel mention";
 }
 
+/** A thread stamp is long and share a prefix; the tail tells two of them apart. */
+function threadTail(threadId: string): string {
+  return threadId.length > 8 ? threadId.slice(-6) : threadId;
+}
+
 /** The member ids as typed — any comma, space or newline separates two of them. */
 function parseMemberIds(text: string): string[] {
   return text
@@ -372,11 +377,20 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
           <div className="pad-x">
             <ul className="menu-list">
               {status.routes.map((route) => (
-                <li key={route.chatId}>
+                // One channel can hold several of these: upstream keys a route by
+                // chat *and* thread, and gives each one its own conversation, so a
+                // thread is a row of its own and unbinding it is one row's verb.
+                <li key={`${route.chatId}|${route.threadId ?? ""}`}>
                   <div className="menu-row">
                     <span className="menu-row-text">
                       <span className="menu-row-title">
                         <span className="mono">{route.chatId}</span> · {chatKind(route.chatId)}
+                        {route.threadId ? (
+                          <>
+                            {" · "}
+                            thread <span className="mono">{threadTail(route.threadId)}</span>
+                          </>
+                        ) : null}
                         {!route.enabled ? " (disabled)" : ""}
                       </span>
                       <span className="menu-row-desc">
@@ -389,7 +403,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
                       disabled={busy}
                       onClick={() =>
                         void act(
-                          () => removeChannelRoute("slack", route.chatId),
+                          () => removeChannelRoute("slack", route.chatId, route.threadId),
                           "Unbound — messages from that chat stop reaching the agent.",
                         )
                       }

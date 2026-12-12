@@ -227,10 +227,16 @@ describe("parseRoutes", () => {
   test("a route lists with its enabled flag; one without a chat id does not list", () => {
     expect(toPublicRoute(route)).toEqual({
       chatId: "-1001234",
+      threadId: null,
       agentId: "agent_1",
       conversationId: "conv_1",
       enabled: true,
     });
+    // A thread is a row of its own: upstream keys the route by the pair, so the
+    // pair is what the summary has to carry back.
+    expect(toPublicRoute({ ...route, threadId: "1758300000.000100" })?.threadId).toBe(
+      "1758300000.000100",
+    );
     expect(toPublicRoute({ agentId: "agent_1" })).toBeNull();
     expect(toPublicRoute({ ...route, enabled: false })?.enabled).toBe(false);
   });
