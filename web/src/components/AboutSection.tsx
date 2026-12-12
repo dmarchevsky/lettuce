@@ -111,66 +111,72 @@ export function AboutSection({ user, signin, version, components }: Props) {
 
   return (
     <>
-      <ul className="list">
-        {rows.map(([label, value]) => (
-          <li key={label} className="row-between pad">
-            <span className="muted">{label}</span>
-            <span>{value}</span>
-          </li>
-        ))}
-        {update ? (
-          <li className="row-between pad update-row">
-            <span className="muted">Update</span>
-            <span className="update-tail">
-              <span className="update-value">
-                {typeof update.answer === "string" ? (
-                  <span className="update-state">{update.answer}</span>
-                ) : (
-                  update.answer
-                )}
-              </span>
-              {update.askable ? (
-                <button
-                  type="button"
-                  className="button ghost compact"
-                  disabled={busy !== null}
-                  title={update.age ?? undefined}
-                  onClick={() => void recheck()}
-                >
-                  Check now
-                </button>
-              ) : null}
-              {update.enabled === null ? null : (
-                /* The switch is a box, not a checkbox: the app draws its own boxes and
+      <section className="pane-section">
+        <p className="pane-section-title">This install</p>
+        <ul className="list">
+          {rows.map(([label, value]) => (
+            <li key={label} className="row-between pad">
+              <span className="muted">{label}</span>
+              <span>{value}</span>
+            </li>
+          ))}
+          {update ? (
+            <li className="row-between pad update-row">
+              <span className="muted">Update</span>
+              <span className="update-tail">
+                <span className="update-value">
+                  {typeof update.answer === "string" ? (
+                    <span className="update-state">{update.answer}</span>
+                  ) : (
+                    update.answer
+                  )}
+                </span>
+                {update.askable ? (
+                  <button
+                    type="button"
+                    className="button ghost compact"
+                    disabled={busy !== null}
+                    title={update.age ?? undefined}
+                    onClick={() => void recheck()}
+                  >
+                    Check now
+                  </button>
+                ) : null}
+                {update.enabled === null ? null : (
+                  /* The switch is a box, not a checkbox: the app draws its own boxes and
                    says their state with aria-pressed, as the menu rows and the tools
                    chips do — `role="checkbox"` on a button is what Biome's
                    useSemanticElements refuses, and the platform box is what the app
                    exists not to render. */
-                <button
-                  type="button"
-                  className="update-switch"
-                  aria-pressed={update.enabled}
-                  aria-label={SWITCH_LABEL}
-                  title={`${SWITCH_LABEL} — ${SWITCH_HINT}`}
-                  disabled={busy !== null}
-                  onClick={() => void toggle(!update.enabled)}
-                >
-                  <span className={`menu-row-box${update.enabled ? " on" : ""}`} aria-hidden="true">
-                    {update.enabled ? <Icon name="check" /> : null}
-                  </span>
-                </button>
-              )}
-            </span>
-          </li>
-        ) : null}
-      </ul>
+                  <button
+                    type="button"
+                    className="update-switch"
+                    aria-pressed={update.enabled}
+                    aria-label={SWITCH_LABEL}
+                    title={`${SWITCH_LABEL} — ${SWITCH_HINT}`}
+                    disabled={busy !== null}
+                    onClick={() => void toggle(!update.enabled)}
+                  >
+                    <span
+                      className={`menu-row-box${update.enabled ? " on" : ""}`}
+                      aria-hidden="true"
+                    >
+                      {update.enabled ? <Icon name="check" /> : null}
+                    </span>
+                  </button>
+                )}
+              </span>
+            </li>
+          ) : null}
+        </ul>
+      </section>
 
       {/* What this deployment runs. The BFF decides which rows exist — it knows
           which profile tokens are on and what the app-server image really has —
           so this renders the list as given. */}
       {components && components.length > 0 ? (
-        <>
-          <p className="section-note">Components</p>
+        <section className="pane-section">
+          <p className="pane-section-title">Components</p>
           <ul className="list">
             {components.map((component) => (
               <li key={component.name} className="row-between pad">
@@ -179,7 +185,7 @@ export function AboutSection({ user, signin, version, components }: Props) {
               </li>
             ))}
           </ul>
-        </>
+        </section>
       ) : null}
     </>
   );
