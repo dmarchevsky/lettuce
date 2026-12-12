@@ -102,7 +102,8 @@ export function WebToolsSection() {
         Gives every agent two tools, <code>web_search</code> and <code>fetch_webpage</code>, in
         chats, crons and Telegram alike; subagents do not get them. Searches go to the SearXNG
         sidecar, falling back to DuckDuckGo; pages are read through DuckDuckGo&apos;s fetcher.
-        Nothing leaves this server except the searches and page requests themselves.
+        Nothing leaves this server except the searches and page requests themselves. A change here
+        is written as you make it; there is nothing to save.
       </p>
 
       <div className="pad-x">
