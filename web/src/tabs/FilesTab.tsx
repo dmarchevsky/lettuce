@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BranchSheet } from "../components/BranchSheet.tsx";
+import { ConfirmSheet } from "../components/ConfirmSheet.tsx";
 import { FileViewer } from "../components/FileViewer.tsx";
 import { GitHistorySheet } from "../components/GitHistorySheet.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -801,24 +802,13 @@ function DeleteEntrySheet({
   };
 
   return (
-    <Sheet
+    <ConfirmSheet
       title={folder ? "Delete folder" : "Delete file"}
-      onClose={busy ? () => undefined : onClose}
-      actions={
-        <>
-          <button type="button" className="button ghost" onClick={busy ? undefined : onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="button danger"
-            disabled={busy}
-            onClick={() => void remove()}
-          >
-            {busy ? "Deleting…" : "Delete"}
-          </button>
-        </>
-      }
+      onClose={onClose}
+      onConfirm={remove}
+      busy={busy}
+      pendingLabel="Deleting…"
+      status={status}
     >
       <p>
         <strong>{name}</strong>
@@ -833,12 +823,7 @@ function DeleteEntrySheet({
         This is not the archive — there is no trash to restore from, and an agent may be working in
         this folder right now.
       </p>
-      {status ? (
-        <p className="small bad" role="alert">
-          {status}
-        </p>
-      ) : null}
-    </Sheet>
+    </ConfirmSheet>
   );
 }
 
