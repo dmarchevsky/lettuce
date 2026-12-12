@@ -29,41 +29,48 @@ export function SignInSection({ signin, email, passwordUpdatedAt }: Props) {
 
   return (
     <>
-      <ul className="list">
-        {rows.map(([label, value]) => (
-          <li key={label} className="row-between pad">
-            <span className="muted">{label}</span>
-            <span>{value}</span>
-          </li>
-        ))}
-      </ul>
+      <section className="pane-section">
+        <p className="pane-section-title">This deployment</p>
+        <ul className="list">
+          {rows.map(([label, value]) => (
+            <li key={label} className="row-between pad">
+              <span className="muted">{label}</span>
+              <span>{value}</span>
+            </li>
+          ))}
+        </ul>
+
+        {signin === "google" ? (
+          <p className="section-copy">
+            The client and the <code>ALLOWED_USERS</code> allowlist live in <code>docker/.env</code>
+            : adding someone means adding their address there and redeploying.
+          </p>
+        ) : signin === "cf-access" ? (
+          <p className="section-copy">
+            Cloudflare Access decides who gets in before a request reaches this instance, and{" "}
+            <code>ALLOWED_USERS</code> is the second gate behind it. Signing out here does not sign
+            you out of Access.
+          </p>
+        ) : signin === "password" ? null : (
+          <p className="warning small">
+            Nobody is asked to sign in — whoever reaches this address is the owner. The BFF boots
+            this way only while the port listens on this machine; see Access.
+          </p>
+        )}
+      </section>
 
       {signin === "password" ? (
-        <>
-          <p className="section-note">Change password</p>
-          <ChangePasswordForm />
+        <section className="pane-section">
+          <p className="pane-section-title">Change password</p>
           <p className="section-copy">
             Five wrong attempts pause sign-in for a minute, doubling to fifteen. A lost password is
             reset on the server — there is no recovery from here.
           </p>
-        </>
-      ) : signin === "google" ? (
-        <p className="section-copy">
-          The client and the <code>ALLOWED_USERS</code> allowlist live in <code>docker/.env</code>:
-          adding someone means adding their address there and redeploying.
-        </p>
-      ) : signin === "cf-access" ? (
-        <p className="section-copy">
-          Cloudflare Access decides who gets in before a request reaches this instance, and{" "}
-          <code>ALLOWED_USERS</code> is the second gate behind it. Signing out here does not sign
-          you out of Access.
-        </p>
-      ) : (
-        <p className="warning small">
-          Nobody is asked to sign in — whoever reaches this address is the owner. The BFF boots this
-          way only while the port listens on this machine; see Access.
-        </p>
-      )}
+          <div className="pad-x">
+            <ChangePasswordForm />
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }
@@ -127,9 +134,11 @@ function ChangePasswordForm() {
         />
       </label>
       {error ? <p className="warning small">{error}</p> : null}
-      <button className="button" type="submit" disabled={busy || !current || !next}>
-        Change password
-      </button>
+      <div className="button-row">
+        <button className="button" type="submit" disabled={busy || !current || !next}>
+          Change password
+        </button>
+      </div>
     </form>
   );
 }
