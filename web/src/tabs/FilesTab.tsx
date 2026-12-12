@@ -15,6 +15,7 @@ import { formatEntryTimeFull } from "../lib/timestamps.ts";
 import { MAX_UPLOAD_BYTES, uploadWorkspaceFile } from "../lib/upload.ts";
 import { agentWorkspace, WORKSPACE_ROOT } from "../lib/workspace.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { useWide } from "../state/use-wide.ts";
 
 interface TreeEntry {
   /** Relative to the requested root, not absolute. */
@@ -143,6 +144,7 @@ interface Props {
 }
 
 export function FilesTab({ session, cwd, agentId }: Props) {
+  const wide = useWide();
   const [root, setRoot] = useState<string | null>(null);
   const [entries, setEntries] = useState<TreeEntry[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -344,6 +346,11 @@ export function FilesTab({ session, cwd, agentId }: Props) {
 
   return (
     <div className="pane">
+      {/* Named on desktop for the same reason Tasks and Runs are: a pane says what it
+          is. Not the band's bare word again (the band already prints `Files`, and a
+          second one under it is the same word twice) but the pane's own, fuller name,
+          the way a Settings section names itself rather than repeating `Settings`. */}
+      {wide ? <h3 className="pane-title">Workspace files</h3> : null}
       <div className="pane-bar wrap">
         <button
           type="button"

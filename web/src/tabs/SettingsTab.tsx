@@ -142,7 +142,7 @@ export function SettingsPane({
 
       {/* The section's own name, because the chips are abbreviated and the rail's word
           is shorter still. On a phone the active chip already says it. */}
-      {wide && info ? <h3 className="settings-content-title">{info.label}</h3> : null}
+      {wide && info ? <h3 className="pane-title">{info.label}</h3> : null}
       {content[section]()}
     </div>
   );

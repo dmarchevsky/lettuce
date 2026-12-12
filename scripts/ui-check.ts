@@ -1825,7 +1825,7 @@ try {
       (await page.locator(".settings-pane .section-tabs").count()) === 1 &&
         (await page.locator("nav.rail").isVisible()) === false &&
         (await page.locator(".settings-pane").isVisible()) &&
-        (await page.locator(".settings-content-title").count()) === 0,
+        (await page.locator(".pane-title").count()) === 0,
     );
     check(
       "the bar knows the open pane is Settings' own slot",
@@ -3071,7 +3071,7 @@ try {
     await page.locator(".settings-pane").waitFor();
     check(
       "the skills link opens global skills",
-      (await page.locator(".settings-content-title").innerText()) === "Global skills",
+      (await page.locator(".pane-title").innerText()) === "Global skills",
     );
     // A pane answers Escape now — the press it used to hand straight to a sheet is
     // the same step the corner X takes. The corner stays the second way out, so
@@ -3113,7 +3113,7 @@ try {
     check(
       "and the pane carries no second list — the rail is the desktop's list",
       (await page.locator(".settings-pane .section-tabs").count()) === 0 &&
-        (await page.locator(".settings-content-title").count()) === 1,
+        (await page.locator(".pane-title").count()) === 1,
     );
     check(
       "the sections-only rail holds Back, the sections and the all cell — no panes, no faces",
@@ -4223,7 +4223,7 @@ try {
     if (featureOn(linkFeatures, "google")) {
       check(
         "?settings=google opens Settings on Google Workspace",
-        (await page.locator(".settings-content-title").innerText()) === "Google Workspace",
+        (await page.locator(".pane-title").innerText()) === "Google Workspace",
       );
       // The link does not only open the pane, it opens it on that section — which on
       // desktop means the rail cell carrying it, since the rail is the section list.
@@ -4396,7 +4396,7 @@ try {
         label === "phone"
           ? (await page.locator(".settings-pane .section-tabs button.active").innerText()) ===
               "Images"
-          : (await page.locator(".settings-content-title").innerText()) === "Image generation",
+          : (await page.locator(".pane-title").innerText()) === "Image generation",
       );
       // The fields the operator needs, in the order that reads top to bottom, and
       // the two verbs that make the setting real: Save and the test Draw. The
@@ -4483,7 +4483,7 @@ try {
           ? // The tab bar carries the short label on a phone — "Models", not the
             // section's full name — so this asks for what the tab actually says.
             (await pane.locator(".section-tabs button.active").innerText()).includes("Models")
-          : (await page.locator(".settings-content-title").innerText()).includes("Providers"),
+          : (await page.locator(".pane-title").innerText()).includes("Providers"),
       );
       // A labelled verb, not an icon nobody would press twice: the whole point of
       // the button is that it answers, and an icon says nothing about that.

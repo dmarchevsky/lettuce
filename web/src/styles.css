@@ -5512,8 +5512,10 @@ textarea.mono {
 
 /* Settings is a pane now, so the dialog's own frame is gone: no overlay, no panel
    column, no second list of sections beside the rail (`.settings-pane` is a `.pane`
-   and needs nothing of its own). What is left is the section's title. */
-.settings-content-title {
+   and needs nothing of its own). What is left is the section's title — and the title
+   a pane says about itself is not a Settings thing: Files, Tasks and Runs borrow this
+   same row, so it carries the pane's name rather than one pane's. */
+.pane-title {
   margin: var(--space-3_5) var(--space-3) var(--space-1);
   font-size: var(--text-title);
 }
