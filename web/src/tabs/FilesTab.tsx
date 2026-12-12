@@ -412,6 +412,19 @@ export function FilesTab({ session, cwd, agentId }: Props) {
         >
           <Icon name="upload" /> Upload
         </button>
+        {/* The pane does not poll — an agent writing a file while you watch is the
+            normal case, not an edge one — so the bar has to offer the re-read.
+            Same affordance and words as Tasks' (`Reload tasks`), because a pane
+            bar's right edge means the same thing in every pane. */}
+        <button
+          type="button"
+          className="link"
+          onClick={() => void load(root)}
+          title="Reload this folder"
+          aria-label="Reload this folder"
+        >
+          <Icon name="refresh" />
+        </button>
       </div>
 
       <div className="pane-bar">

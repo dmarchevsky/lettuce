@@ -81,6 +81,12 @@ export function RunsTab({
 
   return (
     <div className="pane">
+      {/* No refresh button here, where Files and Tasks carry one: the four lists
+          below already re-read themselves — on the background-process frames, and on
+          a timer while anything is live (Codex and Claude every `LIVE_POLL_MS` * 2,
+          subagent runs every 5s, remote pi on a 5s staleness watchdog) — so a button
+          would only re-fire a fetch that is already on its way. Polling is the reason
+          this pane has none, and it is the only pane that can say so. */}
       {agentId ? (
         <div className="filters">
           <span className="spacer" />
