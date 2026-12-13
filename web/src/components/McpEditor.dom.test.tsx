@@ -76,6 +76,8 @@ test("the count is the group's, not the toolbar's", async () => {
   expect(bar?.textContent).not.toMatch(/\d/);
   expect(bar?.textContent).not.toContain("configured");
   expect(f.handle.all(".pane-bar .link").length).toBe(2);
+  // The lone refresh words itself (spec: worded where it stands alone).
+  expect(bar?.textContent).toContain("Refresh servers");
 
   // The number is in the title of the group whose rows it counts.
   expect(f.handle.find(".pane-section-title .count")?.textContent).toBe("2");

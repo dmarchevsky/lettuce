@@ -345,8 +345,8 @@ export function MemoryTab({ session, agentId }: Props) {
           type="button"
           className="link"
           onClick={() => void load()}
-          title="Reload memory"
-          aria-label="Reload memory"
+          title="Refresh memory"
+          aria-label="Refresh memory"
         >
           <Icon name="refresh" />
         </button>

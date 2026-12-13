@@ -161,3 +161,19 @@ rather than a nearby section. `bun run check-docs` SHALL pass over it.
 
 - **WHEN** an agent adds a section, or a new profile's integration arrives with one
 - **THEN** the skill and the catalog together say which heading, prose, status, row and action part to use
+
+### Requirement: A phone chip is the section's own name shortened
+
+The phone's section chip SHALL be the section's `label` itself, shortened or abbreviated, and SHALL NOT
+be a synonym of it — one word read two ways is a different section. `Push` for Notifications is the drift
+this closes.
+
+#### Scenario: The chip and the rail row name one section
+
+- **WHEN** the operator switches Settings on a phone and compares the chips with the desktop rail
+- **THEN** every chip is its rail row's word shortened, and the notifications chip reads `Notifications`
+
+#### Scenario: The registry says so
+
+- **WHEN** `grep -q 'short: "Notifications"' web/src/lib/settings-sections.ts` runs
+- **THEN** it exits 0, and no chip's `short` is a word absent from its own `label`

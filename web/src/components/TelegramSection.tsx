@@ -195,7 +195,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
         )}
         <div className="pad-x">
           <button type="button" className="button ghost" onClick={() => void load()}>
-            Reload
+            Refresh
           </button>
         </div>
       </>

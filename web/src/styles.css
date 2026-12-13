@@ -2544,7 +2544,7 @@ nav.rail.rail-collapsed {
   justify-content: center;
   gap: var(--space-1_5);
   min-height: var(--control-h);
-  padding: var(--space-1_5) var(--space-3_5);
+  padding: var(--space-1) var(--space-2_5);
   border: none;
   border-radius: var(--radius);
   background: var(--accent);
@@ -2577,11 +2577,36 @@ nav.rail.rail-collapsed {
 .sheet-actions .button.leading {
   margin-right: auto;
 }
+/* A disabled primary keeps the accent fill, dimmed to the shared disabled value: the footer rule
+   promises exactly one filled primary, and the promise has to hold while a form is still invalid —
+   the old surface-2 plate made a disabled answer and the ghost's quiet way out the same control. */
 .button:disabled {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: var(--disabled);
+  cursor: not-allowed;
+}
+/* The quiet way out, disabled: the plate it always wore, with the ink spent. */
+.button.ghost:disabled {
   background: var(--surface-2);
   color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--border);
+  opacity: 1;
   cursor: not-allowed;
+}
+/* A proposed destructive, offered but not yet pressable: dimmed in its own colours, not
+   re-painted. `.button.danger` and `.button:disabled` tie on specificity, so the fill has to be
+   restated here or the later primary rule would paint the Confirm answers accent-blue. */
+.button.danger:disabled {
+  background: var(--bad);
+  color: var(--on-accent);
+  opacity: var(--disabled);
+}
+/* Same tie one rung down: a disabled `danger ghost` (Google's Revoke while a call is in flight)
+   keeps its red ink, which it did before the primary rule existed. */
+.button.danger.ghost:disabled {
+  background: var(--surface-2);
+  color: var(--bad);
+  opacity: 1;
 }
 .button.ghost:hover:not(:disabled) {
   background: var(--border);
@@ -2590,7 +2615,7 @@ nav.rail.rail-collapsed {
    control in a form row, so it keeps to the heading's line. */
 .button.compact {
   min-height: 26px;
-  padding: 0 var(--space-2_5);
+  padding: 0 var(--space-2);
   gap: 5px;
   font-size: var(--text-md);
 }
@@ -3937,6 +3962,12 @@ p.warning code,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A fact row's value reads from the row's end: when a verb follows the value, the
+   About rows' right-edge placement keeps `Model` and `None` from gluing into one
+   word (the truncation above still applies to a long model id). */
+.grow-text.row-value-end {
+  text-align: right;
+}
 
 .task {
   padding: var(--pad-row-y) var(--pad-row-x);
@@ -4118,8 +4149,11 @@ p.warning code,
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2_5);
+  /* The desktop form rhythm: 2px under a label, 6px between fields — the space
+     that makes a form read big or tight after the control rung. The touch block
+     restores the roomier 4/10, which fingertips want. */
+  gap: var(--space-0_5);
+  margin-bottom: var(--space-1_5);
   font-size: var(--text-md);
   font-weight: 600;
   color: var(--text);
@@ -4135,7 +4169,7 @@ p.warning code,
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 7px var(--space-2_5);
+  padding: 7px var(--space-2);
   font: inherit;
   font-size: var(--control-font);
   font-weight: 400;
@@ -4363,7 +4397,8 @@ p.warning code,
 /* The count belongs to the group, not to the toolbar: "Providers 1" says what the
    rows below are, where "1 provider" between two verbs said nothing about which
    list it counted. */
-.pane-section-title .count {
+.pane-section-title .count,
+.pane-title .count {
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -5042,7 +5077,7 @@ textarea.mono {
   flex-direction: column;
   gap: 3px;
 }
-/* The floor is --menu-row-h: 36px on a mouse, 44px where a fingertip needs it
+/* The floor is --menu-row-h: 28px on a mouse, 44px where a fingertip needs it
    (restored at the bottom of this file). */
 .menu-row {
   width: 100%;
@@ -6137,6 +6172,35 @@ textarea.mono {
   }
   .menu-row {
     padding: 7px var(--space-2_5) 7px var(--space-3);
+  }
+  /* Control padding back to the fingertip scale — the desktop rules tightened it
+     with the 26px rung (buttons 10px beside the label, fields 8px). */
+  .button {
+    padding: var(--space-1_5) var(--space-3_5);
+  }
+  .field input,
+  .field select,
+  .field textarea,
+  .field-trigger,
+  .sidebar select,
+  .pi-run-select,
+  .limit-edit > input {
+    padding-inline: var(--space-2_5);
+  }
+  /* …and the arrowed selects keep their chevron clearance: the rule granting it
+     sits earlier in the file, so a shorthand restore would slide the value under
+     the arrow. Only inline-start moves; block padding stays as the desktop rules
+     set it (single-line controls keep their padding-block: 0). */
+  .field select,
+  .field-trigger,
+  .sidebar select,
+  .pi-run-select {
+    padding-right: 32px;
+  }
+  /* …and the fingertip form rhythm (the desktop rules tightened it to 2/6). */
+  .field {
+    gap: var(--space-1);
+    margin-bottom: var(--space-2_5);
   }
   /* ⋯ menus back to the fingertip scale (the desktop rule puts them at the
      rail's 30px/12.5px; a thumb wants the 44 the token carries). */

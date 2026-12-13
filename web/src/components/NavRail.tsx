@@ -321,8 +321,12 @@ export function NavRail({
               aria-haspopup="menu"
               aria-expanded={menu?.agent.id === agent.id}
               onClick={(event) => {
+                // Captured NOW, like the switcher's ⋯: reading the event inside the
+                // updater works today only because nothing defers this handler's
+                // flush — do not leave that to be rediscovered.
+                const button = event.currentTarget;
                 setMenu((current) =>
-                  current?.agent.id === agent.id ? null : { agent, anchor: event.currentTarget },
+                  current?.agent.id === agent.id ? null : { agent, anchor: button },
                 );
               }}
             >

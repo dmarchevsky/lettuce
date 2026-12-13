@@ -170,7 +170,9 @@ type. The rules:
    `className="… leading"`, then the quiet way out (`button ghost`), then **exactly one** filled `button`.
    A destructive primary is `button danger`; a destructive that should not be mistaken for the answer is
    `button danger outline leading` (`ModelEditSheet`'s Remove). A menu, a notice, and any run you cannot
-   act on have **no footer** — a footer with no verb in it is one.
+   act on have **no footer** — a footer with no verb in it is one. A **disabled primary keeps its rank**:
+   the accent fill dimmed to `--disabled`, never the ghost's gray plate — the one-filled-answer promise
+   holds from the first frame of a form that opens invalid.
 6. **A live run's Stop sits in the leading slot of the sheet that can honour it** — the subagent's, as
    `button danger outline leading`. The sheets whose run has no cancel verb (Claude, Codex, task, Remote
    Pi) keep no footer, because a Stop that cannot stop anything is worse than no Stop; adding one needs a
@@ -190,7 +192,16 @@ type. The rules:
    the same everywhere — `No agent selected. Pick one from the agent list.` is that sentence in all five
    panes that need it. No one-word empties ("No matches", "Empty").
 10. **A list pane that does not poll offers a refresh** in its pane bar (`FilesTab`, `TasksTab`);
-    `RunsTab` has none because it polls, and says so where the button would be. **A pane names itself**
+    `RunsTab` has none because it polls, and says so where the button would be. The refresh is one
+    affordance and one verb whose accessible name reads `Refresh <thing>` — never `Reload`, and only a
+    literal page reload (sign-in) keeps the word. The shape follows the bar: in a bar that already carries
+    worded links (Tasks, Files, Memory) it is the unlabeled glyph whose `title` names it; in a bar where
+    it would float alone (Providers, MCP servers, Global skills) it carries the words beside the
+    glyph, like the section's other verb. The one slow refresh also says what it is doing in the
+    `.pane-status` line (Providers' `Refresh models`). **A pane bar holds verbs, never the tally of a list that has a title** — that
+    number rides the title's `.count` (Tasks' scheduled count, Settings' `Installed`); a pane whose
+    list carries no title may let its bar say what the list is (`MemoryTab`'s file count).
+    **A pane names itself**
     with `h3.pane-title` under `useWide()` — the band already names it on a phone, so stacking a second
     title there is noise; on desktop the word is the pane's fuller name (`Workspace files`), not the band's
     word twice.
@@ -235,7 +246,9 @@ first and now every one of the fifteen Settings sections follows (`settings-sect
   run when two of them meet across one gap.
 - **Rows, one kind per job**: a switch or pick-many row is `ToggleRow`/`MenuRow` in a `.menu-list`; a typed
   control is `label.field` with its hint as **`.field-help`** (not a paragraph of the group); a read-only
-  fact is `ul.list > li.row-between.pad`; a row naming an object with verbs is `li` + `.row.static` with
+  fact is `ul.list > li.row-between.pad` — its value at the row's end, right-aligned like the About
+  rows (`.row-value-end`), never flush against its label ("ModelNone" is the failure this stops);
+  a row naming an object with verbs is `li` + `.row.static` with
   `link`/`link danger` at its right end; a pasteable example is `pre.tool-args.pad-x`.
 - **Actions**: one **`.button-row`** per group — the dirty-gated Save and its `Unsaved changes` marker live in
   that row, and a section never stacks two one-button blocks.
@@ -252,6 +265,14 @@ the group margin instead of patching it inline.
   host/workdir).
 - **No `<input type="checkbox">` anywhere** (`ui-check` asserts 0): state is ARIA + class — `aria-pressed` with
   `.menu-row-box.on` for menu rows, `role="checkbox"` + `aria-checked` with `.chip-check.on` for chip boxes.
+- **A phone chip is the section's own word shortened, never a synonym** (`Notifications`, not `Push`) —
+  the registry's `short` in `settings-sections.ts`.
+- **`New` starts a document you then fill** (agent, conversation, task, file); **`Add` configures a row
+  onto something** (provider, MCP server, variable). Both were already the usage; the rule keeps the next
+  verb from coin-flipping.
+- **The density rung is named**: desktop controls 26px / menu rows 28 (`--control-h`, `--menu-row-h` in
+  `tokens.css`), restored to 40/44 for touch; the phone floor is not a style choice and `ui-check` pins
+  both rungs.
 - In a pane that is one list, `.section-note` is the **heading** over the list and explanatory prose is
   `.section-copy`; a `p.warning` carrying `.section-note` renders banner text at heading weight. Inside a
   Settings section both roles belong to **Section bodies** above.

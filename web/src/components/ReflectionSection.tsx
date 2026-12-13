@@ -148,11 +148,11 @@ export function ReflectionSection({ session, agentId, conversationId }: Props) {
         ) : null}
         <p className="muted pad">
           No reflection settings reported for this conversation. They appear once the runtime has
-          started — send a message, then reload.
+          started — send a message, then refresh it.
         </p>
         <div className="pad-x">
           <button type="button" className="button ghost" onClick={() => void load()}>
-            Reload
+            Refresh
           </button>
         </div>
       </>

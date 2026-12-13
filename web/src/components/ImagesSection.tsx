@@ -245,7 +245,7 @@ export function ImagesSection() {
         )}
         <div className="pad-x">
           <button type="button" className="button ghost" onClick={() => void load()}>
-            Reload
+            Refresh
           </button>
         </div>
       </>

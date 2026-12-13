@@ -410,7 +410,11 @@ export function TasksTab({
           pane's own fuller name rather than the band's word twice. On a phone nothing
           is added: the header above the list already says it, and a title there would
           cost a row of scrolling for a word already on screen. */}
-      {wide ? <h3 className="pane-title">Scheduled tasks</h3> : null}
+      {wide ? (
+        <h3 className="pane-title">
+          Scheduled tasks <span className="count">{tasks.length + cronJobs.length}</span>
+        </h3>
+      ) : null}
       <div className="pane-bar">
         <button
           type="button"
@@ -436,13 +440,12 @@ export function TasksTab({
           <Icon name="plus" /> Subagent
         </button>
         <span className="spacer" />
-        <span className="muted small">{tasks.length + cronJobs.length} scheduled</span>
         <button
           type="button"
           className="link"
           onClick={() => void load()}
-          title="Reload tasks"
-          aria-label="Reload tasks"
+          title="Refresh tasks"
+          aria-label="Refresh tasks"
         >
           <Icon name="refresh" />
         </button>
