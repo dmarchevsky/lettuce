@@ -5,6 +5,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.61.0-letta_0.34.98] - 2026-12-13
+
 ### Added
 - **Slack chats drive the agent**: connect a Slack app, say which agent it speaks for, and a DM or a channel @mention opens a conversation of its own — each thread its own.
 - **A `slack` compose token turns Slack on**: either channel token starts the one gateway container, and Slack adds no port, tunnel or sign-in route.
