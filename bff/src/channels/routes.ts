@@ -48,6 +48,12 @@ export interface ChannelRouteDeps {
   /** The compose-profile token of one channel — no gateway bot, no channel. */
   channelEnabled: (channel: ChannelId) => boolean;
   io: ChannelsIo;
+  /**
+   * The WhatsApp link read's own io, injectable so a test can stand the mount in or
+   * out instead of asserting where the suite happens to run. Defaults to this
+   * container's filesystem, which is what production reads.
+   */
+  linkIo?: WhatsAppLinkIo;
   /** Injected in tests; the real Bot API call is the global fetch. */
   send?: typeof fetch;
   /** Server-side line when a notice fails — the UI already told its own half. */
@@ -68,7 +74,7 @@ export function registerChannelRoutes<Env extends RouteEnv>(
   app: Hono<Env>,
   deps: ChannelRouteDeps,
 ): void {
-  const { isReady, channelEnabled, io, send = fetch, bindingNames, log } = deps;
+  const { isReady, channelEnabled, io, linkIo, send = fetch, bindingNames, log } = deps;
 
   /**
    * The order is the answer: an unknown channel id is not this app's channel, an
@@ -87,7 +93,7 @@ export function registerChannelRoutes<Env extends RouteEnv>(
     const g = gate(c, c.req.param("channel"));
     if ("error" in g) return g.error;
     try {
-      return c.json(await loadChannelStatus(io, g.channel));
+      return c.json(await loadChannelStatus(io, g.channel, undefined, linkIo));
     } catch (error) {
       return c.text(errorMessage(error), 502);
     }

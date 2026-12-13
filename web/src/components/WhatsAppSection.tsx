@@ -49,10 +49,17 @@ type GroupMode = "disabled" | "mention" | "open";
 /** The QR command, exactly as the operator types it on the host. */
 const LINK_COMMAND = "docker compose -f docker/compose.yml logs -f channel-gateway";
 
-/** `15550100@s.whatsapp.net` reads as the number it is; a bare JID is left as is. */
+/**
+ * `15550100@s.whatsapp.net` reads as the number it is: the `+` a phone writes, and no
+ * invented digit grouping (the space-form the mockups show is one country's habit).
+ * A group JID is not a number, so it keeps its local part unadorned, and anything
+ * without a domain is left exactly as it arrived.
+ */
 function numberPart(jid: string): string {
   const at = jid.indexOf("@");
-  return at > 0 ? jid.slice(0, at) : jid;
+  if (at <= 0) return jid;
+  const local = jid.slice(0, at);
+  return jid.endsWith("@s.whatsapp.net") ? `+${local}` : local;
 }
 
 /** The numbers as typed — any comma, space or newline separates two of them. */
@@ -445,6 +452,22 @@ export function WhatsAppSection({ session }: { session: SessionApi }) {
     </div>
   );
 
+  /**
+   * The settings group as one node, so its place in the pane can change: it comes
+   * second while nobody has scanned yet (the link line is what the operator came back
+   * for and the settings are what unblocks it), and last once the account runs, so
+   * what is happening leads and what is configured follows.
+   */
+  const connectionSection = (
+    <section className="pane-section">
+      <p className="pane-section-title">Connection settings</p>
+      <div className="pad-x">
+        {connectionFields}
+        {dirty ? saveRow("Save") : null}
+      </div>
+    </section>
+  );
+
   const pairings =
     account && (status.pending.length > 0 || dmPolicy === "pairing") ? (
       <section className="pane-section">
@@ -637,21 +660,26 @@ export function WhatsAppSection({ session }: { session: SessionApi }) {
       </section>
 
       {/* With nothing saved the fields are the connect form and they come first, because
-          a device can only be linked to a saved account; once one exists the link line
-          is what the operator came back for, so it leads. */}
+          a device can only be linked to a saved account. Once one exists the order says
+          what the pane is for: an unlinked account leads with the group that says what to
+          do about it, and a running one leads with its chats — and shows no "Linked
+          device" group at all, because its status line already names who is linked. A
+          heading over nothing is worse than no heading. */}
       {account ? (
-        <>
-          {linkedDevice}
-          <section className="pane-section">
-            <p className="pane-section-title">Connection settings</p>
-            <div className="pad-x">
-              {connectionFields}
-              {dirty ? saveRow("Save") : null}
-            </div>
-          </section>
-          {pairings}
-          {chats}
-        </>
+        status.linked ? (
+          <>
+            {pairings}
+            {chats}
+            {connectionSection}
+          </>
+        ) : (
+          <>
+            {linkedDevice}
+            {connectionSection}
+            {pairings}
+            {chats}
+          </>
+        )
       ) : (
         <>
           <section className="pane-section">

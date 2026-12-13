@@ -107,9 +107,18 @@ export const LEGACY_MIGRATED_ACCOUNT_ID = "__legacy_migrated__";
  * `/root/.letta/channels/whatsapp/auth`. Read-only on purpose: the record is a
  * person's live session on a messenger, so the BFF reads `me.id` out of it and
  * has no power to write or delete anything in it — unlinking is the operator's
- * `rm -rf` of that one directory. Hardcoded like the channel dirs above, because
- * it is a mount point of our own compose file, not a value to configure.
+ * `rm -rf` of that one directory.
+ *
+ * Read from the environment the way `TASK_LOG_DIR` is (docker/compose.yml lists it,
+ * and passes no env_file, so a value set only in `docker/.env` would never arrive):
+ * not a knob for an operator, but one spelling that both sides of the mount share
+ * instead of two literals that must be edited together. The default is the path this
+ * repo's compose file mounts, so an unset variable changes nothing.
  */
+export function whatsappAuthDir(): string {
+  return process.env.WHATSAPP_AUTH_DIR?.trim() || WHATSAPP_AUTH_DIR;
+}
+
 export const WHATSAPP_AUTH_DIR = "/var/lettuce/channel-state/whatsapp-auth";
 
 /** What a browser may see of the account. The bot token is never among it. */

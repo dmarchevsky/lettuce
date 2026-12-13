@@ -8,6 +8,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   NOT_LINKED,
   NOT_MOUNTED,
@@ -118,9 +121,31 @@ describe("the whatsapp link read", () => {
     expect(io.reads).toEqual([]);
   });
 
-  test("the real io reports a missing mount as no mount, and a missing file as unpaired", async () => {
-    // Nothing is mounted at this path in a test run, which is exactly the shape of a
-    // host that was never given the bind — so the honest answer names the mount.
-    expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_MOUNTED);
+  test("the real io over a real directory reads all three answers", async () => {
+    // The whole point of `whatsappAuthDir()` being one name in compose: a test can
+    // stand a mount anywhere, so this file proves the io's behaviour rather than the
+    // shape of the machine that happens to run the suite.
+    const root = await mkdtemp(join(tmpdir(), "wa-auth-"));
+    process.env.WHATSAPP_AUTH_DIR = root;
+    try {
+      // Mounted and empty — probe 4's unlinked account, the shape a QR scan fixes.
+      expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_LINKED);
+
+      await mkdir(join(root, ACCOUNT_ID), { recursive: true });
+      expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_LINKED);
+
+      await writeFile(join(root, ACCOUNT_ID, "creds.json"), JSON.stringify(LINKED_CREDS));
+      expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual({
+        linked: true,
+        meId: "15550100@s.whatsapp.net",
+      });
+
+      // And a path that is no directory at all: the host that was never given the bind.
+      process.env.WHATSAPP_AUTH_DIR = join(root, "not-mounted");
+      expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_MOUNTED);
+    } finally {
+      delete process.env.WHATSAPP_AUTH_DIR;
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

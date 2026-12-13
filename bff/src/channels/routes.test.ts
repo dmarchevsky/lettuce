@@ -136,6 +136,12 @@ function setup(
     slackEnabled?: boolean;
     /** Whether the `whatsapp` token is on for this deployment. */
     whatsappEnabled?: boolean;
+    /**
+     * Whether this container can see the WhatsApp session mount (default true, and
+     * a mount holding no `creds.json`, i.e. unpaired). A test that wants the other
+     * answer says so — the suite must not learn the link state from where it runs.
+     */
+    whatsappMount?: "unpaired" | "none";
     ready?: boolean;
     /** The Bot API call; default throws so no test can ever reach the network. */
     send?: typeof fetch;
@@ -169,6 +175,14 @@ function setup(
           ? (options.slackEnabled ?? true)
           : (options.whatsappEnabled ?? true),
     io,
+    linkIo: {
+      async read() {
+        return null;
+      },
+      async mounted() {
+        return (options.whatsappMount ?? "unpaired") === "unpaired";
+      },
+    },
     send:
       options.send ??
       ((async () => {
@@ -921,12 +935,28 @@ describe("the whatsapp routes", () => {
           expiresAt: "2099-01-01T00:00:00.000Z",
         },
       ],
-      // No mount in a test run, which is the shape of a host that was never given
-      // the bind: the answer is a state naming the mount, not an error.
+      // The mount is there and holds nothing for this account: the shape a QR scan
+      // fixes, and it is a fact of the injected mount, not of where the suite runs.
       linked: false,
       meId: null,
-      linkReason: "no-mount",
+      linkReason: "unpaired",
     });
+  });
+
+  test("a session mount this container cannot see is named as that, not as an error", async () => {
+    // The other half of the pane's two answers: nothing to link is "unpaired" and
+    // scanning fixes it; an unreachable mount is compose's fault and scanning fixes
+    // nothing, so the route must be able to tell them apart at all.
+    const { app } = setup({
+      whatsappMount: "none",
+      files: { [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] } },
+    });
+    const body = (await (await send(app, "GET", "/api/channels/whatsapp")).json()) as {
+      linked: boolean;
+      linkReason: string;
+    };
+    expect(body.linked).toBe(false);
+    expect(body.linkReason).toBe("no-mount");
   });
 
   test("an empty state is an unconfigured screen with the link fields still present", async () => {
@@ -936,8 +966,8 @@ describe("the whatsapp routes", () => {
       account: null,
       routes: [],
       pending: [],
-      // No account, so nothing to look a link up for: the answer is "unpaired", and
-      // it is not a claim about the mount, which this host may well have.
+      // No account, so nothing to look a link up for: "unpaired", and no claim about
+      // the mount, which this host may well have.
       linked: false,
       meId: null,
       linkReason: "unpaired",

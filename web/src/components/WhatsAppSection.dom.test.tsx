@@ -196,8 +196,12 @@ test("a linked account names the id it is linked as", async () => {
   expect(line).toContain("Linked on this machine as 15550100");
   // It is a file read, not a socket, so the pane never claims a live connection.
   expect(line).not.toMatch(/connected/i);
-  // Nothing left to link, so the QR instructions are gone with the question.
+  // Nothing left to link, so the QR instructions are gone with the question — and so
+  // is the group they lived in. A heading over an empty section is worse than nothing.
   expect(f.handle.find("pre.tool-args")).toBeNull();
+  expect(f.sectionTitles()).toEqual(["Pending pairings", "Chats", "Connection settings"]);
+  // The mock's number is written the way a phone writes it, not as a bare JID.
+  expect(line).toContain("+15550100");
   f.handle.unmount();
 });
 

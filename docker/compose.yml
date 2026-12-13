@@ -494,6 +494,11 @@ services:
       # `TMPDIR` above, and the three must agree, so it is set here rather
       # than defaulted in code where a fourth spelling could drift.
       TASK_LOG_DIR: /var/lettuce/task-logs
+      # Where the WhatsApp device-link record is read (bff/src/channels/link.ts):
+      # the target of the read-only mount below, so the two agree by one name here
+      # rather than by a literal copied into code and compose. Same reasoning as
+      # TASK_LOG_DIR above; it is not an operator knob.
+      WHATSAPP_AUTH_DIR: /var/lettuce/channel-state/whatsapp-auth
       # How long a finished run directory survives, in days; 0 keeps every one.
       # This is the only delete the pane ever performs, and it reaches only a
       # `letta-background-XXXXXX` directory under the root above whose newest

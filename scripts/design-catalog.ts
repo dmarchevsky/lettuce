@@ -736,9 +736,10 @@ const scenes: Scene[] = [
       ],
       whatsapp: [
         "Settings: WhatsApp",
-        "a device linked on this machine in Message Yourself mode, with the QR command as " +
-          "selectable text because the gateway prints the QR and this pane only reads files back; " +
-          "one pairing still waits for its code, and the one routed chat is the operator’s own",
+        "a device linked on this machine in Message Yourself mode — and a linked account shows " +
+          "no QR section at all, because the status line already says who is linked and the pane " +
+          "only ever reads files back; one pairing still waits for its code, and the one routed " +
+          "chat is the operator’s own",
         "web/src/components/WhatsAppSection.tsx",
       ],
       images: ["Settings: Image generation", "the drawing endpoint, its status, and a test draw"],

@@ -25,7 +25,7 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-import { WHATSAPP_AUTH_DIR } from "./state.ts";
+import { whatsappAuthDir } from "./state.ts";
 
 export interface WhatsAppLinkState {
   linked: boolean;
@@ -65,7 +65,7 @@ function looksLikeAnAccountId(value: string): boolean {
 }
 
 function credsPathFor(accountId: string): string {
-  return `${WHATSAPP_AUTH_DIR}/${accountId}/creds.json`;
+  return `${whatsappAuthDir()}/${accountId}/creds.json`;
 }
 
 /**
@@ -126,7 +126,7 @@ export const whatsappLinkIo: WhatsAppLinkIo = {
   },
   async mounted() {
     try {
-      await stat(WHATSAPP_AUTH_DIR);
+      await stat(whatsappAuthDir());
       return true;
     } catch {
       // Absent (no mount, or a wrong LETTA_STATE_DIR) or not traversable for this
