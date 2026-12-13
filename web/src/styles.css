@@ -4149,8 +4149,11 @@ p.warning code,
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2_5);
+  /* The desktop form rhythm: 2px under a label, 6px between fields — the space
+     that makes a form read big or tight after the control rung. The touch block
+     restores the roomier 4/10, which fingertips want. */
+  gap: var(--space-0_5);
+  margin-bottom: var(--space-1_5);
   font-size: var(--text-md);
   font-weight: 600;
   color: var(--text);
@@ -6193,6 +6196,11 @@ textarea.mono {
   .sidebar select,
   .pi-run-select {
     padding-right: 32px;
+  }
+  /* …and the fingertip form rhythm (the desktop rules tightened it to 2/6). */
+  .field {
+    gap: var(--space-1);
+    margin-bottom: var(--space-2_5);
   }
   /* ⋯ menus back to the fingertip scale (the desktop rule puts them at the
      rail's 30px/12.5px; a thumb wants the 44 the token carries). */
