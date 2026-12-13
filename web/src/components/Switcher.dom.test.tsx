@@ -39,7 +39,7 @@ const agents = {
 
 const session = {
   request: async () => ({}),
-  activeScopes: [],
+  activeScopes: new Set<string>(),
   activeAgentIds: new Set<string>(),
 } as unknown as SessionApi;
 
