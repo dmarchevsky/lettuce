@@ -214,7 +214,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
           onChange={(event) => setAppToken(event.target.value)}
         />
         {!account ? (
-          <span className="muted small">
+          <span className="field-help">
             From the Slack app&apos;s Socket Mode settings. Saved to the gateway&apos;s state; the
             UI never shows it back.
           </span>
@@ -230,7 +230,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
           onChange={(event) => setBotToken(event.target.value)}
         />
         {!account ? (
-          <span className="muted small">
+          <span className="field-help">
             From the same app, once it is installed to the workspace.
           </span>
         ) : null}
@@ -255,7 +255,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             <option value={storedAgentGone}>{storedAgentGone} (no longer an agent)</option>
           ) : null}
         </select>
-        <span className="muted small">
+        <span className="field-help">
           {account
             ? "Change it and the chats already connected keep their own agent; new ones get this one."
             : "Every chat that finds this app gets its own conversation with that agent."}
@@ -282,7 +282,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
             placeholder="U01AB2CDE3, U09ZZ8YX7W"
             onChange={(event) => setMemberIds(event.target.value)}
           />
-          <span className="muted small">
+          <span className="field-help">
             Slack → your profile → ⋯ → Copy member ID. Anyone not listed gets a refusal, not the
             agent.
           </span>
@@ -293,37 +293,15 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
 
   return (
     <>
-      <p className="muted small pad">
-        One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and
-        no new sign-in route. Slack has no pairing codes: the app speaks for <em>one agent</em>, and
-        a workspace member reaches it only if you allow them.
-      </p>
-
+      {/* What the app is running with is what the block reports, so it is the status line above the
+          groups: a sentence between the switch and the fields used to read as more prose than answer
+          (Section bodies, `lettuce-ui-conventions`). */}
       {account ? (
-        <div className="pad-x">
-          <ToggleRow
-            title="Slack channel"
-            description="Off stops the app within ~10 seconds; the chats below are kept."
-            checked={account.enabled}
-            disabled={busy || !account.agentId}
-            onChange={(next) =>
-              void act(
-                () => saveSlackAccount({ enabled: next, agentId: account.agentId ?? "" }),
-                next
-                  ? "On — the gateway reloads with the app."
-                  : "Off — the app stops; its chats survive.",
-              )
-            }
-          />
-        </div>
-      ) : null}
-
-      {account ? (
-        <p className="small pad">
+        <p className="pane-status" role="status">
           Running with app token <span className="mono">••••{account.appTokenTail ?? "?"}</span> and
           bot token <span className="mono">••••{account.botTokenTail ?? "?"}</span>, as{" "}
-          {agentName(account.agentId)}. Slack installs its own runtime the first time the gateway
-          starts with this app on — that start takes about ten seconds more.
+          {agentName(account.agentId)}. The first gateway start with this app on installs
+          Slack&apos;s own runtime, so that start takes about ten seconds more.
         </p>
       ) : null}
 
@@ -336,104 +314,127 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
         </p>
       ) : null}
 
-      <p className="section-note">{account ? "App settings" : "Connect a Slack app"}</p>
-      <div className="pad-x">
+      <section className="pane-section">
+        <p className="pane-section-title">Slack</p>
+        <p className="section-copy">
+          {account
+            ? "One Slack app in Socket Mode, speaking for one agent: a direct message, or a channel that mentions it, opens a conversation of its own, and the agent answers back with its MessageChannel tool."
+            : "One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and no new sign-in route. Slack has no pairing codes: the app speaks for one agent, and a workspace member reaches it only if you allow them. Save it with both tokens and an agent, then message it: the first message opens a conversation and appears under Slack chats."}
+        </p>
         {account ? (
-          <>
-            {identityFields}
-            {tokenFields}
-          </>
-        ) : (
-          <>
-            {tokenFields}
-            {identityFields}
-          </>
-        )}
-
-        {/* The first save waits for what the gateway itself refuses to go without: an
-            agent, and both tokens. A press that could only be refused is no press. */}
-        {dirty ? (
-          <div className="button-row">
-            <button
-              type="button"
-              className="button"
-              disabled={busy || !agentId || (!account && !(appToken.trim() && botToken.trim()))}
-              onClick={() => void save()}
-            >
-              {account ? "Save" : "Save & connect"}
-            </button>
-            {!busy ? <span className="muted small">Unsaved changes</span> : null}
+          <div className="pad-x">
+            <ToggleRow
+              title="Slack channel"
+              description="Off stops the app within ~10 seconds; the chats below are kept."
+              checked={account.enabled}
+              disabled={busy || !account.agentId}
+              onChange={(next) =>
+                void act(
+                  () => saveSlackAccount({ enabled: next, agentId: account.agentId ?? "" }),
+                  next
+                    ? "On — the gateway reloads with the app."
+                    : "Off — the app stops; its chats survive.",
+                )
+              }
+            />
           </div>
         ) : null}
-      </div>
+      </section>
 
-      {!account ? (
-        <p className="small pad">
-          Save it with both tokens and an agent, then message the app: the first message opens its
-          own conversation, and it appears under Chats below.
-        </p>
-      ) : null}
+      <section className="pane-section">
+        <p className="pane-section-title">{account ? "App settings" : "Connect a Slack app"}</p>
+        <div className="pad-x">
+          {account ? (
+            <>
+              {identityFields}
+              {tokenFields}
+            </>
+          ) : (
+            <>
+              {tokenFields}
+              {identityFields}
+            </>
+          )}
+
+          {/* The first save waits for what the gateway itself refuses to go without: an
+              agent, and both tokens. A press that could only be refused is no press. */}
+          {dirty ? (
+            <div className="button-row">
+              <button
+                type="button"
+                className="button"
+                disabled={busy || !agentId || (!account && !(appToken.trim() && botToken.trim()))}
+                onClick={() => void save()}
+              >
+                {account ? "Save" : "Save & connect"}
+              </button>
+              {!busy ? <span className="muted small">Unsaved changes</span> : null}
+            </div>
+          ) : null}
+        </div>
+      </section>
 
       {status.routes.length > 0 ? (
-        <>
-          <p className="section-note">Chats</p>
-          <div className="pad-x">
-            {/* Upstream keys a route by chat *and* thread and gives each one its own
-                conversation, so one channel can hold several of these: each is a row,
-                and Remove is that row's verb alone. */}
-            <ul className="menu-list">
-              {status.routes.map((route) => (
-                // The row is the pair, not the chat — see the note above the list.
-                <li key={`${route.chatId}|${route.threadId ?? ""}`}>
-                  <div className="menu-row">
-                    <span className="menu-row-text">
-                      <span className="menu-row-title">
-                        <span className="mono">{route.chatId}</span> · {chatKind(route.chatId)}
-                        {route.threadId ? (
-                          <>
-                            {" · "}
-                            thread <span className="mono">{route.threadId}</span>
-                          </>
-                        ) : null}
-                        {!route.enabled ? " (disabled)" : ""}
-                      </span>
-                      <span className="menu-row-desc">
-                        {agentName(route.agentId)} · {conversationLabel(route)}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="button ghost compact"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(
-                          () => removeChannelRoute("slack", route.chatId, route.threadId),
-                          "Unbound — messages from that chat stop reaching the agent.",
-                        )
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className="small pad">
-            A direct message, or a channel that mentions the app, opens its own conversation with
-            the app&apos;s agent; the first message is what creates the row here.
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Slack chats<span className="count">{status.routes.length}</span>
           </p>
-        </>
+          {/* Upstream keys a route by chat *and* thread and gives each one its own conversation, so
+              one channel can hold several of these: the row is that pair, and Remove is the row's
+              verb alone. A bound chat is an object with one verb, so it is the divided object row,
+              not a plate. */}
+          <ul className="list">
+            {status.routes.map((route) => (
+              <li key={`${route.chatId}|${route.threadId ?? ""}`}>
+                <div className="row static">
+                  <span className="grow-text">
+                    <strong>
+                      <span className="mono">{route.chatId}</span> · {chatKind(route.chatId)}
+                      {route.threadId ? (
+                        <>
+                          {" · "}
+                          thread <span className="mono">{route.threadId}</span>
+                        </>
+                      ) : null}
+                      {!route.enabled ? " (disabled)" : ""}
+                    </strong>
+                    <div className="muted small">
+                      {agentName(route.agentId)} · {conversationLabel(route)}
+                    </div>
+                  </span>
+                  <button
+                    type="button"
+                    className="link danger"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => removeChannelRoute("slack", route.chatId, route.threadId),
+                        "Unbound — messages from that chat stop reaching the agent.",
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="section-copy">
+            The first message is what creates a row: a direct message, or a mention in a channel the
+            app is installed to.
+          </p>
+        </section>
       ) : account?.enabled && account.agentId ? (
-        // Nothing to list is a state of its own, and the one seen first after a
-        // connect: say what makes a row instead of leaving a silent absence. Only
-        // while an agent is bound and the switch is on — an app with neither has its
-        // own sentence above, and inviting a DM to an app that would refuse it is worse
-        // than the silence this replaced.
-        <p className="muted pad">
-          No chats yet. A direct message, or a mention in a channel the app is installed to, opens
-          its own conversation with {agentName(account.agentId)} and shows up here.
-        </p>
+        // Nothing to list is a state of its own, and the one seen first after a connect. Only while
+        // an agent is bound and the switch is on — an app with neither has its own sentence above,
+        // and inviting a DM to an app that would refuse it is worse than the silence this replaced.
+        <section className="pane-section">
+          <p className="pane-section-title">Slack chats</p>
+          <p className="muted pad">
+            No chats yet. A direct message, or a mention in a channel the app is installed to, opens
+            its own conversation with {agentName(account.agentId)} and shows up here.
+          </p>
+        </section>
       ) : null}
     </>
   );

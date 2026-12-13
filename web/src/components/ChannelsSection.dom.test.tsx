@@ -94,6 +94,20 @@ test("the telegram token alone keeps the pairing question and drops the slack bl
   handle.unmount();
 });
 
+test("each block says which channel its groups belong to", async () => {
+  // In one shared pane a group called "Chats" answers to nobody, so each block's
+  // group words carry the channel word: the same grammar, named twice.
+  const { handle } = await setup({});
+  const titles = handle
+    .all(".pane-section-title")
+    .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
+  expect(titles).toContain("Telegram");
+  expect(titles).toContain("Slack");
+  // And neither block reaches for the heading the sections gave up.
+  expect(handle.find(".section-note")).toBeNull();
+  handle.unmount();
+});
+
 test("no token names no block", async () => {
   const { handle, seen } = await setup({ telegram: false, slack: false });
   expect(handle.byText("This app speaks for")).toBeNull();

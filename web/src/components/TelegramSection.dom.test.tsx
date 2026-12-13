@@ -178,7 +178,7 @@ test("the running token is the status line", async () => {
     const count = el.querySelector(".count")?.textContent ?? "";
     return (el.textContent ?? "").replace(count, "").trim();
   });
-  expect(titles).toEqual(["Channel", "Bot settings", "Pending pairings", "Chats"]);
+  expect(titles).toEqual(["Telegram", "Bot settings", "Pending pairings", "Telegram chats"]);
   expect(handle.all(".section-note").length).toBe(0);
   expect(handle.all(".muted.small.pad").length).toBe(0);
   const counts = handle.all(".pane-section-title .count").map((el) => ({
@@ -187,7 +187,7 @@ test("the running token is the status line", async () => {
   }));
   expect(counts).toEqual([
     { group: "Pending pairings", count: "1" },
-    { group: "Chats", count: "1" },
+    { group: "Telegram chats", count: "1" },
   ]);
 
   handle.unmount();
@@ -200,7 +200,7 @@ test("the channel prose names an agent only when the account has one", async () 
   const channel = nameless.handle
     .all(".pane-section")
     .find((el) =>
-      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
+      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Telegram"),
     ) as HTMLElement;
   const copy = (channel.querySelector(".section-copy")?.textContent ?? "").trim();
   expect(copy.endsWith("notifications included.")).toBe(true);
@@ -212,7 +212,7 @@ test("the channel prose names an agent only when the account has one", async () 
   const namedChannel = named.handle
     .all(".pane-section")
     .find((el) =>
-      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
+      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Telegram"),
     ) as HTMLElement;
   const namedCopy = (namedChannel.querySelector(".section-copy")?.textContent ?? "").trim();
   expect(namedCopy).toContain("One bot, Lettuce.");

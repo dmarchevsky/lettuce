@@ -92,8 +92,9 @@ async function setup(
         null) as HTMLButtonElement | null,
     chatRows: () =>
       handle
-        // The enable switch is a menu list too; the chats are the other one.
-        .all(".menu-list:not(.toggle-row) .menu-row-title")
+        // The divided object rows the Chats group is built from: one `li` each, and
+        // the row's own first line is what names the chat and its thread.
+        .all(".list li .row.static strong")
         .map((el) => (el.textContent ?? "").trim())
         .filter((text) => text.length > 0),
   };
@@ -215,6 +216,31 @@ test("one channel, two threads: two rows, and Remove unbinds the row it sits on"
   expect(f.deletes.length).toBe(2);
   expect(f.deletes[1]).toContain("chatId=C02M7RT41B");
   expect(f.deletes[1]).toContain("threadId=1758460000.000100");
+  f.handle.unmount();
+});
+
+test("the block is the released group grammar: named groups, its report in a status line", async () => {
+  const f = await setup(account(), {
+    routes: [
+      {
+        chatId: "D04H2KLMN9",
+        threadId: null,
+        agentId: "agent-1",
+        conversationId: "conv-1",
+        enabled: true,
+      },
+    ],
+  });
+  const titles = f.handle
+    .all(".pane-section-title")
+    .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").replace(/\d+$/, "").trim());
+  expect(titles).toEqual(["Slack", "App settings", "Slack chats"]);
+  // The tails line is what the block reports, so it is the status line and not prose.
+  const line = f.handle.find(".pane-status");
+  expect(line?.textContent ?? "").toContain("Running with app token ••••cde3");
+  expect(line?.getAttribute("role")).toBe("status");
+  // And no Settings section carries the old heading any more.
+  expect(f.handle.find(".section-note")).toBeNull();
   f.handle.unmount();
 });
 

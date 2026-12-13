@@ -1842,7 +1842,7 @@ try {
       ...(featureOn(features, "codex") ? ["Codex"] : []),
       ...(featureOn(features, "claude") ? ["Claude"] : []),
       ...(featureOn(features, "pi") ? ["Remote Pi"] : []),
-      ...(featureOn(features, "telegram") ? ["Telegram"] : []),
+      ...(featureOn(features, "telegram") || featureOn(features, "slack") ? ["Channels"] : []),
       "Skills",
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
@@ -3192,7 +3192,9 @@ try {
       ...(featureOn(desktopFeatures, "codex") ? ["Codex workers"] : []),
       ...(featureOn(desktopFeatures, "claude") ? ["Claude Code workers"] : []),
       ...(featureOn(desktopFeatures, "pi") ? ["Remote Pi"] : []),
-      ...(featureOn(desktopFeatures, "telegram") ? ["Telegram"] : []),
+      ...(featureOn(desktopFeatures, "telegram") || featureOn(desktopFeatures, "slack")
+        ? ["Channels"]
+        : []),
       "Global skills",
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
@@ -3300,17 +3302,20 @@ try {
       );
     }
 
-    if (featureOn(desktopFeatures, "telegram")) {
-      // Same for Telegram (GET /api/channels/telegram): the form means the route
-      // answered. Which half of the form depends on stored state, so assert
-      // either heading rather than assume an unconfigured container.
-      await openSection("Telegram");
-      const telegramText = await page.locator(".settings-pane").innerText();
+    if (featureOn(desktopFeatures, "telegram") || featureOn(desktopFeatures, "slack")) {
+      // Same for Channels (GET /api/channels/<channel>): a form on screen means the route
+      // answered. Which blocks exist is this deployment's tokens and which half of a block
+      // is a form is stored state, so any of the group words will do.
+      await openSection("Channels");
+      const channelsText = await page.locator(".settings-pane").innerText();
       check(
-        "telegram section loads its state",
+        "the channels section loads its state",
         // Group titles render uppercased, so this compares rendered text case-insensitively.
-        /connect a bot/i.test(telegramText) || /bot settings/i.test(telegramText),
-        telegramText,
+        /connect a bot/i.test(channelsText) ||
+          /bot settings/i.test(channelsText) ||
+          /connect a slack app/i.test(channelsText) ||
+          /app settings/i.test(channelsText),
+        channelsText,
       );
     }
 

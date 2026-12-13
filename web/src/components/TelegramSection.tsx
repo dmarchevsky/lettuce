@@ -36,7 +36,15 @@ interface PairingPick {
   conversationId: string;
 }
 
-export function TelegramSection({ session }: { session: SessionApi }) {
+export function TelegramSection({
+  session,
+  channel = "Telegram",
+}: {
+  session: SessionApi;
+  /** The word its groups answer to. It is alone in its own pane by default, and named
+   *  from Settings → Channels, where a group called Chats has to say which channel. */
+  channel?: string;
+}) {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -214,7 +222,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
 
       {account ? (
         <section className="pane-section">
-          <p className="pane-section-title">Channel</p>
+          <p className="pane-section-title">{channel}</p>
           <p className="section-copy">
             Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent,
             and the agent can reply with its <code>MessageChannel</code> tool — cron digests and
@@ -391,7 +399,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
       {status.routes.length > 0 ? (
         <section className="pane-section">
           <p className="pane-section-title">
-            Chats<span className="count">{status.routes.length}</span>
+            {channel} chats<span className="count">{status.routes.length}</span>
           </p>
           {/* A bound chat is an object with one verb, so it is the divided object row the
               MCP list uses — not a plate, which would sit undivided among ruled rows. A

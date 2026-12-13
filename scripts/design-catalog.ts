@@ -311,17 +311,10 @@ const FIXTURE = {
     // The fixture hands out a pairing code that expires five minutes after *its* process
     // started, so the minute count it prints would differ between two runs a minute apart.
     // Fixed here, because a generated file cannot be allowed to differ between runs.
-    "/api/channels/telegram": {
-      pending: [
-        {
-          code: "K7M2QP",
-          senderId: "9912004",
-          senderName: "Ana",
-          chatId: "9912004",
-          expiresAt: "2026-09-28T15:25:00Z",
-        },
-      ],
-    },
+    // The Channels specimen shows the Slack app, the half no specimen had yet: the
+    // fixture's `features` leaves `telegram` off (see `screenshots.ts`), which is both
+    // what keeps the pane under the render ceiling and the state that makes the section
+    // say "Telegram is not offered here".
     // The two runs the transcript started, answering their own status poll. Every field
     // `PiRunFacts` requires is here on purpose: the card reads them all, and a run whose
     // status arrives half-shaped is a blank transcript, not a quiet card.
@@ -689,14 +682,17 @@ const scenes: Scene[] = [
       },
     ],
   },
-  ...["pi", "claude", "telegram", "images", "about"].map((section): Scene => {
+  ...["pi", "claude", "channels", "images", "about"].map((section): Scene => {
     const titles: Record<string, [string, string]> = {
       pi: ["Settings: Remote Pi", "the host, the key, and what an agent may hand off there"],
       claude: [
         "Settings: Claude Code workers",
         "the worker's endpoint and model, and what is stored for it",
       ],
-      telegram: ["Settings: Telegram", "a paired account and a pairing waiting to be finished"],
+      channels: [
+        "Settings: Channels",
+        "a Telegram bot with a pairing waiting, and a Slack app with one chat",
+      ],
       images: ["Settings: Image generation", "the drawing endpoint, its status, and a test draw"],
       about: ["Settings: About", "the version, the components' versions, and an update waiting"],
     };

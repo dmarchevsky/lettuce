@@ -120,8 +120,9 @@ const SHOTS = [
     optIn: true,
   },
   {
-    name: "settings-telegram",
-    label: "Settings, opened on Telegram with an account and a pending pairing (opt-in)",
+    name: "settings-channels",
+    label:
+      "Settings, opened on Channels: a Telegram bot with a pairing waiting, and a Slack app with one chat (opt-in)",
     optIn: true,
   },
   {
@@ -761,6 +762,37 @@ const TELEGRAM_STATUS = {
   ],
 };
 
+/**
+ * Settings → Channels' Slack block: one app, allowlisting one member, with a
+ * direct message already routed. `dmPolicy` is `allowlist` rather than the open
+ * default because the specimen is there to show the member list, which is the
+ * one field `open` hides.
+ */
+const SLACK_STATUS = {
+  configured: true,
+  account: {
+    accountId: "slack-default",
+    displayName: null,
+    enabled: true,
+    dmPolicy: "allowlist",
+    allowedUsers: ["U01AB2CDE3"],
+    agentId: AGENT_ASSISTANT,
+    appTokenTail: "90aa",
+    botTokenTail: "stuv",
+    updatedAt: "2026-09-27T18:04:00Z",
+  },
+  routes: [
+    {
+      chatId: "D04H2KLMN9",
+      threadId: null,
+      agentId: AGENT_ASSISTANT,
+      conversationId: CONVERSATION_TRIP,
+      enabled: true,
+    },
+  ],
+  pending: [],
+};
+
 /** Settings → About's update row (`lib/updates.ts` `UpdateStatus`). */
 const UPDATE_STATUS = {
   state: "available",
@@ -1351,6 +1383,7 @@ function paneRoutes(pathname: string, params: URLSearchParams): Response | null 
   if (pathname === "/api/images/settings") return json(IMAGES_SETTINGS);
   if (pathname === "/api/images/status") return json(IMAGES_STATUS);
   if (pathname === "/api/channels/telegram") return json(TELEGRAM_STATUS);
+  if (pathname === "/api/channels/slack") return json(SLACK_STATUS);
   if (pathname === "/api/updates") return json(UPDATE_STATUS);
   if (pathname === "/api/avatars") {
     // The face library (`lib/agent-flags.ts` `FaceLibrary`): the tiles are the
@@ -1392,6 +1425,22 @@ async function builtinHttp(request: Request): Promise<Response> {
       access: "cloudflared",
       signin: "cf-access",
       setup_required: false,
+      // The one fixture field that turns a block off rather than leaving it empty, and
+      // the Channels specimen needs one off: a pane with both channels configured stands
+      // taller than the render ceiling `scripts/design-catalog.ts` refuses. So this
+      // deployment runs Slack and not Telegram, and the specimen shows the absence line
+      // the section says in that case. Every other token is on, because `features` read
+      // as a whole is the whole feature list: a name left out is a name turned off.
+      features: {
+        web: true,
+        google: true,
+        codex: true,
+        claude: true,
+        pi: true,
+        images: true,
+        telegram: false,
+        slack: true,
+      },
       // The About pane's fact sheet reads its version rows off `/api/status`
       // itself (`bff/src/deployment.ts`), not off the update check.
       version: APP_VERSION,
@@ -1935,7 +1984,7 @@ try {
   }
   if (render.has("agent-skills")) await agentShot("agent-skills", "Skills", ".pane .section-tabs");
   if (render.has("agent-secrets")) await agentShot("agent-secrets", "Secrets", ".section-tabs");
-  if (render.has("settings-telegram")) await settingsShot("settings-telegram", "telegram");
+  if (render.has("settings-channels")) await settingsShot("settings-channels", "channels");
   if (render.has("settings-images")) await settingsShot("settings-images", "images");
   if (render.has("settings-about")) await settingsShot("settings-about", "about");
 } finally {
