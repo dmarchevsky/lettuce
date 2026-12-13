@@ -15,7 +15,7 @@ export interface FeatureFlags {
   images: boolean;
   /**
    * One of the two tokens that create the `channel-gateway` container — with
-   * neither there is no bot to configure, so Settings → Channels hides.
+   * neither there is no bot to configure, so neither channel section is offered.
    */
   telegram: boolean;
   /** The other token for that one container; each channel's block answers to its own. */

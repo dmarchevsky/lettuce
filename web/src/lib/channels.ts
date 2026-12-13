@@ -1,6 +1,6 @@
 /**
- * Settings → Channels: a channel's bot, its pairings and its chat bindings
- * (bff/src/channels/). What applies when: approvals and route removal are
+ * Settings → Telegram and Settings → Slack: a channel's bot, its pairings and its
+ * chat bindings (bff/src/channels/). What applies when: approvals and route removal are
  * re-read by the gateway per inbound message and apply at once; account saves
  * (tokens, `enabled`, the Slack app's agent) apply when the supervise wrapper
  * restarts the gateway on the file change
