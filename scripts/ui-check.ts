@@ -120,6 +120,7 @@ const SECTION_TITLES = [
   "Providers & models",
   "Memory link graph",
   "Form controls share one height",
+  "Tasks pane bar holds verbs",
   "Sidebar conversation menu",
   "Delete conversation",
   "Agent model sheet",
@@ -4689,7 +4690,7 @@ try {
       await page.close();
     }
 
-  if (await go("Form controls share one height"))
+  if (await go("Form controls share one height")) {
     for (const [label, options] of [
       ["mouse", { viewport: DESKTOP }],
       ["touch", { viewport: PHONE, isMobile: true, hasTouch: true }],
@@ -4732,8 +4733,72 @@ try {
         sizes.input?.font === fieldFont && sizes.select?.font === fieldFont,
         sizes,
       );
+      // The named rung: desktop 30, touch 40 — the density is a decision in
+      // tokens.css, so the measurement pins the number, not just the agreement.
+      const rung = label === "touch" ? 40 : 30;
+      check(
+        `${label}: the named rung is ${rung}px`,
+        heights.length >= 3 && heights.every((height) => Math.abs(height - rung) < 0.6),
+        sizes,
+      );
       await context.close();
     }
+
+    // The footer rule promises exactly one filled primary; a form that opens invalid
+    // must still show where that answer sits. The New agent sheet is the plain case:
+    // an empty name disables Create from the first frame.
+    {
+      const context = await browser.newContext({ viewport: DESKTOP });
+      const page = await context.newPage();
+      await signIn(page);
+      await page.locator(".rail-new").click();
+      await page.locator('.sheet-panel[aria-label="New agent"]').waitFor();
+      const states = await page.evaluate(() => {
+        const probe = document.createElement("div");
+        probe.style.color = "var(--accent)";
+        document.body.append(probe);
+        const accent = getComputedStyle(probe).color;
+        probe.remove();
+        const primary = document.querySelector<HTMLElement>(
+          '.sheet-panel[aria-label="New agent"] .sheet-actions .button:not(.ghost)',
+        );
+        const ghost = document.querySelector<HTMLElement>(
+          '.sheet-panel[aria-label="New agent"] .sheet-actions .button.ghost',
+        );
+        return {
+          accent,
+          primaryDisabled: primary?.hasAttribute("disabled") ?? false,
+          primaryBg: primary ? getComputedStyle(primary).backgroundColor : "",
+          primaryOpacity: primary ? Number(getComputedStyle(primary).opacity) : 1,
+          ghostBg: ghost ? getComputedStyle(ghost).backgroundColor : "",
+        };
+      });
+      check(
+        "a disabled primary keeps the accent fill, dimmed",
+        states.primaryDisabled && states.primaryBg === states.accent && states.primaryOpacity < 1,
+        states,
+      );
+      check(
+        "the ghost stays a different control",
+        states.ghostBg !== "" && states.ghostBg !== states.accent,
+        states,
+      );
+      await context.close();
+    }
+  }
+
+  if (await go("Tasks pane bar holds verbs")) {
+    // A pane bar is verbs and its refresh, never a third verb-shaped count.
+    const page = await open(browser, DESKTOP);
+    await openTab(page, "Tasks");
+    const bar = await page.evaluate(() => {
+      const el = document.querySelector(".pane .pane-bar");
+      const text = el?.textContent ?? "";
+      return { text: text.trim().slice(0, 80), hasDigit: /\d/.test(text) };
+    });
+    check("the Tasks pane bar carries no count", !bar.hasDigit, bar);
+    await page.close();
+  }
 
   // The desktop sidebar's rows: the open one marked by a left accent bar, like
   // the agent list's, and the ⋯ menu (the phone switcher's) rather than icons on
