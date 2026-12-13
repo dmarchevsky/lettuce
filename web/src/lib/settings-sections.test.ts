@@ -3,7 +3,8 @@
  * phone's chips — so the only thing that can keep them honest is this file. Two
  * claims are worth a test here: that each channel section rides on its own token
  * alone — a channel with no token has nothing to configure, so its section is not
- * offered at all — and that a remembered section name no longer in the list is
+ * offered at all — that the two channels share the rail's `Channels` header without
+ * sharing a gate, and that a remembered section name no longer in the list is
  * dropped rather than resumed.
  */
 import { afterEach, expect, test } from "bun:test";
@@ -44,7 +45,7 @@ test("each channel section rides on its own token alone", () => {
   expect(sectionIds({ ...ALL_ON, telegram: false, slack: false })).not.toContain("slack");
 });
 
-test("the two channel sections sit side by side and are named for the rail", () => {
+test("the two channel sections share the Channels group, and a group with no offered row is dropped", () => {
   const ids = GLOBAL_SECTIONS.map((section) => section.id);
   // The one merged `channels` section this flow first shipped is gone: no id, no label.
   expect(ids).not.toContain("channels");
@@ -57,6 +58,30 @@ test("the two channel sections sit side by side and are named for the rail", () 
     label: "Slack",
     short: "Slack",
   });
+
+  const idsIn = (label: string, features?: typeof ALL_ON) =>
+    visibleGroups(features)
+      .find((group) => group.label === label)
+      ?.sections.map((section) => section.id);
+  // Where the operator asked for the header, and what it holds with both tokens on.
+  expect(visibleGroups(ALL_ON).map((group) => group.label)).toEqual([
+    "Core",
+    "Tools",
+    "Channels",
+    "Access",
+    "App",
+  ]);
+  expect(idsIn("Channels", ALL_ON)).toEqual(["telegram", "slack"]);
+  // The header is a heading, not a gate: one channel on leaves it standing over the row
+  // its own token offers, and neither on leaves no header at all — never a heading over
+  // an empty gap.
+  expect(idsIn("Channels", { ...ALL_ON, slack: false })).toEqual(["telegram"]);
+  expect(idsIn("Channels", { ...ALL_ON, telegram: false })).toEqual(["slack"]);
+  expect(visibleGroups({ ...ALL_ON, telegram: false, slack: false }).map((g) => g.label)).not.toContain(
+    "Channels",
+  );
+  // The phone's chips are the same flat list, so the group order is their order too.
+  expect(ids.indexOf("skills") + 1).toBe(ids.indexOf("telegram"));
 });
 
 test("a remembered section that is no longer offered is not resumed", () => {

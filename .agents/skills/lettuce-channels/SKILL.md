@@ -32,7 +32,8 @@ instead — never parallel state, so the CLI and the screen see one truth.
 
 **The gateway is opt-in: `profiles: ["telegram", "slack"]`** (off by default; it idles at ~170 MiB).
 `config.features.telegram` / `.slack` gate `/api/channels/<channel>/*` (404 off, per channel) and which of the
-two Settings sections is offered — a channel with no token has no section, not an empty one;
+two Settings sections is offered — a channel with no token has no section, not an empty one, and the rail's
+`CHANNELS` header is dropped when neither channel is offered;
 effective-enabled is token AND a configured account. Dropping a profile does
 **not** stop a running gateway — stop it with `--profile telegram rm -sf channel-gateway` (likewise
 `--profile slack`, on prod a step in the operator's deploy tooling). No gateway = no `MessageChannel` tool.

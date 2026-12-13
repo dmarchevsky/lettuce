@@ -221,6 +221,12 @@ first and now every one of the fifteen Settings sections follows (`settings-sect
   Telegram, Settings → Slack) — the section opens with one untitled group of `.section-copy` plus its switch
   row and may close with one `.section-copy` tail after the last group. The rule's point survives: no `.field`
   sits above no heading, and the channel is said once rather than twice.
+- **The rail's group words are headings, never gates.** `GLOBAL_SECTION_GROUPS` files every section under
+  exactly one header (CORE, TOOLS, CHANNELS, ACCESS, APP) while each section keeps its own compose token:
+  `visibleGroups` filters the rows first and then drops a header left with nothing under it. The channel
+  panes share `CHANNELS` because they are one kind of thing, so the next channel is a row under that header —
+  not a merged pane, and not a header standing over an empty gap (`web/src/lib/settings-sections.test.ts`
+  holds both claims).
 - **A hairline means a boundary, never a row's trim.** One rule between two groups, one rule between the rows
   of one `ul.list`, and **no rule under a group's last row** — the next group's rule *is* that line, and
   drawing both is the double the eye reads as a mistake. Two bars stacked above one body (the phone's chips

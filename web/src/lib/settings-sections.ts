@@ -11,6 +11,9 @@ import { defaultStorage, readStored } from "./storage.ts";
  * has to be a word the column can fit. `label` is the full name the pane's own title
  * uses; `short` is the one word both rails show — the phone's chip and the desktop's
  * section cell are the same list at the same size, so they get the same word.
+ *
+ * A group label is a heading over rows, never a gate: `visibleGroups` filters rows by
+ * their own token and then drops a group left with nothing under it.
  */
 export type GlobalSection =
   | "providers"
@@ -64,13 +67,18 @@ export const GLOBAL_SECTION_GROUPS: { label: string; sections: SectionInfo[] }[]
         icon: "terminal",
       },
       { id: "pi", label: "Remote Pi", short: "Remote Pi", icon: "terminal" },
-      // One section per channel, each on its own token, side by side the way Codex and
-      // Claude Code workers already are. The gateway is one process, but the channels
-      // differ in their verbs — Telegram approves a pairing code, Slack names an agent
-      // and a member list — and a pane named after the channel says that best.
+      { id: "skills", label: "Global skills", short: "Skills", icon: "memory" },
+    ],
+  },
+  {
+    // The channels share a header because they are one kind of thing — a chat platform the
+    // agent answers from — and the header costs nothing to grow: the next channel is a row
+    // here. It is a heading and not a gate: each row rides its own token, and `visibleGroups`
+    // drops the header when neither channel is offered.
+    label: "Channels",
+    sections: [
       { id: "telegram", label: "Telegram", short: "Telegram", icon: "send" },
       { id: "slack", label: "Slack", short: "Slack", icon: "chats" },
-      { id: "skills", label: "Global skills", short: "Skills", icon: "memory" },
     ],
   },
   {

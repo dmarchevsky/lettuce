@@ -4298,6 +4298,31 @@ try {
       );
     }
     check("the param is stripped", !page.url().includes("settings="), page.url());
+    // The channels ride under a header of their own, so a channel's deep link must land
+    // in the row **under `Channels`** — the header is a heading over the offered rows and
+    // disappears with them, which is what makes the assertion worth a click.
+    const chan = featureOn(linkFeatures, "telegram")
+      ? "telegram"
+      : featureOn(linkFeatures, "slack")
+        ? "slack"
+        : null;
+    if (chan) {
+      await page.goto(`${ORIGIN}/?settings=${chan}`, { waitUntil: "networkidle" });
+      await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
+      const under = await page
+        .locator('.rail-group:has(.rail-group-label:text-is("Channels")) .rail-section.active')
+        .count();
+      check(
+        `?settings=${chan} opens the channel under the Channels header`,
+        under === 1,
+        `active rows under Channels: ${under}`,
+      );
+      check(
+        "and the pane is titled for the channel, not the header",
+        ["Telegram", "Slack"].includes((await page.locator(".pane-title").innerText()).trim()),
+        await page.locator(".pane-title").innerText(),
+      );
+    }
     await page.close();
   }
 
