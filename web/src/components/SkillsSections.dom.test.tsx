@@ -105,6 +105,46 @@ test("pressing Disable disables and does not open the reader", async () => {
   handle.unmount();
 });
 
+test("installed skills are a counted group", async () => {
+  const ctx = harness([
+    row(),
+    row({ id: "mcp-servers", name: "mcp-servers", link: "mcp-servers" }),
+  ]);
+  const handle = await mount(
+    <GlobalSkills session={ctx.session} agentId="agent-local-1" cwd={null} version={0} />,
+  );
+  await settle();
+
+  // Three named groups, in order, none of them headed the old way.
+  const titles = handle.all(".pane-section-title").map((el) => {
+    const count = el.querySelector(".count")?.textContent ?? "";
+    return (el.textContent ?? "").replace(count, "").trim();
+  });
+  expect(titles).toEqual(["Installed", "Enable for every agent", "Installing from git"]);
+  expect(handle.all(".section-note").length).toBe(0);
+  expect(handle.all(".muted.small.pad").length).toBe(0);
+
+  // The count belongs to the list it counts: it sits in that group's title, and the
+  // bar is left with the one verb it carries.
+  expect(handle.find(".pane-section-title .count")?.textContent).toBe("2");
+  expect(handle.find(".pane-bar")?.textContent).not.toContain("2");
+  const installed = handle.find(".pane-section");
+  expect(installed?.querySelectorAll(".skill-item").length).toBe(2);
+
+  // With nothing installed the group still reads as a group, and its sentence ends.
+  handle.unmount();
+  const none = harness([]);
+  const emptyHandle = await mount(
+    <GlobalSkills session={none.session} agentId="agent-local-1" cwd={null} version={0} />,
+  );
+  await settle();
+  expect(emptyHandle.find(".pane-section-title .count")?.textContent).toBe("0");
+  expect(emptyHandle.find(".list > li.muted.pad")?.textContent).toBe(
+    "No skill is enabled for every agent yet.",
+  );
+  emptyHandle.unmount();
+});
+
 test("a skill the BFF reinstalls itself offers no Disable, but still opens", async () => {
   const ctx = harness([row({ managedBy: "this app" })]);
   const handle = await mount(

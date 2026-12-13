@@ -119,10 +119,15 @@ export function TelegramSection({ session }: { session: SessionApi }) {
   const conversationLabel = (route: {
     agentId: string | null;
     conversationId: string | null;
+    threadId?: string | null;
   }): string => {
     const list = route.agentId ? conversations[route.agentId] : undefined;
     const found = list?.find((conversation) => conversation.id === route.conversationId);
-    return found ? found.summary : (route.conversationId ?? "—");
+    const base = found ? found.summary : (route.conversationId ?? "—");
+    // A topics group routes one chat by chat *and* topic, so a row that says only
+    // the chat id is several rows saying the same thing; the topic id is the one
+    // thing that tells them apart.
+    return route.threadId ? `${base} · topic ${route.threadId}` : base;
   };
 
   const save = () => {
@@ -197,94 +202,105 @@ export function TelegramSection({ session }: { session: SessionApi }) {
 
   return (
     <>
-      <p className="muted small pad">
-        Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent, and
-        the agent can reply with its <code>MessageChannel</code> tool — cron digests and
-        notifications included.{" "}
-        {account?.displayName
-          ? `One bot, ${account.displayName}.`
-          : "The gateway container exists because this deployment enabled the telegram profile; nothing is configured yet."}
-      </p>
-
+      {/* What the bot is running with is what the section reports, so it is the line
+          above the groups rather than a sentence between the switch and the fields. */}
       {account ? (
-        <div className="pad-x">
-          <ToggleRow
-            title="Telegram channel"
-            description="Off stops the bot within ~10 seconds; chats stay paired."
-            checked={account.enabled}
-            disabled={busy}
-            onChange={(next) =>
-              void act(
-                () => saveTelegramAccount({ enabled: next }),
-                next
-                  ? "On — the gateway reloads with the bot."
-                  : "Off — the bot stops; pairings survive.",
-              )
-            }
-          />
-        </div>
-      ) : null}
-
-      {account ? (
-        <p className="small pad">
+        <p className="pane-status" role="status">
           Running with bot token <span className="mono">••••{account.tokenTail ?? "?"}</span> —
           saved to the gateway&apos;s state, where agents on this server can read it. Changes apply
           when the gateway reloads; this page cannot see the gateway itself.
         </p>
       ) : null}
 
-      <p className="section-note">{account ? "Bot settings" : "Connect a bot"}</p>
-      <div className="pad-x">
-        <label className="field">
-          {account ? "Replace bot token" : "Bot token"}
-          <input
-            type="password"
-            value={token}
-            placeholder="123456:ABC-…"
-            autoComplete="off"
-            onChange={(event) => setToken(event.target.value)}
-          />
-          {!account ? (
-            <span className="muted small">
-              From @BotFather. Saved to the gateway&apos;s state; the UI never shows it back.
-            </span>
-          ) : null}
-        </label>
-        <label className="field">
-          Who may start a chat
-          <select
-            value={dmPolicy}
-            onChange={(event) =>
-              setDmPolicy(event.target.value as "pairing" | "allowlist" | "open")
-            }
-          >
-            <option value="pairing">Pairing — new chats get a code you approve here</option>
-            <option value="allowlist">Allowlist — only the users you list</option>
-            <option value="open">Open — anyone who finds the bot talks to the agent</option>
-          </select>
-        </label>
-        {/* The record drafts, so the Save answers a draft and nothing else: with
-            nothing typed and the policy as loaded there is no press to offer. */}
-        {dirty ? (
-          <div className="button-row">
-            <button type="button" className="button" disabled={busy} onClick={() => void save()}>
-              {account ? "Save" : "Save & connect"}
-            </button>
-            {!busy ? <span className="muted small">Unsaved changes</span> : null}
+      {account ? (
+        <section className="pane-section">
+          <p className="pane-section-title">Channel</p>
+          <p className="section-copy">
+            Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent,
+            and the agent can reply with its <code>MessageChannel</code> tool — cron digests and
+            notifications included.
+            {/* A bot paired from this screen has no display name, so the sentence about the agent
+                is only said when there is an agent to name. */}
+            {account.displayName ? ` One bot, ${account.displayName}.` : ""}
+          </p>
+          <div className="pad-x">
+            <ToggleRow
+              title="Telegram channel"
+              description="Off stops the bot within ~10 seconds; chats stay paired."
+              checked={account.enabled}
+              disabled={busy}
+              onChange={(next) =>
+                void act(
+                  () => saveTelegramAccount({ enabled: next }),
+                  next
+                    ? "On — the gateway reloads with the bot."
+                    : "Off — the bot stops; pairings survive.",
+                )
+              }
+            />
           </div>
-        ) : null}
-      </div>
-
-      {!account ? (
-        <p className="small pad">
-          Message the bot once after saving and the pairing appears below with its code — no
-          container steps: the runtime installs itself when the gateway starts.
-        </p>
+        </section>
       ) : null}
 
+      <section className="pane-section">
+        <p className="pane-section-title">{account ? "Bot settings" : "Connect a bot"}</p>
+        {account ? null : (
+          <p className="section-copy">
+            Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent,
+            and the agent can reply with its <code>MessageChannel</code> tool — cron digests and
+            notifications included. The gateway container exists because this deployment enabled the
+            telegram profile; nothing is configured yet. Message the bot once after saving and the
+            pairing appears below with its code — no container steps: the runtime installs itself
+            when the gateway starts.
+          </p>
+        )}
+        <div className="pad-x">
+          <label className="field">
+            {account ? "Replace bot token" : "Bot token"}
+            <input
+              type="password"
+              value={token}
+              placeholder="123456:ABC-…"
+              autoComplete="off"
+              onChange={(event) => setToken(event.target.value)}
+            />
+            {!account ? (
+              <span className="field-help">
+                From @BotFather. Saved to the gateway&apos;s state; the UI never shows it back.
+              </span>
+            ) : null}
+          </label>
+          <label className="field">
+            Who may start a chat
+            <select
+              value={dmPolicy}
+              onChange={(event) =>
+                setDmPolicy(event.target.value as "pairing" | "allowlist" | "open")
+              }
+            >
+              <option value="pairing">Pairing — new chats get a code you approve here</option>
+              <option value="allowlist">Allowlist — only the users you list</option>
+              <option value="open">Open — anyone who finds the bot talks to the agent</option>
+            </select>
+          </label>
+          {/* The record drafts, so the Save answers a draft and nothing else: with
+              nothing typed and the policy as loaded there is no press to offer. */}
+          {dirty ? (
+            <div className="button-row">
+              <button type="button" className="button" disabled={busy} onClick={() => void save()}>
+                {account ? "Save" : "Save & connect"}
+              </button>
+              {!busy ? <span className="muted small">Unsaved changes</span> : null}
+            </div>
+          ) : null}
+        </div>
+      </section>
+
       {status.pending.length > 0 ? (
-        <>
-          <p className="section-note">Pending pairings</p>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Pending pairings<span className="count">{status.pending.length}</span>
+          </p>
           <div className="pad-x">
             {status.pending.map((pending) => {
               const pick = picks[pending.code];
@@ -369,48 +385,49 @@ export function TelegramSection({ session }: { session: SessionApi }) {
               );
             })}
           </div>
-        </>
+        </section>
       ) : null}
 
       {status.routes.length > 0 ? (
-        <>
-          <p className="section-note">Chats</p>
-          <div className="pad-x">
-            <ul className="menu-list">
-              {status.routes.map((route) => (
-                // A topics group routes one chat by chat *and* topic, so the row is
-                // the pair and Remove is that row's verb alone — the same rule the
-                // Slack block follows for its threads.
-                <li key={`${route.chatId}|${route.threadId ?? ""}`}>
-                  <div className="menu-row">
-                    <span className="menu-row-text">
-                      <span className="menu-row-title">
-                        Chat <span className="mono">{route.chatId}</span>
-                        {!route.enabled ? " (disabled)" : ""}
-                      </span>
-                      <span className="menu-row-desc">
-                        {agentName(agents, route.agentId)} · {conversationLabel(route)}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="button ghost compact"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(
-                          () => removeTelegramRoute(route.chatId, route.threadId),
-                          "Unbound — messages from that chat stop reaching the agent.",
-                        )
-                      }
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </>
+        <section className="pane-section">
+          <p className="pane-section-title">
+            Chats<span className="count">{status.routes.length}</span>
+          </p>
+          {/* A bound chat is an object with one verb, so it is the divided object row the
+              MCP list uses — not a plate, which would sit undivided among ruled rows. A
+              topics group routes one chat by chat *and* topic, so the row is that pair and
+              Remove is the row's verb alone — the same rule the Slack block follows. */}
+          <ul className="list">
+            {status.routes.map((route) => (
+              <li key={`${route.chatId}|${route.threadId ?? ""}`}>
+                <div className="row static">
+                  <span className="grow-text">
+                    <strong>
+                      Chat <span className="mono">{route.chatId}</span>
+                      {!route.enabled ? " (disabled)" : ""}
+                    </strong>
+                    <div className="muted small">
+                      {agentName(agents, route.agentId)} · {conversationLabel(route)}
+                    </div>
+                  </span>
+                  <button
+                    type="button"
+                    className="link danger"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => removeTelegramRoute(route.chatId, route.threadId),
+                        "Unbound — messages from that chat stop reaching the agent.",
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
     </>
   );

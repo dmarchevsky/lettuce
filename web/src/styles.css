@@ -2793,6 +2793,12 @@ button {
   margin: 0 0 var(--space-3);
   font-size: var(--text-title);
 }
+/* A group title inside a sheet body: the body already insets what it holds, so the
+   title's own inset would double it. The MCP editor's draft carried this as an inline
+   style; the section grammar names the heading, so the fix is named here. */
+.sheet-body .pane-section-title {
+  margin-left: 0;
+}
 
 /* A filter box that heads a sheet stays put while its list scrolls under it:
    the negative margin and matching padding take over the body's own top padding
@@ -3152,9 +3158,10 @@ pre.git-message {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
-  margin: var(--space-2) 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  margin: var(--space-2) var(--space-3) 0;
+  padding: var(--space-1_5) 9px;
+  /* The same shape as `.pane-status`: a faint field and a left rule that carries the
+     tone. A full box read as a second divider under the bar above it. */
   border-left: 2px solid var(--border);
   background: var(--surface);
 }
@@ -3627,6 +3634,12 @@ p.warning code,
 .pane-bar.section-tabs {
   padding: var(--space-2_5) var(--space-3);
 }
+/* A phone puts the section switcher above the section's own bar. Two bars, two rules,
+   one thumb-high band of nothing between them: the switcher keeps the boundary, the bar
+   it leans on stops drawing a second one. */
+.settings-pane nav:has(+ .pane-bar) .section-tabs {
+  border-bottom: 0;
+}
 /* Tools: a family's chip is its on/off box and its name, welded into one pill so the
    box reads as part of the chip and not as a third chip. The box is a `<button
    role="checkbox">` — nothing in the app uses a platform checkbox — and it draws its own
@@ -3740,6 +3753,13 @@ p.warning code,
 }
 .list > li {
   border-bottom: 1px solid var(--border);
+}
+/* A hairline belongs to the boundary, not to the row that happens to sit on it: the
+   group's own rule below is already that boundary, so the last row of a group's list
+   must not draw a second one a hair's breadth above it. */
+.pane-section .list > li:last-child,
+.settings-pane > .list > li:last-child {
+  border-bottom: 0;
 }
 .list.compact > li {
   padding: var(--pad-row-y) var(--pad-row-x);
@@ -4170,7 +4190,12 @@ p.warning code,
 .field-trigger .trigger-value.muted {
   color: var(--muted);
 }
-.field .small {
+/* A control's own hint, as opposed to a group's prose (`.section-copy`): it belongs
+   to the field above it, so it is lighter and unbolded. `.small` stays accepted —
+   every field already written uses it — and `.field-help` is the name the section
+   grammar can point at. */
+.field .small,
+.field .field-help {
   font-weight: 400;
   color: var(--muted);
 }
@@ -4311,12 +4336,12 @@ p.warning code,
   font-weight: 600;
   color: var(--muted);
 }
-/* One group grammar for a settings pane that has several groups of different
-   shapes (Settings → Providers & models is the one that grew them): a title, its
-   rows directly under it, one hairline between groups. Without it a pane of
-   alternating bordered and borderless blocks, a heading lighter than its own
-   prose, and a full-width band for a status line reads as clutter — which is what
-   the operator called it. */
+/* One group grammar for a settings pane: a title, its rows directly under it, one
+   hairline between groups. It began as the answer to Providers & models (a pane of
+   alternating bordered and borderless blocks, a heading lighter than its own prose,
+   and a full-width band for a status line read as clutter), and it is now the shape
+   every Settings section uses — see the "Section bodies" rules in
+   `lettuce-ui-conventions`. */
 .pane-section {
   border-top: 1px solid var(--border);
   padding: var(--space-2_5) 0 var(--space-3);
@@ -4383,6 +4408,17 @@ p.warning code,
 }
 .pad-x {
   margin: 0 var(--space-3) var(--space-3);
+}
+/* A group's prose or status line sitting inside the group's own `.pad-x` (Google's
+   combining note, Images' host answers) must not pay the inset twice: the wrapper
+   already carries it, so the line stays flush with the fields beside it. */
+.pad-x > .section-copy,
+.pad-x > .pane-status {
+  margin-left: 0;
+  margin-right: 0;
+}
+.pad-x > .pane-status {
+  margin-bottom: var(--space-2_5);
 }
 /* Several actions side by side, wrapping on a phone rather than overflowing. */
 .button-row {
@@ -5605,17 +5641,6 @@ textarea.mono {
    double; and the destructive action gets clear air above it. */
 .section-note.agent-delete-head {
   margin: var(--space-6) 0 var(--space-1_5);
-}
-
-/* Settings → Google Workspace when Google refused the token: the way out comes first. */
-.google-lost {
-  margin: var(--space-1) 0 var(--space-3);
-  padding: var(--space-2_5) var(--space-3);
-  border: 1px solid var(--bad);
-  background: color-mix(in srgb, var(--bad) 8%, transparent);
-}
-.google-lost p {
-  margin: 0 0 var(--space-2);
 }
 
 /* An agent's ⋯ menu: fixed to the viewport, because the agents' own scrolling box

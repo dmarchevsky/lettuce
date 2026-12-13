@@ -130,3 +130,85 @@ test("with no account yet the Save waits for a token, and says so", async () => 
   expect(f.save()).toBeNull();
   f.handle.unmount();
 });
+
+/**
+ * The groups the section is made of, and the line it reports: the bot token it is
+ * running with used to be a `p.small pad` sentence sandwiched between the switch and
+ * the token field, which read as more prose than answer.
+ */
+test("the running token is the status line", async () => {
+  const status: TelegramStatus = {
+    configured: true,
+    account: account(),
+    routes: [
+      { chatId: "55123", threadId: null, agentId: "agent-1", conversationId: "conv-1", enabled: true },
+    ],
+    pending: [
+      { code: "K7QF", senderId: "u-1", senderName: "Dima", chatId: "55123", expiresAt: null },
+    ],
+  };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json(status)) as unknown as typeof globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+  const session = { ready: true, request: async () => ({}) } as unknown as SessionApi;
+
+  const handle = await mount(<TelegramSection session={session} />);
+  await settle();
+
+  const line = handle.find(".pane-status");
+  expect(line?.textContent).toContain("Running with bot token ••••8f2a");
+  expect(line?.getAttribute("role")).toBe("status");
+  // It is the section's only report, and it sits above the groups it reports on.
+  expect(handle.all(".pane-status")).toEqual([line as HTMLElement]);
+  const flow = handle.all(".pane-status, .pane-section");
+  expect(flow.indexOf(line as HTMLElement)).toBe(0);
+  expect(line?.parentElement).toBe(handle.el);
+
+  // Four named groups, each list titled with its own count, and nothing headed the
+  // old way anywhere in the section.
+  const titles = handle.all(".pane-section-title").map((el) => {
+    const count = el.querySelector(".count")?.textContent ?? "";
+    return (el.textContent ?? "").replace(count, "").trim();
+  });
+  expect(titles).toEqual(["Channel", "Bot settings", "Pending pairings", "Chats"]);
+  expect(handle.all(".section-note").length).toBe(0);
+  expect(handle.all(".muted.small.pad").length).toBe(0);
+  const counts = handle.all(".pane-section-title .count").map((el) => ({
+    group: (el.closest(".pane-section-title")?.textContent ?? "").replace("1", "").trim(),
+    count: el.textContent,
+  }));
+  expect(counts).toEqual([
+    { group: "Pending pairings", count: "1" },
+    { group: "Chats", count: "1" },
+  ]);
+
+  handle.unmount();
+});
+
+test("the channel prose names an agent only when the account has one", async () => {
+  // A bot paired from this screen has no display name — the save writes a token and a
+  // policy and nothing else — so the sentence about the bound agent must not be said.
+  const nameless = await setup(account({ displayName: null }));
+  const channel = nameless.handle
+    .all(".pane-section")
+    .find((el) =>
+      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
+    ) as HTMLElement;
+  const copy = (channel.querySelector(".section-copy")?.textContent ?? "").trim();
+  expect(copy.endsWith("notifications included.")).toBe(true);
+  expect(copy).not.toContain("One bot");
+  nameless.handle.unmount();
+
+  // With a name, the sentence is said, and names the agent.
+  const named = await setup(account({ displayName: "Lettuce" }));
+  const namedChannel = named.handle
+    .all(".pane-section")
+    .find((el) =>
+      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
+    ) as HTMLElement;
+  const namedCopy = (namedChannel.querySelector(".section-copy")?.textContent ?? "").trim();
+  expect(namedCopy).toContain("One bot, Lettuce.");
+  named.handle.unmount();
+});

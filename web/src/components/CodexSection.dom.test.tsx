@@ -141,3 +141,28 @@ test("an endpoint the server only suggests is not an unsaved change", async () =
   expect(f.save()).toBeNull();
   f.handle.unmount();
 });
+
+test("the fields sit under the three group titles", async () => {
+  const f = await setup();
+
+  const titles = f.handle.all(".pane-section-title").map((el) => (el.textContent ?? "").trim());
+  expect(titles).toEqual(["Worker", "Endpoint", "Model behaviour"]);
+
+  // Which group a control belongs to is the DOM, not the eye: markup that drifted
+  // out of its `<section>` would read fine and group wrong.
+  const groupOf = (el: HTMLElement) =>
+    (el.closest(".pane-section")?.querySelector(".pane-section-title")?.textContent ?? "").trim();
+  expect(groupOf(f.enableToggle())).toBe("Worker");
+  expect(groupOf(f.field("Endpoint URL"))).toBe("Endpoint");
+  expect(groupOf(f.field("Stream idle timeout (seconds)"))).toBe("Model behaviour");
+
+  // The grammar's parts, not a neighbour's: the old heading class nowhere, one
+  // prose block per group that has prose, and a field hint is a `.field-help`.
+  expect(f.handle.all(".section-note").length).toBe(0);
+  expect(f.handle.all(".section-copy").length).toBe(2);
+  expect(f.field("Context window (tokens)").querySelector(".field-help")?.textContent).toContain(
+    "Codex knows only OpenAI",
+  );
+
+  f.handle.unmount();
+});
