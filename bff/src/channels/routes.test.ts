@@ -921,10 +921,11 @@ describe("the whatsapp routes", () => {
           expiresAt: "2099-01-01T00:00:00.000Z",
         },
       ],
-      // No mount in a test run, which is the shape of a host that has never scanned
-      // a device: the answer is a state, not an error.
+      // No mount in a test run, which is the shape of a host that was never given
+      // the bind: the answer is a state naming the mount, not an error.
       linked: false,
       meId: null,
+      linkReason: "no-mount",
     });
   });
 
@@ -935,8 +936,11 @@ describe("the whatsapp routes", () => {
       account: null,
       routes: [],
       pending: [],
+      // No account, so nothing to look a link up for: the answer is "unpaired", and
+      // it is not a claim about the mount, which this host may well have.
       linked: false,
       meId: null,
+      linkReason: "unpaired",
     });
   });
 

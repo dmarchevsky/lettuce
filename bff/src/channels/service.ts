@@ -116,6 +116,12 @@ export interface ChannelStatus {
   linked?: boolean;
   /** `me.id` from the credential record, or null. Never anything else from it. */
   meId?: string | null;
+  /**
+   * Why it is not linked: `"unpaired"` (nobody has scanned the QR) or `"no-mount"`
+   * (the record is not reachable from this container). Only the first is fixed by
+   * linking, so the pane words the two differently.
+   */
+  linkReason?: "unpaired" | "no-mount";
 }
 
 /** What the settings screen shows for one channel. Expired pendings are not listed. */
@@ -163,7 +169,7 @@ export async function loadChannelStatus(
     linkIo,
     account === null ? null : whatsappAccountView(account).accountId,
   );
-  return { ...status, linked: link.linked, meId: link.meId };
+  return { ...status, linked: link.linked, meId: link.meId, linkReason: link.reason };
 }
 
 function textOrNull(value: unknown): string | null {

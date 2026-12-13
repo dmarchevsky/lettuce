@@ -1,13 +1,20 @@
 /**
- * The link read over a stand-in for the `whatsapp-auth` mount. The five shapes here
- * are the five shapes the real mount can have — never mounted, mounted and empty,
- * linked, half-written, and a record that names no one — and the claim under test is
- * that all five answer `{ linked: false, meId: null }` rather than an error: the pane
- * that shows this line has no other job, so a missing mount must not become a 500.
+ * The link read over a stand-in for the `whatsapp-auth` mount. The shapes here are
+ * the shapes the real mount can take — never mounted, mounted and empty, linked,
+ * half-written, and a record that names no one — and the claim under test is that
+ * none of them is an error: the pane that shows this line has no other job, so a
+ * missing mount must not become a 500. It answers one of two reasons instead,
+ * because only one of them is fixed by scanning the QR.
  */
 
 import { describe, expect, test } from "bun:test";
-import { NOT_LINKED, readWhatsAppLink, type WhatsAppLinkIo, whatsappLinkIo } from "./link.ts";
+import {
+  NOT_LINKED,
+  NOT_MOUNTED,
+  readWhatsAppLink,
+  type WhatsAppLinkIo,
+  whatsappLinkIo,
+} from "./link.ts";
 import { WHATSAPP_AUTH_DIR } from "./state.ts";
 
 const ACCOUNT_ID = "9c36c9f9-0000-4000-8000-000000000001";
@@ -22,6 +29,9 @@ function mount(files: Record<string, string>): WhatsAppLinkIo & { reads: string[
       reads.push(path);
       return files[path] ?? null;
     },
+    async mounted() {
+      return true;
+    },
   };
 }
 
@@ -30,6 +40,9 @@ function unmounted(code = "ENOENT"): WhatsAppLinkIo {
   return {
     async read() {
       throw Object.assign(new Error(`no such directory: ${WHATSAPP_AUTH_DIR}`), { code });
+    },
+    async mounted() {
+      return false;
     },
   };
 }
@@ -54,13 +67,21 @@ describe("the whatsapp link read", () => {
     });
     expect(linked.reads).toEqual([CREDS_PATH]);
 
-    // Not linked, in every shape "not linked" takes on disk:
-    // a) the mount is not there at all, b) it is there but empty (probe 4: an
-    // unlinked account writes nothing for minutes of connecting), c) the directory
-    // exists with no creds.json, d) a record that names no one.
+    // Not linked, in every shape "not linked" takes on disk, and the two reasons
+    // the pane has to tell apart. "no-mount" means the record cannot be read from
+    // here: the mount absent (a), unreadable (b), or the file itself unreadable (c)
+    // — none of which a QR scan fixes:
     for (const io of [
       unmounted(),
       unmounted("EACCES"),
+      { mounted: async () => true, read: async () => { throw new Error("EACCES"); } },
+    ]) {
+      expect(await readWhatsAppLink(io, ACCOUNT_ID)).toEqual(NOT_MOUNTED);
+    }
+    // A mount that is there and holds nothing for this account: the mount exists and
+    // is traversable, so this is the shape a QR scan does fix (probe 4: an unlinked
+    // account writes nothing for minutes of connecting).
+    for (const io of [
       mount({}),
       mount({ [`${WHATSAPP_AUTH_DIR}/${ACCOUNT_ID}/app-state.yaml`]: "x" }),
       mount({ [CREDS_PATH]: JSON.stringify({ ...LINKED_CREDS, me: undefined }) }),
@@ -92,9 +113,9 @@ describe("the whatsapp link read", () => {
     expect(io.reads).toEqual([]);
   });
 
-  test("the real io reports a missing file as null, not as a throw", async () => {
+  test("the real io reports a missing mount as no mount, and a missing file as unpaired", async () => {
     // Nothing is mounted at this path in a test run, which is exactly the shape of a
-    // host that has never linked a device: the pane still gets its answer.
-    expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_LINKED);
+    // host that was never given the bind — so the honest answer names the mount.
+    expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_MOUNTED);
   });
 });
