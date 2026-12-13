@@ -45,7 +45,9 @@
      composer controls must stay ≥44px).
      The named desktop rung: one height for every form control and button — the
      rung the audit named (30/32) rather than a leftover of the touch numbers — so
-     a form, the sidebar and the composer line up. */
+     a form, a sheet footer and a pane bar agree. The composer's own glyph buttons
+     keep their own 40px beside it; the rung is form controls and menu rows, not
+     every square on screen. */
   --control-h: 30px;
   /* A menu row's floor, on the same rung. */
   --menu-row-h: 32px;

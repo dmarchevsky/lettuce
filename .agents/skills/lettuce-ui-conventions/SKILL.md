@@ -195,8 +195,11 @@ type. The rules:
     `RunsTab` has none because it polls, and says so where the button would be. The refresh is one
     affordance and one verb: an unlabeled glyph `link` whose `title`/`aria-label` reads `Refresh <thing>`
     — never `Reload`, and never words in the bar except the one refresh slow enough to speak while it
-    works (Providers' `Refresh models`, whose progress is the `.pane-status` line). **A pane bar holds
-    verbs, never a count** — the number rides its group title's `.count` (Tasks' scheduled count).
+    works (Providers' `Refresh models`, whose progress is the `.pane-status` line); a Settings section
+    whose refresh is a worded ghost button says `Refresh` too, and only a literal page reload (sign-in)
+    still says Reload. **A pane bar holds verbs, never the tally of a list that has a title** — that
+    number rides the title's `.count` (Tasks' scheduled count, Settings' `Installed`); a pane whose
+    list carries no title may let its bar say what the list is (`MemoryTab`'s file count).
     **A pane names itself**
     with `h3.pane-title` under `useWide()` — the band already names it on a phone, so stacking a second
     title there is noise; on desktop the word is the pane's fuller name (`Workspace files`), not the band's

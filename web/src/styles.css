@@ -2593,9 +2593,20 @@ nav.rail.rail-collapsed {
   opacity: 1;
   cursor: not-allowed;
 }
-/* A proposed destructive, offered but not yet pressable: dimmed, not re-painted. */
+/* A proposed destructive, offered but not yet pressable: dimmed in its own colours, not
+   re-painted. `.button.danger` and `.button:disabled` tie on specificity, so the fill has to be
+   restated here or the later primary rule would paint the Confirm answers accent-blue. */
 .button.danger:disabled {
+  background: var(--bad);
+  color: var(--on-accent);
   opacity: var(--disabled);
+}
+/* Same tie one rung down: a disabled `danger ghost` (Google's Revoke while a call is in flight)
+   keeps its red ink, which it did before the primary rule existed. */
+.button.danger.ghost:disabled {
+  background: var(--surface-2);
+  color: var(--bad);
+  opacity: 1;
 }
 .button.ghost:hover:not(:disabled) {
   background: var(--border);
