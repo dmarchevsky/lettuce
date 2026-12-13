@@ -711,7 +711,9 @@ const scenes: Scene[] = [
   ...["pi", "claude", "telegram", "slack", "whatsapp", "images", "about"].map((section): Scene => {
     // The three channel panes are their own section: each is a whole settings pane, and
     // all three together stand over the render ceiling `RENDER_CEILING` refuses.
-    const part: Part = ["telegram", "slack", "whatsapp"].includes(section) ? "channels" : "settings";
+    const part: Part = ["telegram", "slack", "whatsapp"].includes(section)
+      ? "channels"
+      : "settings";
     // Title, caption, and (optionally) the component whose markup the capture is; a
     // section that does not name one is the tab's own body.
     const titles: Record<string, [string, string, string?]> = {
