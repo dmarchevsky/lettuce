@@ -143,14 +143,9 @@ export function McpEditor({ session }: { session: SessionApi }) {
           <Icon name="plus" /> Add server
         </button>
         <span className="spacer" />
-        <button
-          type="button"
-          className="link"
-          onClick={() => void load()}
-          title="Reload MCP servers"
-          aria-label="Reload MCP servers"
-        >
+        <button type="button" className="link" onClick={() => void load()}>
           <Icon name="refresh" />
+          Refresh servers
         </button>
       </div>
 

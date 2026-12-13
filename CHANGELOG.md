@@ -5,6 +5,21 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.60.1-letta_0.34.98] - 2026-12-13
+
+### Fixed
+- **Desktop density is now one named step**: fields, selects and buttons stand 26px with tightened side
+  padding and a tighter gap between fields, menu rows 28px; the phone keeps its fingertip 40/44 sizes.
+- **A disabled primary keeps its fill** (Create, Save, Confirm) — dimmed, not the gray plate that made it
+  look like the unselected Cancel; a disabled destructive keeps its own red.
+- **Every refresh says the same verb**: `Refresh …` everywhere (never “Reload”), and a refresh that
+  stands alone spells itself out — `Refresh servers`, `Refresh skills` — like `Refresh models`.
+- **The Tasks count left the toolbar**: the scheduled count rides its group title like every list count,
+  and the pane bar holds only verbs.
+- **The default-model row no longer reads as one glued word** (`ModelNone`): the value sits at the row's
+  right end beside `Set`.
+- **The notifications chip says “Notifications”, not “Push”** — a phone chip is the section's own word.
+
 ## [v0.60.0-letta_0.34.98] - 2026-12-12
 
 ### Changed

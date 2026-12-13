@@ -573,7 +573,9 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
         <ul className="list">
           <li className="row-between pad">
             <span className="muted">Model</span>
-            <span className="grow-text">{defaultModel ?? <span className="muted">None</span>}</span>
+            <span className="grow-text row-value-end">
+              {defaultModel ?? <span className="muted">None</span>}
+            </span>
             <button
               type="button"
               className="link"

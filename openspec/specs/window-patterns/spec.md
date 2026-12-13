@@ -176,14 +176,41 @@ tasks.
 
 ### Requirement: A list pane that does not poll offers a refresh
 
-Every list pane that only reloads when it is opened — Files today — SHALL carry the refresh icon at the
-right of its pane bar like Tasks, Memory and Skills do; a pane that polls says so where the icon would
-have been.
+Every list pane and Settings section that only reloads when it is opened SHALL carry the refresh control
+at the right of its bar, and its accessible name SHALL read `Refresh <thing>` — never `Reload …`, so the
+app has one verb for re-reading (only a literal page reload, the sign-in screen's, keeps the word
+Reload). The shape follows the bar: in a bar that already carries worded links (Tasks, Files, Memory)
+the refresh is the unlabeled glyph whose tooltip names it; in a bar where it would float alone
+(Providers, MCP servers, Global skills) it carries the words `Refresh <thing>` beside the
+glyph, like the section's other verb. A pane bar SHALL hold verbs and
+never the standing tally of a list that has a title: that tally rides its group title's `.count`, as
+the Tasks pane's scheduled count now does. A pane whose list carries no title of its own (`MemoryTab`,
+whose bar also holds the view toggle) may keep its descriptor in the bar.
+
+#### Scenario: The one slow refresh may keep its words
+
+- **WHEN** Providers & models asks its endpoints what they serve
+- **THEN** its refresh — the one bar verb that takes long enough to speak — keeps the words
+  `Refresh models` and says what it is doing in the section's `.pane-status` line
 
 #### Scenario: Files can be re-read without navigating
 
 - **WHEN** an agent writes a file while the Files pane is open
-- **THEN** the pane bar's refresh re-reads the folder in place
+- **THEN** the pane bar's refresh re-reads the folder in place, and its `title` says `Refresh this folder`
+
+#### Scenario: The same verb across the bars, worded where it stands alone
+
+- **WHEN** Tasks, Files and Memory offer their refresh in a bar of worded links, and MCP servers and
+  Global skills offer theirs alone
+- **THEN** the first three are the glyph whose accessible name starts `Refresh`, the last two read
+  `Refresh servers` / `Refresh skills` in words, and `grep -rn "Reload " web/src/components web/src/tabs`
+  names none of them
+
+#### Scenario: The count leaves the toolbar
+
+- **WHEN** the operator opens the Tasks pane with no tasks
+- **THEN** the bar reads its verbs and the glyph only, and the number of scheduled tasks rides as the
+  group title's count, as it does in Settings
 
 #### Scenario: Runs says why it has no refresh
 
@@ -228,3 +255,35 @@ where a delete lives (an object's delete is a danger outline zone at the end of 
 
 - **WHEN** an agent reads `lettuce-ui-conventions` before building a window
 - **THEN** it finds the ten types, what each one's footer and width are, the confirmation rule, the save-model rule, and where a delete lives
+
+### Requirement: A disabled primary keeps its rank
+
+A disabled primary button SHALL render as the accent-filled control dimmed to the shared `--disabled`
+value — still recognizably the footer's one filled answer — and SHALL NOT paint the ghost button's
+surface-2 plate, so a form opened with its primary disabled still shows where the answer will be. A
+disabled danger primary keeps the same rank in its own red; the quiet ghost keeps its gray plate and
+spent ink.
+
+#### Scenario: An unsaved form still shows its answer
+
+- **WHEN** the New agent sheet opens with no name typed
+- **THEN** Cancel reads as the quiet way out and Create, though disabled, is visibly the same filled
+  primary shape it will become once the name is typed
+
+#### Scenario: The state is drawn from tokens only
+
+- **WHEN** the stylesheet is read for the rule
+- **THEN** the dimming composes `--accent` with the shared `--disabled` value and names no literal,
+  and `bun run check-tokens` reports no new raw value
+
+### Requirement: A fact row reads its value from the row's end
+
+A read-only label-and-value row SHALL keep its value at the row's end, right-aligned like the About
+rows, and SHALL NOT render value flush against the label — the row is read as pairs, not as one glued
+sentence.
+
+#### Scenario: Default model no longer reads as one word
+
+- **WHEN** no default model is set and Providers & models opens
+- **THEN** the row reads `Model` at the left and `None` at the row's end beside the `Set` verb,
+  and no `ModelNone` glue appears at any width
