@@ -120,8 +120,13 @@ const SHOTS = [
     optIn: true,
   },
   {
-    name: "settings-channels",
-    label: "Settings, opened on Channels: a Slack app with one chat (opt-in)",
+    name: "settings-telegram",
+    label: "Settings, opened on Telegram: a running bot, a pending pairing, two chats (opt-in)",
+    optIn: true,
+  },
+  {
+    name: "settings-slack",
+    label: "Settings, opened on Slack: an allowlisted app with two chats (opt-in)",
     optIn: true,
   },
   {
@@ -731,11 +736,55 @@ const MEMORY_COMMITS = [
 ];
 
 /**
- * Settings → Channels' Slack block: one app, allowlisting one member, with a
- * direct message already routed. `dmPolicy` is `allowlist` rather than the open
- * default because the specimen is there to show the member list, which is the
- * one field `open` hides. It is the only channel this fixture runs — the Telegram
- * route answers 404 below, the way a token-off channel does.
+ * Settings → Telegram (`lib/channels.ts` `TelegramStatus`): a running bot with one
+ * pairing still waiting to be approved, and two bound chats — one a direct message,
+ * one a topic inside a group, which is the shape that gives a row its `topic …` tail
+ * and makes Remove mean that row alone.
+ */
+const TELEGRAM_STATUS = {
+  configured: true,
+  account: {
+    accountId: "default",
+    displayName: "Lettuce",
+    enabled: true,
+    dmPolicy: "pairing",
+    groupMode: "mentions",
+    tokenTail: "8f2a",
+    updatedAt: "2026-09-27T18:04:00Z",
+  },
+  routes: [
+    {
+      chatId: "4471902",
+      threadId: null,
+      agentId: AGENT_ASSISTANT,
+      conversationId: CONVERSATION_TRIP,
+      enabled: true,
+    },
+    {
+      chatId: "-1001777004412",
+      threadId: "37",
+      agentId: AGENT_RESEARCH,
+      conversationId: "conv-04",
+      enabled: true,
+    },
+  ],
+  pending: [
+    {
+      code: "K7M2QP",
+      senderId: "9912004",
+      senderName: "Ana",
+      chatId: "9912004",
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    },
+  ],
+};
+
+/**
+ * Settings → Slack (`lib/channels.ts` `SlackStatus`): one app, allowlisting one
+ * member, with two chats already routed — a direct message, and one *thread* of a
+ * channel mention, because upstream gives a thread its own conversation and its own
+ * row. `dmPolicy` is `allowlist` rather than the open default because the specimen is
+ * there to show the member list, which is the one field `open` hides.
  */
 const SLACK_STATUS = {
   configured: true,
@@ -756,6 +805,13 @@ const SLACK_STATUS = {
       threadId: null,
       agentId: AGENT_ASSISTANT,
       conversationId: CONVERSATION_TRIP,
+      enabled: true,
+    },
+    {
+      chatId: "C06P1JTQ8LR",
+      threadId: "1759048226.000100",
+      agentId: AGENT_ASSISTANT,
+      conversationId: "conv-02",
       enabled: true,
     },
   ],
@@ -1351,10 +1407,10 @@ function paneRoutes(pathname: string, params: URLSearchParams): Response | null 
   if (pathname === "/api/pi/settings") return json(PI_SETTINGS);
   if (pathname === "/api/images/settings") return json(IMAGES_SETTINGS);
   if (pathname === "/api/images/status") return json(IMAGES_STATUS);
-  // The token rule is modelled as the BFF enforces it: `features` says this deployment runs
-  // no Telegram, so the route answers the way a token-off channel does rather than pretending.
-  if (pathname === "/api/channels/telegram")
-    return json({ error: "this deployment has no telegram token" }, 404);
+  // One route per channel, each answered because `features` below says both tokens are on.
+  // A token-off channel is a 404 (`bff/src/channels/routes.ts`) and then no section at all,
+  // so the honest fixture for a section is a deployment that has its token.
+  if (pathname === "/api/channels/telegram") return json(TELEGRAM_STATUS);
   if (pathname === "/api/channels/slack") return json(SLACK_STATUS);
   if (pathname === "/api/updates") return json(UPDATE_STATUS);
   if (pathname === "/api/avatars") {
@@ -1397,12 +1453,12 @@ async function builtinHttp(request: Request): Promise<Response> {
       access: "cloudflared",
       signin: "cf-access",
       setup_required: false,
-      // The one fixture field that turns a block off rather than leaving it empty, and
-      // the Channels specimen needs one off: a pane with both channels configured stands
-      // taller than the render ceiling `scripts/design-catalog.ts` refuses. So this
-      // deployment runs Slack and not Telegram, and the specimen shows the absence line
-      // the section says in that case. Every other token is on, because `features` read
-      // as a whole is the whole feature list: a name left out is a name turned off.
+      // The one fixture field that turns a section off rather than leaving it empty.
+      // Every token is on, because `features` read as a whole is the whole feature list:
+      // a name left out is a name turned off, and a channel with no token has no Settings
+      // section at all — so the only honest fixture for a channel's section is a
+      // deployment that runs that channel. Each channel is its own pane now, so no pane
+      // stands near the render ceiling `scripts/design-catalog.ts` refuses.
       features: {
         web: true,
         google: true,
@@ -1410,7 +1466,7 @@ async function builtinHttp(request: Request): Promise<Response> {
         claude: true,
         pi: true,
         images: true,
-        telegram: false,
+        telegram: true,
         slack: true,
       },
       // The About pane's fact sheet reads its version rows off `/api/status`
@@ -1956,7 +2012,8 @@ try {
   }
   if (render.has("agent-skills")) await agentShot("agent-skills", "Skills", ".pane .section-tabs");
   if (render.has("agent-secrets")) await agentShot("agent-secrets", "Secrets", ".section-tabs");
-  if (render.has("settings-channels")) await settingsShot("settings-channels", "channels");
+  if (render.has("settings-telegram")) await settingsShot("settings-telegram", "telegram");
+  if (render.has("settings-slack")) await settingsShot("settings-slack", "slack");
   if (render.has("settings-images")) await settingsShot("settings-images", "images");
   if (render.has("settings-about")) await settingsShot("settings-about", "about");
 } finally {

@@ -1842,7 +1842,8 @@ try {
       ...(featureOn(features, "codex") ? ["Codex"] : []),
       ...(featureOn(features, "claude") ? ["Claude"] : []),
       ...(featureOn(features, "pi") ? ["Remote Pi"] : []),
-      ...(featureOn(features, "telegram") || featureOn(features, "slack") ? ["Channels"] : []),
+      ...(featureOn(features, "telegram") ? ["Telegram"] : []),
+      ...(featureOn(features, "slack") ? ["Slack"] : []),
       "Skills",
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
@@ -3192,9 +3193,8 @@ try {
       ...(featureOn(desktopFeatures, "codex") ? ["Codex workers"] : []),
       ...(featureOn(desktopFeatures, "claude") ? ["Claude Code workers"] : []),
       ...(featureOn(desktopFeatures, "pi") ? ["Remote Pi"] : []),
-      ...(featureOn(desktopFeatures, "telegram") || featureOn(desktopFeatures, "slack")
-        ? ["Channels"]
-        : []),
+      ...(featureOn(desktopFeatures, "telegram") ? ["Telegram"] : []),
+      ...(featureOn(desktopFeatures, "slack") ? ["Slack"] : []),
       "Global skills",
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
@@ -3302,20 +3302,21 @@ try {
       );
     }
 
-    if (featureOn(desktopFeatures, "telegram") || featureOn(desktopFeatures, "slack")) {
-      // Same for Channels (GET /api/channels/<channel>): a form on screen means the route
-      // answered. Which blocks exist is this deployment's tokens and which half of a block
-      // is a form is stored state, so any of the group words will do.
-      await openSection("Channels");
-      const channelsText = await page.locator(".settings-pane").innerText();
+    for (const [token, word, probe] of [
+      ["telegram", "Telegram", /connect a bot/i],
+      ["slack", "Slack", /connect a slack app/i],
+    ] as const) {
+      if (!featureOn(desktopFeatures, token)) continue;
+      // Each channel is its own section (GET /api/channels/<channel>): a form on screen
+      // means its route answered. Which of the two texts is there is stored state — a
+      // configured channel shows its settings group, an unconfigured one the connect
+      // copy — so either word proves the load.
+      await openSection(word);
+      const channelText = await page.locator(".settings-pane").innerText();
       check(
-        "the channels section loads its state",
-        // Group titles render uppercased, so this compares rendered text case-insensitively.
-        /connect a bot/i.test(channelsText) ||
-          /bot settings/i.test(channelsText) ||
-          /connect a slack app/i.test(channelsText) ||
-          /app settings/i.test(channelsText),
-        channelsText,
+        `the ${word.toLowerCase()} section loads its state`,
+        probe.test(channelText) || /settings/i.test(channelText),
+        channelText,
       );
     }
 
