@@ -196,7 +196,7 @@ type. The rules:
     affordance and one verb whose accessible name reads `Refresh <thing>` — never `Reload`, and only a
     literal page reload (sign-in) keeps the word. The shape follows the bar: in a bar that already carries
     worded links (Tasks, Files, Memory) it is the unlabeled glyph whose `title` names it; in a bar where
-    it would float alone (Providers, MCP servers, both skills sections) it carries the words beside the
+    it would float alone (Providers, MCP servers, Global skills) it carries the words beside the
     glyph, like the section's other verb. The one slow refresh also says what it is doing in the
     `.pane-status` line (Providers' `Refresh models`). **A pane bar holds verbs, never the tally of a list that has a title** — that
     number rides the title's `.count` (Tasks' scheduled count, Settings' `Installed`); a pane whose

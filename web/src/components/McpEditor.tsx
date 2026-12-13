@@ -143,12 +143,7 @@ export function McpEditor({ session }: { session: SessionApi }) {
           <Icon name="plus" /> Add server
         </button>
         <span className="spacer" />
-        <button
-          type="button"
-          className="link"
-          onClick={() => void load()}
-          title="Ask what it serves now"
-        >
+        <button type="button" className="link" onClick={() => void load()}>
           <Icon name="refresh" />
           Refresh servers
         </button>

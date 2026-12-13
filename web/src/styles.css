@@ -2544,7 +2544,7 @@ nav.rail.rail-collapsed {
   justify-content: center;
   gap: var(--space-1_5);
   min-height: var(--control-h);
-  padding: var(--space-1_5) var(--space-3_5);
+  padding: var(--space-1) var(--space-3_5);
   border: none;
   border-radius: var(--radius);
   background: var(--accent);
@@ -5074,7 +5074,7 @@ textarea.mono {
   flex-direction: column;
   gap: 3px;
 }
-/* The floor is --menu-row-h: 36px on a mouse, 44px where a fingertip needs it
+/* The floor is --menu-row-h: 28px on a mouse, 44px where a fingertip needs it
    (restored at the bottom of this file). */
 .menu-row {
   width: 100%;
