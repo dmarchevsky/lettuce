@@ -48,10 +48,12 @@ confirmation is styled, worded and positioned by the app on every platform, incl
 
 ### Requirement: One popover menu owns dismissal and keys
 
-`PopoverMenu` SHALL be the only ⋯ menu shell: anchored to its button and never clipped by a scrolling
-list, closed by Back, Escape or a press outside, focus moved to the first item on open, and
-ArrowUp/ArrowDown/Home/End moving focus between `menuitem`s. No caller SHALL wire its own Escape or
-outside-press listener for a menu.
+`PopoverMenu` SHALL be the only ⋯ menu shell: anchored to its button and never clipped by a
+scrolling list, closed by Back, Escape or a press outside, focus moved to the first item on
+open, and ArrowUp/ArrowDown/Home/End moving focus between `menuitem`s. No caller SHALL wire
+its own Escape or outside-press listener for a menu. A caller SHALL capture its button inside
+the click handler: reading `event.currentTarget` in a deferred state updater hands the shell
+a null anchor.
 
 #### Scenario: The drawer's menu behaves like the rail's
 
@@ -62,6 +64,11 @@ outside-press listener for a menu.
 
 - **WHEN** a ⋯ menu opens from the keyboard
 - **THEN** focus is on its first item and ArrowDown, ArrowUp, Home and End move it between items without leaving the menu
+
+#### Scenario: The toggle keeps the button it was pressed on
+
+- **WHEN** the operator presses an agent's ⋯ in the phone switcher or on the desktop rail, and presses it again to close
+- **THEN** the menu opens anchored to that button, the second press closes it, and the app never blanks
 
 ### Requirement: One segmented control switches views
 

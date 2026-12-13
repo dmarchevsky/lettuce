@@ -318,11 +318,13 @@ export function Switcher({ agents, session, onClose, onNewAgent, onEditAgent }: 
                     aria-haspopup="menu"
                     aria-expanded={agentMenu?.id === agent.id}
                     onClick={(event) => {
+                      // Captured NOW: the updater below runs after the dispatch ends,
+                      // and React has cleared `currentTarget` by then — a null anchor
+                      // makes the menu shell throw during commit and blanks the app.
+                      const button = event.currentTarget;
                       setMenuFor(null);
                       setAgentMenu((current) =>
-                        current?.id === agent.id
-                          ? null
-                          : { id: agent.id, anchor: event.currentTarget },
+                        current?.id === agent.id ? null : { id: agent.id, anchor: button },
                       );
                     }}
                   >
