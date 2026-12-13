@@ -26,6 +26,7 @@
 import type { Context, Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
+import type { WhatsAppLinkIo } from "./link.ts";
 import type { ChannelsIo } from "./service.ts";
 import {
   approvePairing,
