@@ -95,6 +95,7 @@ Other profiles are orthogonal to access:
 | `google` | the Gmail / Calendar / Tasks / Contacts sidecar + Settings → Google Workspace |
 | `search` | SearXNG + `ddg-mcp`, behind the agents' web tools + Settings → Web |
 | `telegram` | the messaging channel gateway + Settings → Telegram |
+| `slack` | the same gateway container, for Slack + Settings → Slack |
 | `codex` | virtual: Settings → Codex workers — the CLI is in every app-server image, the token only decides whether the worker may run |
 | `claude` | virtual: Settings → Claude Code workers, same arrangement |
 | `pi` | virtual: Settings → Remote Pi — agents dispatch coding tasks to a `pi` install on another host over SSH (nothing installs on that host, and the program itself is configurable — `pi-bolt`, an absolute path, plus fixed flags); Tools gives an agent its own folder, command or host |
@@ -735,7 +736,8 @@ own scheduled turn instead, not a cron job.
 
 Needs the `telegram` profile, and is then configured in **Settings →
 Telegram** — the same shape as every other integration: the token makes the
-feature exist, the Settings switch and the bot live on top of it.
+feature exist, the Settings switch and the bot live on top of it. (`slack`
+brings up the same container for [Slack](#slack); one gateway serves both.)
 
 Turn the profile on by adding `telegram` to `COMPOSE_PROFILES` in
 `docker/.env` (or the deploy manager's stack variables), keeping whatever is
@@ -804,6 +806,59 @@ Two honest edges. The bot token lives on the state root, so agents on this
 server can read it — the same documented reach as the `gh` login. And the
 screen cannot see the gateway container itself (nothing in that namespace
 listens for it), so it reports the state, not a health light.
+
+## Slack
+
+Needs the `slack` profile — the same `channel-gateway` container Telegram uses,
+so if you run both, adding either token brings it up and removing both (plus
+`docker compose -f docker/compose.yml --profile slack rm -sf channel-gateway`,
+and the same with `--profile telegram`) is what stops it. Slack is then
+configured in **Settings → Slack**.
+
+Slack talks to us from *its* side: the app opens an outbound Socket Mode
+connection, so this needs no port, no tunnel and no public URL, and nothing in
+the container accepts an incoming connection from Slack.
+
+To create the app in Slack (one app per workspace; the screen models exactly
+one):
+
+1. api.slack.com → *Create New App* → **From a blank app**.
+2. **Socket Mode** on; when asked, create an app-level token with the
+   `connections:write` scope. That is the **app token** (`xapp-…`).
+3. **OAuth & Permissions** → add the bot token scopes you want
+   (`chat:write`, `im:history`, `channels:history` and `groups:history` for the
+   chats the bot should hear, `files:read` / `files:write` if it should see and
+   send files). Install to the workspace: that gives the **bot token**
+   (`xoxb-…`).
+4. Paste both tokens into Settings → Slack, choose which agent the app
+   speaks for, choose who may use it, and save. The gateway reloads within
+   seconds.
+
+Then message the app in Slack. The first direct message opens its own
+conversation with that agent and the chat appears under **Chats**; a channel
+needs an `@mention` unless the app is installed to hear it without one.
+
+**There are no pairing codes.** Telegram mints a code for a stranger and waits
+for you to approve it; Slack does not — an unknown member is simply refused. So
+the setting that matters is **Who may use it**:
+
+- *Everyone in the workspace* — anyone who can find the bot in a workspace of
+  any size can talk to that agent, read what it says back, and use whatever
+  tools it has. Fine for a workspace that is only you and a machine.
+- *Only the member IDs I list* — the member id is Slack → your profile → ⋯ →
+  *Copy member id* (`U…`). Anyone not on the list gets a refusal, not the
+  agent, which is also what a wrong or missing id looks like.
+
+The agent choice is per app, not per chat: every chat that finds this app gets
+its own conversation with that agent. Changing it leaves the chats already
+connected where they are — new ones get the new agent.
+
+Nothing installs by hand: Slack's runtime (`@slack/bolt` and
+`@slack/web-api`) is fetched the first time the gateway starts with an enabled
+Slack app — about ten seconds once, and the app answers after that. Both tokens
+are write-only, like a provider key: the screen shows each token's last four
+characters and never the value, and a save that names no token keeps the pair on
+file.
 
 ## GitHub (WatchPR)
 

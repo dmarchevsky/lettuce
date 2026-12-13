@@ -9,6 +9,7 @@ const ALL_ON: FeatureFlags = {
   pi: true,
   images: true,
   telegram: true,
+  slack: true,
 };
 
 describe("featureEnabled", () => {

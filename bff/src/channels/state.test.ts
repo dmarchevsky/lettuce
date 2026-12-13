@@ -227,10 +227,16 @@ describe("parseRoutes", () => {
   test("a route lists with its enabled flag; one without a chat id does not list", () => {
     expect(toPublicRoute(route)).toEqual({
       chatId: "-1001234",
+      threadId: null,
       agentId: "agent_1",
       conversationId: "conv_1",
       enabled: true,
     });
+    // A thread is a row of its own: upstream keys the route by the pair, so the
+    // pair is what the summary has to carry back.
+    expect(toPublicRoute({ ...route, threadId: "1758300000.000100" })?.threadId).toBe(
+      "1758300000.000100",
+    );
     expect(toPublicRoute({ agentId: "agent_1" })).toBeNull();
     expect(toPublicRoute({ ...route, enabled: false })?.enabled).toBe(false);
   });
@@ -350,7 +356,7 @@ describe("readChannelFiles", () => {
 
   test("three state files read one at a time answer even when a concurrent read would be refused", async () => {
     const capped = cappedReadIo(files);
-    const state = await readChannelFiles(capped.io);
+    const state = await readChannelFiles(capped.io, "telegram");
     // The whole point: at no moment were two of them in flight. (Read off the object,
     // not destructured: `peak` is a getter and would freeze at its pre-read value.)
     expect(capped.peak).toBe(1);
@@ -359,9 +365,9 @@ describe("readChannelFiles", () => {
     expect(state.routes).toHaveLength(1);
     expect(state.pairing).toEqual({ pending: [], approved: [] });
     // The raw texts ride along: the write path needs them to refuse a torn file.
-    expect(state.raw.accounts).toBe(files[TELEGRAM_ACCOUNTS_PATH]);
-    expect(state.raw.routing).toBe(files[TELEGRAM_ROUTING_PATH]);
-    expect(state.raw.pairing).toBe(files[TELEGRAM_PAIRING_PATH]);
+    expect(state.raw.accounts).toBe(files[TELEGRAM_ACCOUNTS_PATH] ?? null);
+    expect(state.raw.routing).toBe(files[TELEGRAM_ROUTING_PATH] ?? null);
+    expect(state.raw.pairing).toBe(files[TELEGRAM_PAIRING_PATH] ?? null);
     expect(capped.order).toEqual([
       TELEGRAM_ACCOUNTS_PATH,
       TELEGRAM_ROUTING_PATH,
@@ -371,7 +377,7 @@ describe("readChannelFiles", () => {
 
   test("an empty state dir is three nulls, not a throw", async () => {
     const { io } = cappedReadIo({});
-    const state = await readChannelFiles(io);
+    const state = await readChannelFiles(io, "telegram");
     expect(state.raw).toEqual({ accounts: null, routing: null, pairing: null });
     expect(state.accounts).toEqual([]);
     expect(state.routes).toEqual([]);

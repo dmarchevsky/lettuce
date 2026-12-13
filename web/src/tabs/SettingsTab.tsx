@@ -12,6 +12,7 @@ import { ProvidersSection } from "../components/ProvidersSection.tsx";
 import { Segmented } from "../components/Segmented.tsx";
 import { SignInSection } from "../components/SignInSection.tsx";
 import { GlobalSkills } from "../components/SkillsSections.tsx";
+import { SlackSection } from "../components/SlackSection.tsx";
 import { TelegramSection } from "../components/TelegramSection.tsx";
 import { WebToolsSection } from "../components/WebToolsSection.tsx";
 import type { FeatureFlags } from "../lib/features.ts";
@@ -97,6 +98,7 @@ export function SettingsPane({
     claude: () => <ClaudeSection />,
     pi: () => <PiSection />,
     telegram: () => <TelegramSection session={session} />,
+    slack: () => <SlackSection session={session} />,
     skills: () => (
       <GlobalSkills session={session} agentId={agentId} cwd={cwd} version={skillsVersion} />
     ),

@@ -56,7 +56,7 @@ import {
 } from "./auth/session-cookie.ts";
 import { SessionEpoch } from "./auth/session-epoch.ts";
 import { GoogleSignIn, registerGoogleSignInRoutes } from "./auth/signin-google.ts";
-import { registerTelegramRoutes } from "./channels/routes.ts";
+import { registerChannelRoutes } from "./channels/routes.ts";
 import { registerClaudeRoutes } from "./claude/routes.ts";
 import { type ClaudeFileIo, reapplyClaudeSettings } from "./claude/service.ts";
 import { AGENT_POLICY_MOD_PATH, renderAgentPolicyMod } from "./codex/policy-mod.ts";
@@ -1821,9 +1821,9 @@ registerCodexRoutes(app, {
   io: codexIo,
 });
 
-// Settings → Telegram: the bot account, routes and pairing, edited straight
-// in the gateway's own state files — see `channels/state.ts` for why the BFF,
-// not the protocol, touches them.
+// Settings → Telegram and Settings → Slack: a channel's account, routes and pairing,
+// edited straight in the gateway's own state files — see `channels/state.ts` for why
+// the BFF, not the protocol, touches them.
 /**
  * The human names of a bound pair, for the pairing notice Telegram gets.
  * Best effort over the one permanent connection (the same internal round
@@ -1867,9 +1867,14 @@ function oneLine(value: string | null | undefined, max: number): string | null {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-registerTelegramRoutes(app, {
+// Settings → Telegram and Settings → Slack: the bot accounts, routes and pairing, edited
+// straight in the gateway's own state files — see `channels/state.ts` for why the BFF,
+// not the browser, touches them. Per-channel gating lives in the routes: neither
+// profile token means no gateway, and one token means only that channel.
+registerChannelRoutes(app, {
   isReady: () => upstream.isReady(),
-  telegramEnabled: config.features.telegram,
+  channelEnabled: (channel) =>
+    channel === "telegram" ? config.features.telegram : config.features.slack,
   io: codexIo,
   bindingNames: telegramBindingNames,
   log,

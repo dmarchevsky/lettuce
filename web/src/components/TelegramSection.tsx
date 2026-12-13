@@ -22,7 +22,9 @@ import { toast } from "./Toast.tsx";
 
 /**
  * Settings → Telegram: the bot, its pairings and its chat routes
- * (bff/src/channels/). Everything here writes the gateway's own state files —
+ * (bff/src/channels/). Its own section, gated on the `telegram` token alone; the
+ * pane is titled with the channel, so no group repeats it and the bound chats are
+ * simply **Chats**. Everything here writes the gateway's own state files —
  * `letta channels` on the host remains the fallback, never the front door.
  *
  * The two lists that bind chats to conversations pick from the live app-server
@@ -119,10 +121,15 @@ export function TelegramSection({ session }: { session: SessionApi }) {
   const conversationLabel = (route: {
     agentId: string | null;
     conversationId: string | null;
+    threadId?: string | null;
   }): string => {
     const list = route.agentId ? conversations[route.agentId] : undefined;
     const found = list?.find((conversation) => conversation.id === route.conversationId);
-    return found ? found.summary : (route.conversationId ?? "—");
+    const base = found ? found.summary : (route.conversationId ?? "—");
+    // A topics group routes one chat by chat *and* topic, so a row that says only
+    // the chat id is several rows saying the same thing; the topic id is the one
+    // thing that tells them apart.
+    return route.threadId ? `${base} · topic ${route.threadId}` : base;
   };
 
   const save = () => {
@@ -201,15 +208,16 @@ export function TelegramSection({ session }: { session: SessionApi }) {
           above the groups rather than a sentence between the switch and the fields. */}
       {account ? (
         <p className="pane-status" role="status">
-          Running with bot token <span className="mono">••••{account.tokenTail ?? "?"}</span> —
-          saved to the gateway&apos;s state, where agents on this server can read it. Changes apply
-          when the gateway reloads; this page cannot see the gateway itself.
+          {account.enabled ? "Running" : "Saved"} with bot token{" "}
+          <span className="mono">••••{account.tokenTail ?? "?"}</span>
+          {account.enabled
+            ? " — saved to the gateway's state, where agents on this server can read it. Changes apply when the gateway reloads; this page cannot see the gateway itself."
+            : ", but the switch below is off — as far as this page can tell nothing is listening, and every chat stays paired for when it is on again."}
         </p>
       ) : null}
 
       {account ? (
         <section className="pane-section">
-          <p className="pane-section-title">Channel</p>
           <p className="section-copy">
             Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent,
             and the agent can reply with its <code>MessageChannel</code> tool — cron digests and
@@ -389,10 +397,12 @@ export function TelegramSection({ session }: { session: SessionApi }) {
             Chats<span className="count">{status.routes.length}</span>
           </p>
           {/* A bound chat is an object with one verb, so it is the divided object row the
-              MCP list uses — not a plate, which would sit undivided among ruled rows. */}
+              MCP list uses — not a plate, which would sit undivided among ruled rows. A
+              topics group routes one chat by chat *and* topic, so the row is that pair and
+              Remove is the row's verb alone — the same rule the Slack block follows. */}
           <ul className="list">
             {status.routes.map((route) => (
-              <li key={`${route.chatId}`}>
+              <li key={`${route.chatId}|${route.threadId ?? ""}`}>
                 <div className="row static">
                   <span className="grow-text">
                     <strong>
@@ -409,7 +419,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
                     disabled={busy}
                     onClick={() =>
                       void act(
-                        () => removeTelegramRoute(route.chatId),
+                        () => removeTelegramRoute(route.chatId, route.threadId),
                         "Unbound — messages from that chat stop reaching the agent.",
                       )
                     }
@@ -422,6 +432,12 @@ export function TelegramSection({ session }: { session: SessionApi }) {
           </ul>
         </section>
       ) : null}
+
+      <p className="section-copy">
+        This section is offered only when the <code>telegram</code> compose token is on. What you
+        save writes the gateway&apos;s own state files, so <code>letta channels</code> inside the
+        gateway container and this screen are the same truth.
+      </p>
     </>
   );
 }

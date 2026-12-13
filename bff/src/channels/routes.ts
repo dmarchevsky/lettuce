@@ -1,21 +1,26 @@
 /**
- * Settings → Telegram. The state files themselves are explained in `state.ts`;
- * these five routes gate them by the `telegram` compose-profile token — the
- * one that creates the `channel-gateway` container, so without it there is no
- * bot to configure — and by a live app-server, because the io goes through the
- * app-server file channel.
+ * Settings → Telegram and Settings → Slack: one route family per channel, addressed
+ * by the id in the path. The state files themselves are explained in `state.ts`;
+ * these routes gate them by the compose-profile token of the channel a request
+ * names — the token that makes that channel's bot exist — and by a live
+ * app-server, because the io goes through the app-server file channel.
  *
- * What applies live and what does not: routes and pairing approvals are
- * re-read by the gateway per inbound message, so approve/remove need nothing;
- * account changes (token, `enabled`) are read only at gateway startup, so
- * they apply when the supervise wrapper restarts it on the file change
+ * One segment carries both channels (`/api/channels/slack`, `/api/channels/telegram`)
+ * because the gateway is one process and the screen is one section: a per-channel
+ * module would be two copies of the same five handlers, and the copy is where the
+ * gating would drift.
+ *
+ * What applies live and what does not: routes and pairing approvals are re-read by
+ * the gateway per inbound message, so approve/remove need nothing; account changes
+ * (tokens, `enabled`, the Slack app's agent) are applied when the supervise
+ * wrapper restarts the gateway on the file change
  * (docker/channel-gateway-supervise.sh).
  *
- * The session check is not here on purpose: `index.ts` gates every `/api/*`
- * route with `requireSession` before registering these.
+ * The session check is not here on purpose: `index.ts` gates every `/api/*` route
+ * with `requireSession` before registering these.
  */
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import type { ChannelsIo } from "./service.ts";
@@ -24,18 +29,20 @@ import {
   dropPending,
   dropRoutes,
   InvalidTelegramRequestError,
-  loadTelegramStatus,
+  loadChannelStatus,
   notifyPairingApproved,
   type PairingBindingNames,
+  saveSlackAccount,
   saveTelegramAccount,
   TelegramPairingNotFoundError,
 } from "./service.ts";
+import { type ChannelId, isChannelId } from "./state.ts";
 
-export interface TelegramRouteDeps {
+export interface ChannelRouteDeps {
   /** The one upstream connection: the file channel dies with it. */
   isReady: () => boolean;
-  /** The `telegram` compose-profile token — no gateway container, no channel. */
-  telegramEnabled: boolean;
+  /** The compose-profile token of one channel — no gateway bot, no channel. */
+  channelEnabled: (channel: ChannelId) => boolean;
   io: ChannelsIo;
   /** Injected in tests; the real Bot API call is the global fetch. */
   send?: typeof fetch;
@@ -45,30 +52,50 @@ export interface TelegramRouteDeps {
   bindingNames?: (agentId: string, conversationId: string) => Promise<PairingBindingNames>;
 }
 
-export function registerTelegramRoutes<Env extends RouteEnv>(
-  app: Hono<Env>,
-  deps: TelegramRouteDeps,
-): void {
-  const { isReady, telegramEnabled, io, send = fetch, bindingNames, log } = deps;
+const LABELS: Record<ChannelId, string> = { telegram: "Telegram", slack: "Slack" };
 
-  app.get("/api/channels/telegram", async (c) => {
-    if (!telegramEnabled) return c.text("Telegram is off: COMPOSE_PROFILES", 404);
-    if (!isReady()) return c.text("App-server is not connected", 503);
+type Gate = { channel: ChannelId } | { error: Response };
+
+export function registerChannelRoutes<Env extends RouteEnv>(
+  app: Hono<Env>,
+  deps: ChannelRouteDeps,
+): void {
+  const { isReady, channelEnabled, io, send = fetch, bindingNames, log } = deps;
+
+  /**
+   * The order is the answer: an unknown channel id is not this app's channel, an
+   * off one never touches a file, and a dead upstream connection is 503 rather
+   * than a 502 from the first read.
+   */
+  const gate = (c: Context<Env>, raw: string | undefined): Gate => {
+    if (!isChannelId(raw)) return { error: c.text("No such channel", 404) };
+    if (!channelEnabled(raw))
+      return { error: c.text(`${LABELS[raw]} is off: COMPOSE_PROFILES`, 404) };
+    if (!isReady()) return { error: c.text("App-server is not connected", 503) };
+    return { channel: raw };
+  };
+
+  app.get("/api/channels/:channel", async (c) => {
+    const g = gate(c, c.req.param("channel"));
+    if ("error" in g) return g.error;
     try {
-      return c.json(await loadTelegramStatus(io));
+      return c.json(await loadChannelStatus(io, g.channel));
     } catch (error) {
       return c.text(errorMessage(error), 502);
     }
   });
 
-  app.put("/api/channels/telegram/account", async (c) => {
-    if (!telegramEnabled) return c.text("Telegram is off: COMPOSE_PROFILES", 404);
-    if (!isReady()) return c.text("App-server is not connected", 503);
+  app.put("/api/channels/:channel/account", async (c) => {
+    const g = gate(c, c.req.param("channel"));
+    if ("error" in g) return g.error;
     const body = await c.req.json().catch(() => null);
     try {
-      const account = await saveTelegramAccount(io, body);
-      // The account summary only — the bot token is write-only and never
-      // leaves the BFF, not even to this session.
+      // The account summary only — a token is write-only and never leaves the
+      // BFF, not even to this session.
+      const account =
+        g.channel === "telegram"
+          ? await saveTelegramAccount(io, body)
+          : await saveSlackAccount(io, body);
       return c.json({ account });
     } catch (error) {
       if (error instanceof InvalidTelegramRequestError) return c.text(error.message, 400);
@@ -76,9 +103,12 @@ export function registerTelegramRoutes<Env extends RouteEnv>(
     }
   });
 
-  app.post("/api/channels/telegram/pairings/approve", async (c) => {
-    if (!telegramEnabled) return c.text("Telegram is off: COMPOSE_PROFILES", 404);
-    if (!isReady()) return c.text("App-server is not connected", 503);
+  app.post("/api/channels/:channel/pairings/approve", async (c) => {
+    const g = gate(c, c.req.param("channel"));
+    if ("error" in g) return g.error;
+    // Not a missing form: upstream gives Slack no pairing at all, so there is
+    // nothing pending to approve and no notice to send.
+    if (g.channel !== "telegram") return c.text("Slack has no pairing codes", 404);
     const body = await c.req.json().catch(() => null);
     try {
       const result = await approvePairing(io, body);
@@ -104,9 +134,10 @@ export function registerTelegramRoutes<Env extends RouteEnv>(
 
   // Ignore a pending pairing. The code arrives as a query param: DELETE
   // bodies are not a thing browsers send reliably.
-  app.delete("/api/channels/telegram/pairings", async (c) => {
-    if (!telegramEnabled) return c.text("Telegram is off: COMPOSE_PROFILES", 404);
-    if (!isReady()) return c.text("App-server is not connected", 503);
+  app.delete("/api/channels/:channel/pairings", async (c) => {
+    const g = gate(c, c.req.param("channel"));
+    if ("error" in g) return g.error;
+    if (g.channel !== "telegram") return c.text("Slack has no pairing codes", 404);
     const code = c.req.query("code")?.trim() ?? "";
     if (!code) return c.text("code is required", 400);
     try {
@@ -118,13 +149,16 @@ export function registerTelegramRoutes<Env extends RouteEnv>(
     }
   });
 
-  app.delete("/api/channels/telegram/routes", async (c) => {
-    if (!telegramEnabled) return c.text("Telegram is off: COMPOSE_PROFILES", 404);
-    if (!isReady()) return c.text("App-server is not connected", 503);
+  app.delete("/api/channels/:channel/routes", async (c) => {
+    const g = gate(c, c.req.param("channel"));
+    if ("error" in g) return g.error;
     const chatId = c.req.query("chatId")?.trim() ?? "";
     if (!chatId) return c.text("chatId is required", 400);
+    // Optional, because a thread is a row of its own: without it the whole chat
+    // goes, with it only that thread's conversation does.
+    const threadId = c.req.query("threadId")?.trim() || null;
     try {
-      return (await dropRoutes(io, chatId))
+      return (await dropRoutes(io, g.channel, chatId, threadId))
         ? c.json({ dropped: true })
         : c.text("No route for this chat", 404);
     } catch (error) {

@@ -140,7 +140,15 @@ test("the running token is the status line", async () => {
   const status: TelegramStatus = {
     configured: true,
     account: account(),
-    routes: [{ chatId: "55123", agentId: "agent-1", conversationId: "conv-1", enabled: true }],
+    routes: [
+      {
+        chatId: "55123",
+        threadId: null,
+        agentId: "agent-1",
+        conversationId: "conv-1",
+        enabled: true,
+      },
+    ],
     pending: [
       { code: "K7QF", senderId: "u-1", senderName: "Dima", chatId: "55123", expiresAt: null },
     ],
@@ -164,13 +172,14 @@ test("the running token is the status line", async () => {
   expect(flow.indexOf(line as HTMLElement)).toBe(0);
   expect(line?.parentElement).toBe(handle.el);
 
-  // Four named groups, each list titled with its own count, and nothing headed the
-  // old way anywhere in the section.
+  // Three named groups, each list titled with its own count, and nothing headed the
+  // old way anywhere in the section. The pane is titled `Telegram`, so the opening
+  // group — the switch and what the bot is running with — carries no title of its own.
   const titles = handle.all(".pane-section-title").map((el) => {
     const count = el.querySelector(".count")?.textContent ?? "";
     return (el.textContent ?? "").replace(count, "").trim();
   });
-  expect(titles).toEqual(["Channel", "Bot settings", "Pending pairings", "Chats"]);
+  expect(titles).toEqual(["Bot settings", "Pending pairings", "Chats"]);
   expect(handle.all(".section-note").length).toBe(0);
   expect(handle.all(".muted.small.pad").length).toBe(0);
   const counts = handle.all(".pane-section-title .count").map((el) => ({
@@ -182,6 +191,13 @@ test("the running token is the status line", async () => {
     { group: "Chats", count: "1" },
   ]);
 
+  // The pane is titled `Telegram`, so the opening group has no title of its own and the
+  // section closes with the sentence about what a save writes and which token offers it.
+  const opener = handle.all(".pane-section")[0] as HTMLElement;
+  expect(opener.querySelector(".pane-section-title")).toBeNull();
+  const tail = handle.all(".section-copy").at(-1) as HTMLElement | undefined;
+  expect(tail?.textContent).toContain("offered only when the telegram compose token is on");
+
   handle.unmount();
 });
 
@@ -189,11 +205,7 @@ test("the channel prose names an agent only when the account has one", async () 
   // A bot paired from this screen has no display name — the save writes a token and a
   // policy and nothing else — so the sentence about the bound agent must not be said.
   const nameless = await setup(account({ displayName: null }));
-  const channel = nameless.handle
-    .all(".pane-section")
-    .find((el) =>
-      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
-    ) as HTMLElement;
+  const channel = nameless.handle.all(".pane-section")[0] as HTMLElement;
   const copy = (channel.querySelector(".section-copy")?.textContent ?? "").trim();
   expect(copy.endsWith("notifications included.")).toBe(true);
   expect(copy).not.toContain("One bot");
@@ -201,12 +213,19 @@ test("the channel prose names an agent only when the account has one", async () 
 
   // With a name, the sentence is said, and names the agent.
   const named = await setup(account({ displayName: "Lettuce" }));
-  const namedChannel = named.handle
-    .all(".pane-section")
-    .find((el) =>
-      (el.querySelector(".pane-section-title")?.textContent ?? "").includes("Channel"),
-    ) as HTMLElement;
+  const namedChannel = named.handle.all(".pane-section")[0] as HTMLElement;
   const namedCopy = (namedChannel.querySelector(".section-copy")?.textContent ?? "").trim();
   expect(namedCopy).toContain("One bot, Lettuce.");
   named.handle.unmount();
+});
+
+test("a bot the switch has turned off is reported as saved, not running", async () => {
+  // The report above the groups and the switch inside them cannot disagree: with the
+  // bot off the line says what is stored and says plainly that nothing is listening.
+  const off = await setup(account({ enabled: false }));
+  const line = off.handle.find(".pane-status");
+  expect(line?.textContent).toContain("Saved with bot token ••••8f2a");
+  expect(line?.textContent).not.toContain("Running with");
+  expect(line?.textContent).toContain("nothing is listening");
+  off.handle.unmount();
 });

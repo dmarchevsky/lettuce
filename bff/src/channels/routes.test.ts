@@ -7,7 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { registerTelegramRoutes } from "./routes.ts";
+import { registerChannelRoutes } from "./routes.ts";
 import { type ChannelsIo, notifyPairingApproved, pairingOutcomeText } from "./service.ts";
 import { TELEGRAM_ACCOUNTS_PATH, TELEGRAM_PAIRING_PATH, TELEGRAM_ROUTING_PATH } from "./state.ts";
 
@@ -93,6 +93,8 @@ function setup(
   options: {
     files?: Record<string, unknown>;
     enabled?: boolean;
+    /** Whether the `slack` token is on for this deployment. */
+    slackEnabled?: boolean;
     ready?: boolean;
     /** The Bot API call; default throws so no test can ever reach the network. */
     send?: typeof fetch;
@@ -115,9 +117,10 @@ function setup(
     },
   };
   const app = new Hono<TestEnv>();
-  registerTelegramRoutes(app, {
+  registerChannelRoutes(app, {
     isReady: () => options.ready ?? true,
-    telegramEnabled: options.enabled ?? true,
+    channelEnabled: (channel) =>
+      channel === "telegram" ? (options.enabled ?? true) : (options.slackEnabled ?? true),
     io,
     send:
       options.send ??
@@ -196,8 +199,20 @@ describe("GET /api/channels/telegram", () => {
       updatedAt: "2026-09-01T10:00:00.000Z",
     });
     expect(json.routes).toEqual([
-      { chatId: "555111", agentId: "agent_old", conversationId: "conv_old", enabled: true },
-      { chatId: "777222", agentId: "agent_a", conversationId: "conv_a", enabled: false },
+      {
+        chatId: "555111",
+        threadId: null,
+        agentId: "agent_old",
+        conversationId: "conv_old",
+        enabled: true,
+      },
+      {
+        chatId: "777222",
+        threadId: null,
+        agentId: "agent_a",
+        conversationId: "conv_a",
+        enabled: false,
+      },
     ]);
     // Only the unexpired pending is listed.
     expect(json.pending).toEqual([
@@ -425,6 +440,7 @@ describe("POST /api/channels/telegram/pairings/approve", () => {
     expect(await response.json()).toEqual({
       route: {
         chatId: "555111",
+        threadId: null,
         agentId: "agent_home",
         conversationId: "conv_home",
         enabled: true,
@@ -753,9 +769,9 @@ describe("upstream read capacity", () => {
       },
     };
     const app = new Hono<TestEnv>();
-    registerTelegramRoutes(app, {
+    registerChannelRoutes(app, {
       isReady: () => true,
-      telegramEnabled: true,
+      channelEnabled: () => true,
       io,
       send: (async () => {
         throw new Error("no network in tests");

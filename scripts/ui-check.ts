@@ -1843,12 +1843,15 @@ try {
       ...(featureOn(features, "codex") ? ["Codex"] : []),
       ...(featureOn(features, "claude") ? ["Claude"] : []),
       ...(featureOn(features, "pi") ? ["Remote Pi"] : []),
-      ...(featureOn(features, "telegram") ? ["Telegram"] : []),
+      // Tools ends at Skills: the channels are their own group now, and the phone's
+      // flat chips follow the group order, so they come after it.
       "Skills",
+      ...(featureOn(features, "telegram") ? ["Telegram"] : []),
+      ...(featureOn(features, "slack") ? ["Slack"] : []),
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
       "Sign-in",
-      "Push",
+      "Notifications",
       "About",
     ];
     check(
@@ -3193,8 +3196,10 @@ try {
       ...(featureOn(desktopFeatures, "codex") ? ["Codex workers"] : []),
       ...(featureOn(desktopFeatures, "claude") ? ["Claude Code workers"] : []),
       ...(featureOn(desktopFeatures, "pi") ? ["Remote Pi"] : []),
-      ...(featureOn(desktopFeatures, "telegram") ? ["Telegram"] : []),
+      // Tools ends at Global skills; the two channel rows sit under their own header.
       "Global skills",
+      ...(featureOn(desktopFeatures, "telegram") ? ["Telegram"] : []),
+      ...(featureOn(desktopFeatures, "slack") ? ["Slack"] : []),
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
       "Sign-in",
@@ -3213,13 +3218,27 @@ try {
       "the rail marks the open section, and only the open section",
       (await page.locator("nav.rail.rail-settings .rail-section.active").count()) === 1,
     );
-    const groupWords = (
-      await page.locator("nav.rail.rail-settings .rail-group-label").allInnerTexts()
-    ).map((t) => t.trim());
+    // What "a word the column can fit" means is measured, not counted: a header that
+    // wrapped to a second line is the same failure a cut-off word is, and a character
+    // budget would have failed `Channels` for being long while fitting it anyway.
+    const groupFit = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("nav.rail.rail-settings .rail-group-label")].map(
+        (el) => {
+          const cs = getComputedStyle(el);
+          const lh = parseFloat(cs.lineHeight);
+          const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+          return {
+            word: (el.textContent ?? "").trim(),
+            oneLine: !Number.isNaN(lh) && el.offsetHeight <= pad + Math.round(lh * 1.6),
+            fits: el.scrollWidth <= el.clientWidth + 1,
+          };
+        },
+      ),
+    );
     check(
       "the sections are grouped under words the column can fit",
-      groupWords.length >= 2 && groupWords.every((word) => word.length <= 6),
-      groupWords,
+      groupFit.length >= 2 && groupFit.every((g) => g.oneLine && g.fits),
+      groupFit,
     );
     // The wider column exists to keep every row ONE line: a section name that
     // wrapped, or got cut to an ellipsis, is the old square column coming back by
@@ -3301,23 +3320,28 @@ try {
       );
     }
 
-    if (featureOn(desktopFeatures, "telegram")) {
-      // Same for Telegram (GET /api/channels/telegram): the form means the route
-      // answered. Which half of the form depends on stored state, so assert
-      // either heading rather than assume an unconfigured container.
-      await openSection("Telegram");
-      const telegramText = await page.locator(".settings-pane").innerText();
+    for (const [token, word, probe, configured] of [
+      ["telegram", "Telegram", /connect a bot/i, /bot settings/i],
+      ["slack", "Slack", /connect a slack app/i, /app settings/i],
+    ] as const) {
+      if (!featureOn(desktopFeatures, token)) continue;
+      // Each channel is its own section (GET /api/channels/<channel>): a form on screen
+      // means its route answered. Which of the two texts is there is stored state — a
+      // configured channel shows its own settings group, an unconfigured one the connect
+      // copy — so exactly those two prove the load. A looser word would pass on an error
+      // line anywhere in the pane.
+      await openSection(word);
+      const channelText = await page.locator(".settings-pane").innerText();
       check(
-        "telegram section loads its state",
-        // Group titles render uppercased, so this compares rendered text case-insensitively.
-        /connect a bot/i.test(telegramText) || /bot settings/i.test(telegramText),
-        telegramText,
+        `the ${word.toLowerCase()} section loads its state`,
+        probe.test(channelText) || configured.test(channelText),
+        channelText,
       );
     }
 
     // Google loads its status from the BFF (GET /api/google) — but only when
     // the compose token is on: with `google` off, the section is not in the
-    // rail at all, exactly like the Telegram block above.
+    // rail at all, exactly like the two channel sections above.
     if (featureOn(desktopFeatures, "google")) {
       await openSection("Google Workspace");
       const googleText = await page.locator(".settings-pane").innerText();
@@ -4292,6 +4316,31 @@ try {
       );
     }
     check("the param is stripped", !page.url().includes("settings="), page.url());
+    // The channels ride under a header of their own, so a channel's deep link must land
+    // in the row **under `Channels`** — the header is a heading over the offered rows and
+    // disappears with them, which is what makes the assertion worth a click.
+    const chan = featureOn(linkFeatures, "telegram")
+      ? "telegram"
+      : featureOn(linkFeatures, "slack")
+        ? "slack"
+        : null;
+    if (chan) {
+      await page.goto(`${ORIGIN}/?settings=${chan}`, { waitUntil: "networkidle" });
+      await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
+      const under = await page
+        .locator('.rail-group:has(.rail-group-label:text-is("Channels")) .rail-section.active')
+        .count();
+      check(
+        `?settings=${chan} opens the channel under the Channels header`,
+        under === 1,
+        `active rows under Channels: ${under}`,
+      );
+      check(
+        "and the pane is titled for the channel, not the header",
+        ["Telegram", "Slack"].includes((await page.locator(".pane-title").innerText()).trim()),
+        await page.locator(".pane-title").innerText(),
+      );
+    }
     await page.close();
   }
 

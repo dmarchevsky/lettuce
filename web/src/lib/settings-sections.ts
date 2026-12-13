@@ -11,6 +11,9 @@ import { defaultStorage, readStored } from "./storage.ts";
  * has to be a word the column can fit. `label` is the full name the pane's own title
  * uses; `short` is the one word both rails show — the phone's chip and the desktop's
  * section cell are the same list at the same size, so they get the same word.
+ *
+ * A group label is a heading over rows, never a gate: `visibleGroups` filters rows by
+ * their own token and then drops a group left with nothing under it.
  */
 export type GlobalSection =
   | "providers"
@@ -22,6 +25,7 @@ export type GlobalSection =
   | "claude"
   | "pi"
   | "telegram"
+  | "slack"
   | "skills"
   | "access"
   | "signin"
@@ -63,8 +67,18 @@ export const GLOBAL_SECTION_GROUPS: { label: string; sections: SectionInfo[] }[]
         icon: "terminal",
       },
       { id: "pi", label: "Remote Pi", short: "Remote Pi", icon: "terminal" },
-      { id: "telegram", label: "Telegram", short: "Telegram", icon: "send" },
       { id: "skills", label: "Global skills", short: "Skills", icon: "memory" },
+    ],
+  },
+  {
+    // The channels share a header because they are one kind of thing — a chat platform the
+    // agent answers from — and the header costs nothing to grow: the next channel is a row
+    // here. It is a heading and not a gate: each row rides its own token, and `visibleGroups`
+    // drops the header when neither channel is offered.
+    label: "Channels",
+    sections: [
+      { id: "telegram", label: "Telegram", short: "Telegram", icon: "send" },
+      { id: "slack", label: "Slack", short: "Slack", icon: "chats" },
     ],
   },
   {
@@ -95,7 +109,11 @@ export function globalSectionInfo(id: GlobalSection): SectionInfo | undefined {
   return GLOBAL_SECTIONS.find((section) => section.id === id);
 }
 
-/** The profile token each gated section rides on; the rest are always visible. */
+/**
+ * The profile token each gated section rides on; the rest are always visible. One
+ * token per section, which is why Telegram and Slack are two sections: a channel
+ * with no token has nothing to configure, so its section is simply not offered.
+ */
 const SECTION_FEATURE: Partial<Record<GlobalSection, FeatureName>> = {
   web: "web",
   images: "images",
@@ -104,6 +122,7 @@ const SECTION_FEATURE: Partial<Record<GlobalSection, FeatureName>> = {
   claude: "claude",
   pi: "pi",
   telegram: "telegram",
+  slack: "slack",
 };
 
 /**

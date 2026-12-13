@@ -106,13 +106,13 @@ named volumes (copies, verifies, never deletes — memfs history is the only rec
 ### Compose profiles are the one feature list
 
 `COMPOSE_PROFILES` decides what the app offers, not what the image holds. Sidecars are opt-in: `google-mcp`
-→ `google`, `searxng` + `ddg-mcp` → `search`, `channel-gateway` → `telegram` (`lettuce-telegram-channels`),
-`cloudflared` → `cloudflared`. Prod runs `COMPOSE_PROFILES=cloudflared,google,search,codex,claude,images`.
+→ `google`, `searxng` + `ddg-mcp` → `search`, `channel-gateway` → `telegram` **or** `slack` (either token,
+one container: `lettuce-channels`), `cloudflared` → `cloudflared`. Prod runs `COMPOSE_PROFILES=cloudflared,google,search,codex,claude,images`.
 Nothing `depends_on` a sidecar; dropping the profile is the off switch, removal is
 `--profile <p> rm -sf …`. **Virtual tokens** start nothing: `codex`, `claude` (both CLIs are in every image;
 `lettuce-coding-workers`), `pi` (Remote Pi), `images`. Tokens match as exact comma-delimited entries
 (`bff/src/config.ts` `hasProfile`); `LETTA_MODE` carries the list to the BFF; `config.features`: `web`⇐`search`,
-and `google`, `codex`, `claude`, `pi`, `images`, `telegram` each ⇐ its own token.
+and `google`, `codex`, `claude`, `pi`, `images`, `telegram`, `slack` each ⇐ its own token.
 - **Effective-enabled = token AND the stored Settings switch** (Telegram: AND a configured account), applied
   at every availability decision. Token off → that feature's Settings and routes answer 404, `web/` hides
   its sections from `features` in `/api/status` (absent = all on), and codex/claude's connect-time reapply
@@ -127,7 +127,7 @@ files and traps.
 
 | You are touching | Read the skill |
 |---|---|
-| `channel-gateway`, Telegram pairing, compose profiles for channels | `lettuce-telegram-channels` |
+| `channel-gateway`, Telegram pairing, the Slack app's agent binding, compose profiles for channels | `lettuce-channels` |
 | `bff/src/mcp/`, `bff/src/mcp-bridge/`, `bff/src/internal-tools/`, Settings → MCP / Web search | `lettuce-mcp-and-mods` |
 | `bff/src/skills/`, `docker/agent-skills/`, Settings → Global skills, `skill_enable` | `lettuce-skill-discovery` |
 | `docker/codex/`, `bff/src/codex/`, `bff/src/claude/`, Settings → Codex / Claude Code workers | `lettuce-coding-workers` |

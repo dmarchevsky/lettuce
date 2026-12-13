@@ -308,9 +308,11 @@ const FIXTURE = {
     },
   },
   http: {
-    // The fixture hands out a pairing code that expires five minutes after *its* process
-    // started, so the minute count it prints would differ between two runs a minute apart.
-    // Fixed here, because a generated file cannot be allowed to differ between runs.
+    // The Telegram specimen's one non-deterministic line: a pending pairing prints how long
+    // its code has left, which the built-in fixture stamps off the *server's* clock while
+    // every captured page runs a frozen one. So the override restamps it against `NOW`; the
+    // route's account and chats stay the built-in fixture's, because `--fixture` merges one
+    // level deep.
     "/api/channels/telegram": {
       pending: [
         {
@@ -484,8 +486,12 @@ interface Specimen {
   run: (page: Page) => Promise<string>;
 }
 
-/** Two generated sections, because one was taller than anything a mockup tool can render. */
-type Part = "transcript" | "panes" | "touch";
+/**
+ * The generated sections, one per part. More than one because a section taller than
+ * `RENDER_CEILING` cannot be rendered by any mockup tool in this repo, and one Settings
+ * section more than fits under it — the ceiling is a real split, asserted at write time.
+ */
+type Part = "transcript" | "panes" | "settings" | "touch";
 
 interface Scene {
   id: string;
@@ -689,26 +695,39 @@ const scenes: Scene[] = [
       },
     ],
   },
-  ...["pi", "claude", "telegram", "images", "about"].map((section): Scene => {
-    const titles: Record<string, [string, string]> = {
+  ...["pi", "claude", "telegram", "slack", "images", "about"].map((section): Scene => {
+    // Title, caption, and (optionally) the component whose markup the capture is; a
+    // section that does not name one is the tab's own body.
+    const titles: Record<string, [string, string, string?]> = {
       pi: ["Settings: Remote Pi", "the host, the key, and what an agent may hand off there"],
       claude: [
         "Settings: Claude Code workers",
         "the worker's endpoint and model, and what is stored for it",
       ],
-      telegram: ["Settings: Telegram", "a paired account and a pairing waiting to be finished"],
+      telegram: [
+        "Settings: Telegram",
+        "a running bot with a pairing still waiting for its code, and two chats bound — one a topic " +
+          "of a group, so its row names the topic Remove unbinds alone",
+        "web/src/components/TelegramSection.tsx",
+      ],
+      slack: [
+        "Settings: Slack",
+        "the two token tails, the agent this app speaks for, the member list `open` hides, and two " +
+          "chats — one a thread, which is a row of its own because upstream gives it its own conversation",
+        "web/src/components/SlackSection.tsx",
+      ],
       images: ["Settings: Image generation", "the drawing endpoint, its status, and a test draw"],
       about: ["Settings: About", "the version, the components' versions, and an update waiting"],
     };
     return {
       id: `settings-${section}`,
-      part: "panes" as const,
+      part: "settings" as const,
       kind: "desktop",
       prepare: (page, origin) => settingsSection(page, origin, section),
       specimens: [
         {
           title: titles[section]![0],
-          from: `web/src/tabs/SettingsTab.tsx`,
+          from: titles[section]![2] ?? `web/src/tabs/SettingsTab.tsx`,
           note: `${titles[section]![1]} — captured from the fixture through \`?settings=${section}\``,
           wide: true,
           run: (page) => outerHtml(page, ".settings-pane"),
@@ -776,9 +795,10 @@ const PART_TITLE: Record<Part, [string, string]> = {
     "States in the transcript",
     "the cards and states a conversation only shows while it is running",
   ],
-  panes: [
-    "The panes the fixture answers",
-    "the Memory and Skills panes and the Settings sections no README image opens",
+  panes: ["The agent's own panes", "the Memory and Skills panes no README image opens"],
+  settings: [
+    "The Settings sections",
+    "the sections a compose token gates plus the ones with a state to show, each captured through its own deep link",
   ],
   touch: [
     "The touch half",
@@ -902,7 +922,8 @@ try {
 
 const generated =
   `${tokensSectionHtml(tokens)}\n${statesSectionHtml("transcript", captured)}` +
-  `\n${statesSectionHtml("panes", captured)}\n${statesSectionHtml("touch", captured)}`;
+  `\n${statesSectionHtml("panes", captured)}\n${statesSectionHtml("settings", captured)}` +
+  `\n${statesSectionHtml("touch", captured)}`;
 const document_ = splice(readFileSync(CATALOG, "utf8"), generated);
 const heights = await measure(document_);
 const over = heights.filter((h) => h.height > RENDER_CEILING);

@@ -123,6 +123,7 @@ before exposing anything.
 
 ### Channels and updates
 - **Telegram**: pair a chat with an agent, which can hand jobs to other agents ([docs](docs/CONFIGURATION.md#telegram)).
+- **Slack**: one Socket Mode app speaking for one agent, gated by member id ([docs](docs/CONFIGURATION.md#slack)).
 - **Update check** in Settings → About: one look at this repo's releases, at most every six hours; it can be switched off.
 
 ## How it fits together

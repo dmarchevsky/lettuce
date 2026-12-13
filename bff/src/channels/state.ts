@@ -1,13 +1,18 @@
 /**
- * The on-disk shape of letta-code's Telegram channel state, and our read of it.
+ * The on-disk shape of letta-code's channel state, and our read of it.
  *
- * The gateway keeps its state under `/root/.letta/channels/telegram/` — three
- * JSON files (yes, `pairing.yaml` is JSON despite its name), written by
- * upstream's own `upsertChannelAccount`, `addRoute`, `createPairingCode` and
- * `consumePairingCode`. The `channel_*` protocol commands are unreachable over
- * the WebSocket (the app-server dispatches them only to a stdio-attached
- * gateway), so the BFF edits these files directly, the way it edits
- * `/root/.letta/web-tools/lettuce.json`.
+ * The gateway keeps one directory per channel under `/root/.letta/channels/` —
+ * `accounts.json`, `routing.json` and (for a channel that pairs) `pairing.yaml`,
+ * JSON despite the name — written by upstream's own `upsertChannelAccount`,
+ * `addRoute`, `createPairingCode` and `consumePairingCode`. The `channel_*`
+ * protocol commands are unreachable over the WebSocket (the app-server
+ * dispatches them only to a stdio-attached gateway), so the BFF edits these
+ * files directly, the way it edits `/root/.letta/web-tools/lettuce.json`.
+ *
+ * Which channel ids the BFF has a form for is `CHANNEL_IDS`; a directory for any
+ * other channel id (discord, whatsapp, signal, custom) is left alone entirely —
+ * that is upstream's `letta channels` CLI's territory, and a write here could
+ * only be a guess about a shape we never read.
  *
  * These are upstream *internals*, not protocol, so parsing is as lenient as
  * web-tools: a missing or corrupt file is an empty store, never a throw. The
@@ -29,11 +34,39 @@
 import type { ChannelsIo } from "./service.ts";
 
 /** On the letta-home bind mount, beside codex's and web-tools' files. */
-export const TELEGRAM_DIR = "/root/.letta/channels/telegram";
-export const TELEGRAM_ACCOUNTS_PATH = `${TELEGRAM_DIR}/accounts.json`;
-export const TELEGRAM_ROUTING_PATH = `${TELEGRAM_DIR}/routing.json`;
-/** JSON despite the extension — upstream writes JSON here. */
-export const TELEGRAM_PAIRING_PATH = `${TELEGRAM_DIR}/pairing.yaml`;
+export const CHANNELS_ROOT = "/root/.letta/channels";
+
+/** The channel ids the BFF models. Anything else keeps the upstream CLI. */
+export const CHANNEL_IDS = ["telegram", "slack"] as const;
+export type ChannelId = (typeof CHANNEL_IDS)[number];
+
+export function isChannelId(value: unknown): value is ChannelId {
+  return typeof value === "string" && (CHANNEL_IDS as readonly string[]).includes(value);
+}
+
+export interface ChannelPaths {
+  dir: string;
+  accounts: string;
+  routing: string;
+  /** JSON despite the extension — upstream writes JSON here. */
+  pairing: string;
+}
+
+export function channelPaths(channel: ChannelId): ChannelPaths {
+  const dir = `${CHANNELS_ROOT}/${channel}`;
+  return {
+    dir,
+    accounts: `${dir}/accounts.json`,
+    routing: `${dir}/routing.json`,
+    pairing: `${dir}/pairing.yaml`,
+  };
+}
+
+/** Kept for the telegram-shaped callers and tests; `channelPaths` is the seam. */
+export const TELEGRAM_DIR = channelPaths("telegram").dir;
+export const TELEGRAM_ACCOUNTS_PATH = channelPaths("telegram").accounts;
+export const TELEGRAM_ROUTING_PATH = channelPaths("telegram").routing;
+export const TELEGRAM_PAIRING_PATH = channelPaths("telegram").pairing;
 
 /** A record parsed straight off disk; the point is that no field is lost. */
 export type RawEntry = Record<string, unknown>;
@@ -69,6 +102,13 @@ export interface TelegramAccountSummary {
 /** One routing row, as the settings screen lists and removes them. */
 export interface TelegramRouteSummary {
   chatId: string;
+  /**
+   * The thread or topic within a chat, when the route is one: upstream keys a
+   * route by `(accountId, chatId, threadId)`, so one Slack channel can hold
+   * several routes — each its own conversation — under one `chatId`. A row is
+   * therefore identified by the pair, not by the chat.
+   */
+  threadId: string | null;
   agentId: string | null;
   conversationId: string | null;
   enabled: boolean;
@@ -293,6 +333,7 @@ export function toPublicRoute(entry: RawEntry): TelegramRouteSummary | null {
   if (!chatId) return null;
   return {
     chatId,
+    threadId: optionalText(entry.threadId),
     agentId: optionalText(entry.agentId),
     conversationId: optionalText(entry.conversationId),
     enabled: entry.enabled !== false,
@@ -354,20 +395,173 @@ export function toPublicPending(entry: RawEntry): TelegramPendingSummary | null 
  * more than one slot whatever else is in flight — and three loopback round trips
  * on a pane that loads once per open is not a cost worth that risk.
  */
-export async function readChannelFiles(io: ChannelsIo): Promise<{
+export async function readChannelFiles(
+  io: ChannelsIo,
+  channel: ChannelId,
+): Promise<{
   accounts: RawEntry[];
   routes: RawEntry[];
   pairing: PairingFile;
   /** The texts as read, so a write path can refuse a present-but-corrupt file. */
   raw: { accounts: string | null; routing: string | null; pairing: string | null };
 }> {
-  const accounts = await io.read(TELEGRAM_ACCOUNTS_PATH);
-  const routing = await io.read(TELEGRAM_ROUTING_PATH);
-  const pairing = await io.read(TELEGRAM_PAIRING_PATH);
+  const paths = channelPaths(channel);
+  const accounts = await io.read(paths.accounts);
+  const routing = await io.read(paths.routing);
+  // Slack has no pairing store at all (upstream lets an unlisted Slack sender
+  // through a pairing policy rather than minting a code), so its never-existing
+  // `pairing.yaml` is not read: an absent file reads as empty anyway, but asking
+  // for it would be a round trip that answers nothing.
+  const pairingText = channel === "telegram" ? await io.read(paths.pairing) : null;
   return {
     accounts: parseAccounts(accounts),
     routes: parseRoutes(routing),
-    pairing: parsePairing(pairing),
-    raw: { accounts, routing, pairing },
+    pairing: parsePairing(pairingText),
+    raw: { accounts, routing, pairing: pairingText },
   };
+}
+
+// ── the slack account ───────────────────────────────────────────────────────
+
+/**
+ * What a browser may see of a Slack app. Neither token is among it — the tails
+ * are there so the operator can tell two saves apart, nothing more.
+ */
+export interface SlackAccountSummary {
+  accountId: string;
+  displayName: string | null;
+  enabled: boolean;
+  /** Only `open` and `allowlist` mean anything to Slack (see `SLACK_DM_POLICIES`). */
+  dmPolicy: string;
+  allowedUsers: string[];
+  agentId: string | null;
+  appTokenTail: string | null;
+  botTokenTail: string | null;
+  updatedAt: string | null;
+}
+
+/**
+ * The two policies upstream's Slack code enforces. `pairing` is a Telegram policy:
+ * `access-control.ts` answers `allow` for Slack under it, so offering it here
+ * would promise a gate that does not exist.
+ */
+export const SLACK_DM_POLICIES = ["open", "allowlist"] as const;
+export type SlackDmPolicy = (typeof SLACK_DM_POLICIES)[number];
+export const DEFAULT_SLACK_DM_POLICY: SlackDmPolicy = "open";
+/** Upstream's own default (`DEFAULT_SLACK_PERMISSION_MODE`); we write it and never offer it. */
+export const SLACK_PERMISSION_MODE = "unrestricted";
+
+/** Our kind of entry: a slack account with a usable id. */
+export function isSlackAccount(entry: RawEntry): entry is RawEntry & { accountId: string } {
+  return entry.channel === "slack" && typeof entry.accountId === "string" && !!entry.accountId;
+}
+
+/** The first slack entry — v1 supports exactly one Slack app, i.e. one workspace. */
+export function findSlackAccount(entries: RawEntry[]): RawEntry | null {
+  return entries.find(isSlackAccount) ?? null;
+}
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+export function slackAccountView(entry: RawEntry): {
+  accountId: string;
+  displayName: string | null;
+  enabled: boolean;
+  appToken: string | null;
+  botToken: string | null;
+  agentId: string | null;
+  dmPolicy: string;
+  allowedUsers: string[];
+  updatedAt: string | null;
+} {
+  const rawPolicy = textWithSnakePriority(entry, "dm_policy", "dmPolicy");
+  return {
+    accountId: String(entry.accountId),
+    displayName: optionalText(entry.displayName),
+    enabled: entry.enabled === true,
+    appToken: optionalText(entry.appToken),
+    botToken: optionalText(entry.botToken),
+    agentId: optionalText(entry.agentId),
+    dmPolicy: rawPolicy ?? DEFAULT_SLACK_DM_POLICY,
+    allowedUsers: stringArray(entry.allowedUsers),
+    updatedAt: optionalText(entry.updatedAt),
+  };
+}
+
+export function toPublicSlackAccount(entry: RawEntry): SlackAccountSummary {
+  const view = slackAccountView(entry);
+  return {
+    accountId: view.accountId,
+    displayName: view.displayName,
+    enabled: view.enabled,
+    dmPolicy: view.dmPolicy,
+    allowedUsers: view.allowedUsers,
+    agentId: view.agentId,
+    appTokenTail: view.appToken ? view.appToken.slice(-4) : null,
+    botTokenTail: view.botToken ? view.botToken.slice(-4) : null,
+    updatedAt: view.updatedAt,
+  };
+}
+
+/**
+ * The account the first save creates, in the key order and spellings upstream's
+ * own writer emits (`upsertChannelAccount` → `saveChannelAccounts` renames only
+ * what `SNAKE_TO_CAMEL` knows, so `botToken` stays camel and `transcribe_voice`
+ * goes out snake). `mode` is the only Socket Mode value upstream accepts.
+ */
+export function createSlackAccount(input: {
+  accountId: string;
+  appToken: string;
+  botToken: string;
+  agentId: string;
+  dmPolicy: SlackDmPolicy;
+  allowedUsers: string[];
+  displayName: string | null;
+  now: string;
+}): RawEntry {
+  return {
+    channel: "slack",
+    accountId: input.accountId,
+    ...(input.displayName !== null ? { displayName: input.displayName } : {}),
+    enabled: true,
+    mode: "socket",
+    botToken: input.botToken,
+    appToken: input.appToken,
+    agentId: input.agentId,
+    defaultPermissionMode: SLACK_PERMISSION_MODE,
+    dmPolicy: input.dmPolicy,
+    allowedUsers: input.allowedUsers,
+    createdAt: input.now,
+    updatedAt: input.now,
+    mention_only_channels: [],
+    transcribe_voice: false,
+  };
+}
+
+/**
+ * Apply a settings update onto a slack entry, clone-and-patch like the telegram
+ * one: an absent field keeps its value — the tokens in particular are write-only.
+ */
+export function patchSlackAccount(
+  entry: RawEntry,
+  patch: {
+    appToken: string | null;
+    botToken: string | null;
+    enabled: boolean;
+    agentId: string;
+    dmPolicy: SlackDmPolicy;
+    allowedUsers: string[];
+    displayName: string | null;
+    now: string;
+  },
+): void {
+  if (patch.appToken !== null) entry.appToken = patch.appToken;
+  if (patch.botToken !== null) entry.botToken = patch.botToken;
+  entry.enabled = patch.enabled;
+  entry.agentId = patch.agentId;
+  entry.dmPolicy = patch.dmPolicy;
+  entry.allowedUsers = patch.allowedUsers;
+  if (patch.displayName !== null) entry.displayName = patch.displayName;
+  entry.updatedAt = patch.now;
 }

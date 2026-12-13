@@ -3,43 +3,46 @@
 ## Purpose
 
 `COMPOSE_PROFILES` is the app's one feature list: the same comma-separated string that decides which
-containers Compose creates also decides which integrations the app offers, which Settings sections
-exist, and which worker routes will answer. Some of its tokens are real — `google`, `search`,
-`telegram` and `cloudflared` each create a container — and four are virtual (`codex`, `claude`, `pi`,
-`images`): they start nothing, they gate behaviour only, and toggling one is a Settings flip rather
-than a rebuild. A stored Settings switch is never the whole answer on its own: what is enabled is the
-token **and** the switch, enforced at every availability decision, so dropping a token turns an
-integration off wholesale without destroying the configuration that was saved under it.
+containers Compose creates also decides which integrations the app offers, which Settings sections exist, and
+which worker routes will answer. Some of its tokens are real — `google`, `search`, `telegram`, `slack` and
+`cloudflared` each put a container on the machine, `telegram` and `slack` the same gateway container between
+them — and four are virtual (`codex`, `claude`, `pi`, `images`): they start nothing, they gate behaviour only,
+and toggling one is a Settings flip rather than a rebuild. A stored Settings switch is never the whole answer
+on its own: what is enabled is the token **and** the switch, enforced at every availability decision, so
+dropping a token turns an integration off wholesale without destroying the configuration that was saved under
+it.
 
 ## Where it lives
 
-- `bff/src/config.ts` — `profileList()` (read from `LETTA_MODE`, which `docker/compose.yml` passes
-  through from `COMPOSE_PROFILES`), `hasProfile` (exact comma-delimited token match), `readFeatures`
-  (`web`⇐`search`, `google`, `codex`, `claude`, `pi`, `images`, `telegram`) and
-  `enabledFeatureNames` (the boot log's `Features:` line, derived from the flags so no flag can be
-  left off it).
+- `bff/src/config.ts` — `profileList()` (read from `LETTA_MODE`, which `docker/compose.yml` passes through from
+  `COMPOSE_PROFILES`), `hasProfile` (exact comma-delimited token match), `readFeatures`
+  (`web`⇐`search`, `google`, `codex`, `claude`, `pi`, `images`, `telegram`, `slack`) and
+  `enabledFeatureNames` (the boot log's `Features:` line, derived from the flags so no flag can be left off it).
 - `bff/src/index.ts` — `features` in the authenticated `/api/status` payload, the connect-time
   `reapplyCodexSettings` / `reapplyClaudeSettings` calls carrying `profileEnabled`, and every route
-  registration handed its token (`telegramEnabled`, `searchEnabled`, `imagesEnabled`,
-  `codexEnabled`, `claudeEnabled`, `profileEnabled: () => config.features.google`, `featureEnabled:
-  () => config.features.pi`).
-- `bff/src/index.ts` `renderAllMods` — the mod renders that fold token AND stored switch together
-  (web tools, pi tools, image generation), which is how "off" reaches the agent's tool list.
+  registration handed its token (`channelsEnabled` for `telegram` and `slack`, `searchEnabled`,
+  `imagesEnabled`, `codexEnabled`, `claudeEnabled`, `profileEnabled: () => config.features.google`,
+  `featureEnabled: () => config.features.pi`).
+- `bff/src/index.ts` `renderAllMods` — the mod renders that fold token AND stored switch together (web tools,
+  pi tools, image generation), which is how "off" reaches the agent's tool list.
 - `bff/src/web-tools/routes.ts`, `bff/src/google/routes.ts`, `bff/src/codex/routes.ts`,
-  `bff/src/claude/routes.ts`, `bff/src/channels/routes.ts`, `bff/src/images/routes.ts`,
-  `bff/src/pi/routes.ts` — each refuses the routes that configure or dispatch with 404
-  `… is off: COMPOSE_PROFILES` while its token is absent; the read routes (a settings `GET`, run history)
-  stay open, which is the pattern, not an oversight — though `bff/src/pi/routes.ts`'s `piEnabled` comment
-  says "everything here", which overstates what the gate covers.
-- `bff/src/google/service.ts` — `effective()` and `profileEnabled`: token off means the stored
-  settings render as disabled while the stored file is left alone.
+  `bff/src/claude/routes.ts`, `bff/src/channels/routes.ts`, `bff/src/images/routes.ts`, `bff/src/pi/routes.ts`
+  — each refuses the routes that configure or dispatch with 404 `… is off: COMPOSE_PROFILES` while its token is
+  absent; the read routes (a settings `GET`, run history) stay open, which is the pattern, not an oversight —
+  though `bff/src/pi/routes.ts`'s `piEnabled` comment says "everything here", which overstates what the gate
+  covers. `bff/src/channels/routes.ts` checks the token of the channel a request names, so one shared service
+  is still gated per channel.
+- `bff/src/google/service.ts` — `effective()` and `profileEnabled`: token off means the stored settings render
+  as disabled while the stored file is left alone.
 - `docker/codex/shim-core.mjs` / `claude-shim-core.mjs` — `isEnabled(settings)` gates execution on
-  `lettuce.json`'s `enabled: true`, with `--version` exempt; `CODING_MARKER_PATH`
-  (`/opt/lettuce/features`) records what the image actually carries.
-- `docker/compose.yml` — `profiles: ["google"]`, `["search"]` (searxng + ddg-mcp), `["telegram"]`,
-  `["cloudflared"]`; no service declares `codex`, `claude`, `pi` or `images`.
+  `lettuce.json`'s `enabled: true`, with `--version` exempt; `CODING_MARKER_PATH` (`/opt/lettuce/features`)
+  records what the image actually carries.
+- `docker/compose.yml` — `profiles: ["google"]`, `["search"]` (searxng + ddg-mcp), `["telegram", "slack"]`
+  (the one channel-gateway), `["cloudflared"]`; no service declares `codex`, `claude`, `pi` or `images`.
 - Web: `web/src/lib/features.ts` (`featureEnabled` — absent flags mean on), `settings-sections.ts`
-  (`SECTION_FEATURE`, `visibleGroups`, `isSectionVisible`), `tabs.ts` (`runsEnabled`),
+  (`SECTION_FEATURE`, `visibleGroups`, `isSectionVisible` — one token per section, which is why **Telegram**
+  ⇐ `telegram` and **Slack** ⇐ `slack` are two sections rather than one shared **Channels** pane; the rail's
+  **Channels** group is a heading over the two, never a gate of its own), `tabs.ts` (`runsEnabled`),
   `web/src/tabs/RunsTab.tsx`, and `web/src/components/AgentToolsSection.tsx`.
 
 ## Upstream boundary
@@ -75,9 +78,9 @@ SHALL match only as a whole comma-delimited entry.
 
 ### Requirement: Real tokens start containers; virtual tokens gate behaviour only
 
-`google`, `search`, `telegram` and `cloudflared` SHALL be declared as Compose profiles and create their
-sidecars, while `codex`, `claude`, `pi` and `images` SHALL declare no service and gate runtime
-behaviour alone.
+`google`, `search`, `telegram`, `slack` and `cloudflared` SHALL be declared as Compose profiles and create
+their sidecars — `telegram` and `slack` both declaring the one `channel-gateway`, so either token alone is
+enough — while `codex`, `claude`, `pi` and `images` SHALL declare no service and gate runtime behaviour alone.
 
 #### Scenario: Dropping a token is the off switch for a sidecar
 
@@ -87,11 +90,16 @@ behaviour alone.
 
 #### Scenario: Enabling a coding worker needs no rebuild
 
-- **WHEN** the operator adds `codex` to the profile list (or flips the Settings switch) and restarts
-  the BFF
+- **WHEN** the operator adds `codex` to the profile list (or flips the Settings switch) and restarts the BFF
 - **THEN** the worker's Settings and run routes answer again with no image rebuilt, because both coding
   CLIs are in every app-server image and the token decides only whether runs are permitted
 - **AND** Compose's warning about a profile no service declares is expected, not an error
+
+#### Scenario: Either channel token brings up the gateway
+
+- **WHEN** the profile list carries `slack` alone, or `telegram` alone, or both
+- **THEN** Compose creates exactly one `channel-gateway` container in all three cases, and each channel's own
+  routes and its own rail row answer only for the tokens present
 
 ### Requirement: The feature flags ride the authenticated status payload, and absent flags mean everything is on
 

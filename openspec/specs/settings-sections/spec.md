@@ -2,21 +2,22 @@
 
 ## Purpose
 
-The Settings pane is fourteen sections, and a section is where a person configures one thing end to end.
+The Settings pane is fifteen sections, and a section is where a person configures one thing end to end.
 This capability says what a section is built from and in what order — its title, its toolbar, the line it
-reports in, its named groups, its prose, its row kinds, where a count belongs, and its action row — so that
-reading one section teaches you the next one. `window-patterns` says what a window is; `design-system` says
-what the values are; this says what a Settings section's body is made of.
+reports in, its named groups, its prose, its row kinds, where a count belongs, and its action row — and how
+the rail files those sections under group words, so that reading one section teaches you the next one.
 
 ## Where it lives
 
 - `web/src/tabs/SettingsTab.tsx` — the pane: the `.pane-title` row on desktop, the phone's chip bar, and the
   section it renders.
-- `web/src/components/{ProvidersSection,WebToolsSection,ImagesSection,McpEditor,GoogleSection,CodexSection,ClaudeSection,PiSection,TelegramSection,SkillsSections,AccessSection,SignInSection,NotificationsSection,AboutSection}.tsx`
-  — the fourteen bodies, each now a sequence of `.pane-section` groups.
-- `web/src/components/MenuRow.tsx` — `MenuRow`/`ToggleRow`, the switch and picker rows a group holds.
-- `web/src/styles.css` — `.pane-section`, `.pane-section-title` (+ `.count`), `.section-copy`,
-  `.pane-status`, `.field`, `.field-help`, `.button-row`, `.row-between`, `.list`, `.menu-list`.
+- `web/src/lib/settings-sections.ts` — `GLOBAL_SECTION_GROUPS` (CORE, TOOLS, CHANNELS, ACCESS, APP),
+  `SECTION_FEATURE`, and `visibleGroups`, which filters rows by their own token and then drops a group left
+  with nothing under it.
+- `web/src/components/{ProvidersSection,WebToolsSection,ImagesSection,McpEditor,GoogleSection,CodexSection,ClaudeSection,PiSection,TelegramSection,SlackSection,SkillsSections,AccessSection,SignInSection,NotificationsSection,AboutSection}.tsx`
+  — the fifteen bodies, each a sequence of `.pane-section` groups.
+- `web/src/styles.css` — `.pane-section`, `.pane-section-title` (+ `.count`), `.section-copy`, `.pane-status`,
+  `.field`, `.field-help`, `.button-row`, `.row-between`, `.list`, `.menu-list`.
 - `web/design-system/catalog.html` — one specimen per part of the grammar.
 - `.agents/skills/lettuce-ui-conventions/SKILL.md` — the rules as prose, beside the window rules.
 
@@ -25,16 +26,17 @@ what the values are; this says what a Settings section's body is made of.
 ### Requirement: A Settings section is a sequence of named groups
 
 Every Settings section SHALL be a `.pane-title` row followed by one or more `<section class="pane-section">`
-groups, and every group SHALL open with a `.pane-section-title` naming it — so that the fourteen sections
-share one division line and one heading look, and no section presents a field with no group word above it.
-`.section-note` SHALL NOT be used as a heading inside a Settings section; it remains the heading over a pane
-that is one list.
+groups, and every group SHALL open with a `.pane-section-title` naming it, so that the fifteen sections share
+one division line and one heading look and no section presents a field with no group word above it.
+`.section-note` SHALL NOT be a heading inside a Settings section; it remains the heading over a pane that is
+one list.
 
 #### Scenario: A drafted section groups its fields
 
 - **WHEN** the operator opens Settings → Codex workers, Claude Code workers or Remote Pi
 - **THEN** its fields sit under named groups (a worker group, an endpoint group, a behaviour group), each
-  under the same uppercase title Providers & models uses, with one hairline between groups and none above the first
+  under the same uppercase title Providers & models uses, with one hairline between groups and none above the
+  first
 
 #### Scenario: One group still says what it is
 
@@ -46,17 +48,26 @@ that is one list.
 - **WHEN** `grep -rn "section-note" web/src/components` is read
 - **THEN** no Settings section uses it, and the panes that head one list with it still do
 
+#### Scenario: The section is named after the one thing it configures
+
+- **WHEN** a section's pane title already says what its first group would be called, as Settings → Telegram and
+  Settings → Slack do
+- **THEN** that section MAY open with one untitled group holding its `.section-copy` and its switch row, and
+  MAY close with one `.section-copy` tail after its last group, but no `.field` sits under no heading and no
+  group repeats the name the title carries — so the channel is said once, not twice
+
 ### Requirement: One prose for a group and one for its controls
 
-A group's explanatory paragraph SHALL be `.section-copy` and SHALL sit directly under that group's title;
-a control's own hint SHALL be the `.field-help` line inside its `.field`. The `.muted small pad` paragraph
+A group's explanatory paragraph SHALL be `.section-copy` and SHALL sit directly under that group's title; a
+control's own hint SHALL be the `.field-help` line inside its `.field`. The `.muted small pad` paragraph
 SHALL NOT remain a Settings section's prose, so the app has one prose size in a section body and one control
 hint size, not two of each.
 
 #### Scenario: The same sentence in the same size
 
 - **WHEN** Web search, Google Workspace, Telegram and Providers & models each explain what the section is for
-- **THEN** all four render that paragraph at the same size and inset, under their group title
+- **THEN** all four render that paragraph at the same size and inset, under their group title or under the pane
+  title where that is what names the group
 
 #### Scenario: A hint stays with its control
 
@@ -177,3 +188,22 @@ this closes.
 
 - **WHEN** `grep -q 'short: "Notifications"' web/src/lib/settings-sections.ts` runs
 - **THEN** it exits 0, and no chip's `short` is a word absent from its own `label`
+
+### Requirement: The rail files every section under one group word
+
+Every Settings section SHALL be filed under exactly one rail group word, and the word SHALL be a heading over
+rows and never a gate: each section keeps its own compose token, and a group whose rows are all gated off
+SHALL show no heading at all.
+
+#### Scenario: A family of sections outgrows its header
+
+- **WHEN** the two channel sections are filed under `CHANNELS`, between `TOOLS` and `ACCESS`, on a deployment
+  running both channels
+- **THEN** the header stands over two rows, each opening its own pane on its own token, and a new channel is a
+  row under that header rather than a new pane shape
+
+#### Scenario: A header never stands over an empty group
+
+- **WHEN** one channel token is on, and then when neither is
+- **THEN** the header stands over the single row its token offers, and with neither token there is no
+  `CHANNELS` heading in the rail or the phone's order at all
