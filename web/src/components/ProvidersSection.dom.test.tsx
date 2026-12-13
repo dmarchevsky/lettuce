@@ -201,6 +201,16 @@ describe("A model left out of a provider", () => {
 });
 
 describe("The default model row", () => {
+  test("the default model value reads from the row end", async () => {
+    stubFetch({ defaultModel: null });
+    const h = await pane();
+    // The value never glues to its label ("ModelNone"): the row's right group carries
+    // the value flush before the verb, right-aligned like every About row.
+    const value = h.find("li.row-between.pad .grow-text");
+    expect(value?.textContent).toBe("None");
+    expect(value?.className).toContain("row-value-end");
+  });
+
   test("it shows the stored handle and offers Change", async () => {
     stubFetch({ defaultModel: "llama.cpp/qwen3-14b" });
     const h = await pane();

@@ -43,11 +43,12 @@
      file (and its rule half at the end of styles.css) brings every one back for
      touch, where the fingertip floor is not a style choice (see `ui-check`:
      composer controls must stay ≥44px).
-     One height for every form control and button: an .icon-button's, so a form,
-     the sidebar and the composer line up. */
-  --control-h: 34px;
-  /* A menu row's floor (it was a literal 44px on .menu-row). */
-  --menu-row-h: 36px;
+     The named desktop rung: one height for every form control and button — the
+     rung the audit named (30/32) rather than a leftover of the touch numbers — so
+     a form, the sidebar and the composer line up. */
+  --control-h: 30px;
+  /* A menu row's floor, on the same rung. */
+  --menu-row-h: 32px;
   /* The desktop header band (grid row 1). */
   --topbar-h: 52px;
   /* The phone's bar, not counting the safe area. A token because the conversation

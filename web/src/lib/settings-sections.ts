@@ -77,7 +77,7 @@ export const GLOBAL_SECTION_GROUPS: { label: string; sections: SectionInfo[] }[]
   {
     label: "App",
     sections: [
-      { id: "notifications", label: "Notifications", short: "Push", icon: "bell" },
+      { id: "notifications", label: "Notifications", short: "Notifications", icon: "bell" },
       { id: "about", label: "About", short: "About", icon: "info" },
     ],
   },

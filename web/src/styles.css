@@ -2577,11 +2577,25 @@ nav.rail.rail-collapsed {
 .sheet-actions .button.leading {
   margin-right: auto;
 }
+/* A disabled primary keeps the accent fill, dimmed to the shared disabled value: the footer rule
+   promises exactly one filled primary, and the promise has to hold while a form is still invalid —
+   the old surface-2 plate made a disabled answer and the ghost's quiet way out the same control. */
 .button:disabled {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: var(--disabled);
+  cursor: not-allowed;
+}
+/* The quiet way out, disabled: the plate it always wore, with the ink spent. */
+.button.ghost:disabled {
   background: var(--surface-2);
   color: var(--muted);
-  box-shadow: inset 0 0 0 1px var(--border);
+  opacity: 1;
   cursor: not-allowed;
+}
+/* A proposed destructive, offered but not yet pressable: dimmed, not re-painted. */
+.button.danger:disabled {
+  opacity: var(--disabled);
 }
 .button.ghost:hover:not(:disabled) {
   background: var(--border);
@@ -3937,6 +3951,12 @@ p.warning code,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A fact row's value reads from the row's end: when a verb follows the value, the
+   About rows' right-edge placement keeps `Model` and `None` from gluing into one
+   word (the truncation above still applies to a long model id). */
+.grow-text.row-value-end {
+  text-align: right;
+}
 
 .task {
   padding: var(--pad-row-y) var(--pad-row-x);
@@ -4363,7 +4383,8 @@ p.warning code,
 /* The count belongs to the group, not to the toolbar: "Providers 1" says what the
    rows below are, where "1 provider" between two verbs said nothing about which
    list it counted. */
-.pane-section-title .count {
+.pane-section-title .count,
+.pane-title .count {
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
