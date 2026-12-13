@@ -4713,6 +4713,7 @@ try {
             padStart: getComputedStyle(el).paddingInlineStart,
             padEnd: getComputedStyle(el).paddingInlineEnd,
             fieldMargin: getComputedStyle(el.closest(".field") ?? el).marginBottom,
+            fieldGap: getComputedStyle(el.closest(".field") ?? el).rowGap,
           };
         };
         return {
@@ -4764,10 +4765,16 @@ try {
           sizes,
         );
       }
-      // The desktop form rhythm is part of the rung: 6px between fields on a
-      // mouse, the roomy 10 on a fingertip.
+      // The desktop form rhythm is part of the rung: 6px between fields and 2px
+      // under a label on a mouse, the roomy 10/4 on a fingertip.
       const rhythm = label === "touch" ? "10px" : "6px";
+      const labelGap = label === "touch" ? "4px" : "2px";
       check(`${label}: fields stand ${rhythm} apart`, sizes.input?.fieldMargin === rhythm, sizes);
+      check(
+        `${label}: labels sit ${labelGap} over their field`,
+        sizes.input?.fieldGap === labelGap,
+        sizes,
+      );
       await context.close();
     }
 
