@@ -94,8 +94,8 @@ Other profiles are orthogonal to access:
 |---|---|
 | `google` | the Gmail / Calendar / Tasks / Contacts sidecar + Settings → Google Workspace |
 | `search` | SearXNG + `ddg-mcp`, behind the agents' web tools + Settings → Web |
-| `telegram` | the messaging channel gateway + Settings → Channels (Telegram) |
-| `slack` | the same gateway container, for Slack + Settings → Channels (Slack) |
+| `telegram` | the messaging channel gateway + Settings → Telegram |
+| `slack` | the same gateway container, for Slack + Settings → Slack |
 | `codex` | virtual: Settings → Codex workers — the CLI is in every app-server image, the token only decides whether the worker may run |
 | `claude` | virtual: Settings → Claude Code workers, same arrangement |
 | `pi` | virtual: Settings → Remote Pi — agents dispatch coding tasks to a `pi` install on another host over SSH (nothing installs on that host, and the program itself is configurable — `pi-bolt`, an absolute path, plus fixed flags); Tools gives an agent its own folder, command or host |
@@ -735,7 +735,7 @@ own scheduled turn instead, not a cron job.
 ## Telegram
 
 Needs the `telegram` profile, and is then configured in **Settings →
-Channels** — the same shape as every other integration: the token makes the
+Telegram** — the same shape as every other integration: the token makes the
 feature exist, the Settings switch and the bot live on top of it. (`slack`
 brings up the same container for [Slack](#slack); one gateway serves both.)
 
@@ -751,7 +751,7 @@ docker compose -f docker/compose.yml --profile telegram rm -sf channel-gateway
 ```
 
 Then, in the web UI: put the bot token from @BotFather into Settings →
-Channels and save. The channel writes upstream's own state under
+Telegram and save. The channel writes upstream's own state under
 `/root/.letta/channels/telegram/` (`accounts.json`, `routing.json`,
 `pairing.yaml`), the runtime dependency installs itself when the gateway
 starts (`--install-channel-runtimes`), and the supervise wrapper
@@ -813,7 +813,7 @@ Needs the `slack` profile — the same `channel-gateway` container Telegram uses
 so if you run both, adding either token brings it up and removing both (plus
 `docker compose -f docker/compose.yml --profile slack rm -sf channel-gateway`,
 and the same with `--profile telegram`) is what stops it. Slack is then
-configured in **Settings → Channels**, in the block under **Slack**.
+configured in **Settings → Slack**.
 
 Slack talks to us from *its* side: the app opens an outbound Socket Mode
 connection, so this needs no port, no tunnel and no public URL, and nothing in
@@ -830,7 +830,7 @@ one):
    chats the bot should hear, `files:read` / `files:write` if it should see and
    send files). Install to the workspace: that gives the **bot token**
    (`xoxb-…`).
-4. Paste both tokens into Settings → Channels, choose which agent the app
+4. Paste both tokens into Settings → Slack, choose which agent the app
    speaks for, choose who may use it, and save. The gateway reloads within
    seconds.
 

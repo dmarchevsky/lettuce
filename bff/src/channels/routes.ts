@@ -1,5 +1,6 @@
 /**
- * Settings → Channels. The state files themselves are explained in `state.ts`;
+ * Settings → Telegram and Settings → Slack: one route family per channel, addressed
+ * by the id in the path. The state files themselves are explained in `state.ts`;
  * these routes gate them by the compose-profile token of the channel a request
  * names — the token that makes that channel's bot exist — and by a live
  * app-server, because the io goes through the app-server file channel.

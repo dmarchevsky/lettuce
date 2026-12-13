@@ -795,10 +795,7 @@ const PART_TITLE: Record<Part, [string, string]> = {
     "States in the transcript",
     "the cards and states a conversation only shows while it is running",
   ],
-  panes: [
-    "The agent's own panes",
-    "the Memory and Skills panes no README image opens",
-  ],
+  panes: ["The agent's own panes", "the Memory and Skills panes no README image opens"],
   settings: [
     "The Settings sections",
     "one section per row of the Settings rail, each captured through its own deep link",

@@ -1,5 +1,6 @@
 /**
- * Settings → Channels: the operations each channel's block performs, over whatever file
+ * Settings → Telegram and Settings → Slack: the operations each channel's section
+ * performs, over whatever file
  * access the caller provides — in the BFF, `read_file` / `write_file` on the
  * one permanent upstream connection (the same `codexIo`), because the state
  * files are `/root/.letta` files the browser cannot reach. Kept apart from

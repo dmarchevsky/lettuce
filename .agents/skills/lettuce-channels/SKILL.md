@@ -1,6 +1,6 @@
 ---
 name: lettuce-channels
-description: 'lettuce channel-gateway mechanics for both channels: why app-server, bff and the gateway share one network namespace (--ws-auth vs the gateway''s missing bearer), why channel_* commands are off the BFF allowlist, the opt-in `telegram`/`slack` profiles that between them create the one gateway and how to stop a running one, what Settings → Channels writes (bff/src/channels/, the files under /root/.letta/channels/<channel>/), what applies live vs via the supervise-wrapper restart, and the `letta channels` CLI fallback. Read before touching channel-gateway in docker/compose.yml, bff/src/channels/, the BFF''s profile code, Telegram pairing, or the Slack app''s agent binding.'
+description: 'lettuce channel-gateway mechanics for both channels: why app-server, bff and the gateway share one network namespace (--ws-auth vs the gateway''s missing bearer), why channel_* commands are off the BFF allowlist, the opt-in `telegram`/`slack` profiles that between them create the one gateway and how to stop a running one, what Settings → Telegram and Settings → Slack write (bff/src/channels/, the files under /root/.letta/channels/<channel>/), what applies live vs via the supervise-wrapper restart, and the `letta channels` CLI fallback. Read before touching channel-gateway in docker/compose.yml, bff/src/channels/, the BFF''s profile code, Telegram pairing, or the Slack app''s agent binding.'
 ---
 
 # Channels in lettuce
@@ -25,13 +25,15 @@ rules* never recreate `app-server` alone: `docker compose up -d app-server` alon
 **`channel_*` protocol commands stay unreachable.** The app-server dispatches them only when
 `runtime.serviceCommandHandler` is set (`message-router.ts`), installed by `startChannelGatewaySupervisor`,
 which has no production caller and talks to its child over **stdio**. Over the socket they are silently
-dropped, so they are off the BFF's browser allowlist (a hang is worse than a refusal). Settings → Channels
-(`bff/src/channels/`) reads and writes the gateway's own **state files** over `read_file`/`write_file`
+dropped, so they are off the BFF's browser allowlist (a hang is worse than a refusal). Settings → Telegram
+and Settings → Slack (`bff/src/channels/`) read and write the gateway's own **state files** over
+`read_file`/`write_file`
 instead — never parallel state, so the CLI and the screen see one truth.
 
 **The gateway is opt-in: `profiles: ["telegram", "slack"]`** (off by default; it idles at ~170 MiB).
-`config.features.telegram` / `.slack` gate `/api/channels/<channel>/*` (404 off, per channel) and which block
-of Settings → Channels exists; effective-enabled is token AND a configured account. Dropping a profile does
+`config.features.telegram` / `.slack` gate `/api/channels/<channel>/*` (404 off, per channel) and which of the
+two Settings sections is offered — a channel with no token has no section, not an empty one;
+effective-enabled is token AND a configured account. Dropping a profile does
 **not** stop a running gateway — stop it with `--profile telegram rm -sf channel-gateway` (likewise
 `--profile slack`, on prod a step in the operator's deploy tooling). No gateway = no `MessageChannel` tool.
 
@@ -68,7 +70,7 @@ entry — pinned to a file probed out of a real `letta channels configure slack`
 ## What makes Slack not Telegram
 
 Both are the same five routes with a channel id in the path; these two facts are upstream's and are the only
-reason the blocks read differently:
+reason the two panes read differently:
 
 - **Slack has no pairing.** `channels/access-control.ts` answers `allow` for Slack under a pairing policy
   rather than minting a code, and `registry-inbound.ts` dispatches Slack before the pairing branch — so there
@@ -80,11 +82,11 @@ reason the blocks read differently:
 - **Slack's runtime is not in the image.** `--install-channel-runtimes` puts `@slack/bolt` +
   `@slack/web-api` (~123 packages, ~11 s) under `channels/slack/runtime/` the first time the gateway starts
   with an enabled Slack account. Nothing to pre-install, but that first start after enabling is slower — the
-  Settings block says so.
+  Slack section says so.
 - Slack chats appear in `routing.json` keyed by the Slack conversation id (`D…` direct, `C…` channel), one
   conversation per chat with the app's agent.
 
-Setup: enable the profile, put the @BotFather token into Settings → Channels —
+Setup: enable the profile, put the @BotFather token into Settings → Telegram —
 [`docs/CONFIGURATION.md` → Telegram](../../../docs/CONFIGURATION.md#telegram) — or both Slack tokens plus an
 agent ([→ Slack](../../../docs/CONFIGURATION.md#slack)), message the bot, and for Telegram approve the
 pairing.

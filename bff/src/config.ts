@@ -223,7 +223,7 @@ export interface FeatureFlags {
   /**
    * Real token: the `telegram` profile is one of the two that create the
    * `channel-gateway` container (docker/compose.yml), so with neither token there
-   * is no bot to configure and Settings → Channels hides.
+   * is no bot to configure and its Settings section is not offered.
    */
   telegram: boolean;
   /**
