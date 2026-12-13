@@ -5,6 +5,12 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.60.2-letta_0.34.98] - 2026-12-13
+
+### Fixed
+- **Tapping an agent's ⋯ in the phone switcher opens its menu again** instead of blanking
+  the whole app — broken since v0.59.0; the desktop rail's ⋯ was hardened the same way.
+
 ## [v0.60.1-letta_0.34.98] - 2026-12-13
 
 ### Fixed
