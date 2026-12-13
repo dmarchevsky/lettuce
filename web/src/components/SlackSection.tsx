@@ -307,7 +307,7 @@ export function SlackSection({ session }: { session: SessionApi }) {
           {agentName(account.agentId)}
           {account.enabled
             ? ". The first gateway start with this app on installs Slack's own runtime, so that start takes about ten seconds more."
-            : ", but the switch below is off — nothing is listening, and the chats stay bound for when it is on again."}
+            : ", but the switch below is off — as far as this page can tell nothing is listening, and the chats stay bound for when it is on again."}
         </p>
       ) : null}
 

@@ -578,8 +578,8 @@ services:
   # by default because the gateway costs ~170 MiB idle. ONE container serves both
   # channels: it is one process with the same three mounts, and a second copy would
   # be a second writer to the same accounts.json. So each token decides which
-  # channel the BFF offers (bff/src/config.ts readFeatures → Settings → Channels
-  # and /api/channels/<channel>), and the gateway itself starts if either is on;
+  # channel the BFF offers (bff/src/config.ts readFeatures → Settings → Telegram and
+  # Settings → Slack, and /api/channels/<channel>), and the gateway itself starts if either is on;
   # the bots are configured in Settings, in the files under /root/.letta/channels
   # this container mounts. Turning a profile off later does NOT remove an existing
   # container — `up -d` just stops managing it — so stop it explicitly:

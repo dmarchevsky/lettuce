@@ -241,6 +241,13 @@ test("the block is the released group grammar: named groups, its report in a sta
   expect(line?.getAttribute("role")).toBe("status");
   // And no Settings section carries the old heading any more.
   expect(f.handle.find(".section-note")).toBeNull();
+  // The pane is titled with the channel, so its opening group — the switch and the
+  // copy above it — carries no title of its own, and the section closes with the one
+  // sentence about what a save writes and which token offers the section at all.
+  const opener = f.handle.all(".pane-section")[0] as HTMLElement;
+  expect(opener.querySelector(".pane-section-title")).toBeNull();
+  const tail = f.handle.all(".section-copy").at(-1) as HTMLElement | undefined;
+  expect(tail?.textContent).toContain("offered only when the slack compose token is on");
   f.handle.unmount();
 });
 

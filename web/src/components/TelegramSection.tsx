@@ -212,7 +212,7 @@ export function TelegramSection({ session }: { session: SessionApi }) {
           <span className="mono">••••{account.tokenTail ?? "?"}</span>
           {account.enabled
             ? " — saved to the gateway's state, where agents on this server can read it. Changes apply when the gateway reloads; this page cannot see the gateway itself."
-            : ", but the switch below is off — nothing is listening, and every chat stays paired for when it is on again."}
+            : ", but the switch below is off — as far as this page can tell nothing is listening, and every chat stays paired for when it is on again."}
         </p>
       ) : null}
 

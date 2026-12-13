@@ -798,7 +798,7 @@ const PART_TITLE: Record<Part, [string, string]> = {
   panes: ["The agent's own panes", "the Memory and Skills panes no README image opens"],
   settings: [
     "The Settings sections",
-    "one section per row of the Settings rail, each captured through its own deep link",
+    "the sections a compose token gates plus the ones with a state to show, each captured through its own deep link",
   ],
   touch: [
     "The touch half",

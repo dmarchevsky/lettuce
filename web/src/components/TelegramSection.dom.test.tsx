@@ -191,6 +191,13 @@ test("the running token is the status line", async () => {
     { group: "Chats", count: "1" },
   ]);
 
+  // The pane is titled `Telegram`, so the opening group has no title of its own and the
+  // section closes with the sentence about what a save writes and which token offers it.
+  const opener = handle.all(".pane-section")[0] as HTMLElement;
+  expect(opener.querySelector(".pane-section-title")).toBeNull();
+  const tail = handle.all(".section-copy").at(-1) as HTMLElement | undefined;
+  expect(tail?.textContent).toContain("offered only when the telegram compose token is on");
+
   handle.unmount();
 });
 

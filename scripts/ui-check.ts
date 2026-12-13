@@ -3302,27 +3302,28 @@ try {
       );
     }
 
-    for (const [token, word, probe] of [
-      ["telegram", "Telegram", /connect a bot/i],
-      ["slack", "Slack", /connect a slack app/i],
+    for (const [token, word, probe, configured] of [
+      ["telegram", "Telegram", /connect a bot/i, /bot settings/i],
+      ["slack", "Slack", /connect a slack app/i, /app settings/i],
     ] as const) {
       if (!featureOn(desktopFeatures, token)) continue;
       // Each channel is its own section (GET /api/channels/<channel>): a form on screen
       // means its route answered. Which of the two texts is there is stored state — a
-      // configured channel shows its settings group, an unconfigured one the connect
-      // copy — so either word proves the load.
+      // configured channel shows its own settings group, an unconfigured one the connect
+      // copy — so exactly those two prove the load. A looser word would pass on an error
+      // line anywhere in the pane.
       await openSection(word);
       const channelText = await page.locator(".settings-pane").innerText();
       check(
         `the ${word.toLowerCase()} section loads its state`,
-        probe.test(channelText) || /settings/i.test(channelText),
+        probe.test(channelText) || configured.test(channelText),
         channelText,
       );
     }
 
     // Google loads its status from the BFF (GET /api/google) — but only when
     // the compose token is on: with `google` off, the section is not in the
-    // rail at all, exactly like the Telegram block above.
+    // rail at all, exactly like the two channel sections above.
     if (featureOn(desktopFeatures, "google")) {
       await openSection("Google Workspace");
       const googleText = await page.locator(".settings-pane").innerText();
