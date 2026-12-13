@@ -141,7 +141,13 @@ test("the running token is the status line", async () => {
     configured: true,
     account: account(),
     routes: [
-      { chatId: "55123", threadId: null, agentId: "agent-1", conversationId: "conv-1", enabled: true },
+      {
+        chatId: "55123",
+        threadId: null,
+        agentId: "agent-1",
+        conversationId: "conv-1",
+        enabled: true,
+      },
     ],
     pending: [
       { code: "K7QF", senderId: "u-1", senderName: "Dima", chatId: "55123", expiresAt: null },
