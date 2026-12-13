@@ -96,7 +96,9 @@ written to disk by the client library (`Baileys`, installed by `--install-channe
   shells would copy a live session. Instead `${LETTA_STATE_DIR}/whatsapp-auth` is rw in `channel-gateway`, `:ro`
   in `bff` at `/var/lettuce/channel-state/whatsapp-auth`, and mounted nowhere the app-server reaches. Costs:
   **no unlink verb** (the BFF cannot delete what it can only read; the docs' answer is `rm -rf` of that one
-  directory), and the app-server's own tree gains an empty `auth/` directory Docker creates for the mount point.
+  directory), and `letta-home/channels/whatsapp/auth/` appears as an empty root-owned directory — Docker
+  creates the mount point inside the parent bind (probed: a nested `-v B:/root/.letta/channels/whatsapp/auth`
+  over `-v A:/root/.letta` leaves `A/channels/whatsapp/auth`), and nothing ever writes keys there.
 - **Pairing is a *set* of channels, not "Telegram only".** `bff/src/channels/routes.ts` used to answer every
   non-Telegram channel with one sentence; it now asks which channels **mint codes** (`telegram`, `whatsapp`) and
   keeps Slack's own refusal wording. Approving a WhatsApp pairing writes the route the way `completePairing`

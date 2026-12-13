@@ -929,6 +929,10 @@ command:
 rm -rf "$LETTA_STATE_DIR/whatsapp-auth"
 ```
 
+That is isolation from the agents, and not from anyone else on the host: the record
+is written with the gateway's own umask, so what keeps a second user out is the
+permissions on `$LETTA_STATE_DIR` itself.
+
 Two costs, both accepted. Saving the account restarts the gateway (the supervise
 wrapper polls `accounts.json`), and a restart drops a WhatsApp-fired turn in
 flight — the Telegram trade-off, paid more often during setup. And linking needs a
