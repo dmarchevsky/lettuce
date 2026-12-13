@@ -4733,9 +4733,9 @@ try {
         sizes.input?.font === fieldFont && sizes.select?.font === fieldFont,
         sizes,
       );
-      // The named rung: desktop 30, touch 40 — the density is a decision in
+      // The named rung: desktop 26, touch 40 — the density is a decision in
       // tokens.css, so the measurement pins the number, not just the agreement.
-      const rung = label === "touch" ? 40 : 30;
+      const rung = label === "touch" ? 40 : 26;
       check(
         `${label}: the named rung is ${rung}px`,
         heights.length >= 3 && heights.every((height) => Math.abs(height - rung) < 0.6),

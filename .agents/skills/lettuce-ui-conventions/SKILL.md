@@ -193,11 +193,12 @@ type. The rules:
    panes that need it. No one-word empties ("No matches", "Empty").
 10. **A list pane that does not poll offers a refresh** in its pane bar (`FilesTab`, `TasksTab`);
     `RunsTab` has none because it polls, and says so where the button would be. The refresh is one
-    affordance and one verb: an unlabeled glyph `link` whose `title`/`aria-label` reads `Refresh <thing>`
-    — never `Reload`, and never words in the bar except the one refresh slow enough to speak while it
-    works (Providers' `Refresh models`, whose progress is the `.pane-status` line); a Settings section
-    whose refresh is a worded ghost button says `Refresh` too, and only a literal page reload (sign-in)
-    still says Reload. **A pane bar holds verbs, never the tally of a list that has a title** — that
+    affordance and one verb whose accessible name reads `Refresh <thing>` — never `Reload`, and only a
+    literal page reload (sign-in) keeps the word. The shape follows the bar: in a bar that already carries
+    worded links (Tasks, Files, Memory) it is the unlabeled glyph whose `title` names it; in a bar where
+    it would float alone (Providers, MCP servers, both skills sections) it carries the words beside the
+    glyph, like the section's other verb. The one slow refresh also says what it is doing in the
+    `.pane-status` line (Providers' `Refresh models`). **A pane bar holds verbs, never the tally of a list that has a title** — that
     number rides the title's `.count` (Tasks' scheduled count, Settings' `Installed`); a pane whose
     list carries no title may let its bar say what the list is (`MemoryTab`'s file count).
     **A pane names itself**
@@ -259,7 +260,7 @@ the group margin instead of patching it inline.
 - **`New` starts a document you then fill** (agent, conversation, task, file); **`Add` configures a row
   onto something** (provider, MCP server, variable). Both were already the usage; the rule keeps the next
   verb from coin-flipping.
-- **The density rung is named**: desktop controls 30px / menu rows 32 (`--control-h`, `--menu-row-h` in
+- **The density rung is named**: desktop controls 26px / menu rows 28 (`--control-h`, `--menu-row-h` in
   `tokens.css`), restored to 40/44 for touch; the phone floor is not a style choice and `ui-check` pins
   both rungs.
 - In a pane that is one list, `.section-note` is the **heading** over the list and explanatory prose is

@@ -147,10 +147,10 @@ export function McpEditor({ session }: { session: SessionApi }) {
           type="button"
           className="link"
           onClick={() => void load()}
-          title="Refresh MCP servers"
-          aria-label="Refresh MCP servers"
+          title="Ask what it serves now"
         >
           <Icon name="refresh" />
+          Refresh servers
         </button>
       </div>
 

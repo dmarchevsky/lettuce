@@ -88,10 +88,10 @@ export function AgentSkills({ session, agentId, cwd, version, onOpenGlobal }: Ag
           className="link"
           disabled={loading || !agentId}
           onClick={() => void load()}
-          title="Refresh skills"
-          aria-label="Refresh skills"
+          title="Ask what it serves now"
         >
           <Icon name="refresh" />
+          Refresh skills
         </button>
       </div>
       {error ? (
@@ -238,10 +238,10 @@ export function GlobalSkills({ session, agentId, cwd, version }: GlobalSkillsPro
           className="link"
           disabled={loading || !agentId}
           onClick={() => void load()}
-          title="Refresh skills"
-          aria-label="Refresh skills"
+          title="Ask what it serves now"
         >
           <Icon name="refresh" />
+          Refresh skills
         </button>
       </div>
       {status ? (
