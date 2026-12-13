@@ -3224,10 +3224,12 @@ try {
     const groupFit = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("nav.rail.rail-settings .rail-group-label")].map(
         (el) => {
-          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          const cs = getComputedStyle(el);
+          const lh = parseFloat(cs.lineHeight);
+          const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
           return {
             word: (el.textContent ?? "").trim(),
-            oneLine: !Number.isNaN(lh) && el.offsetHeight <= Math.round(lh * 1.6),
+            oneLine: !Number.isNaN(lh) && el.offsetHeight <= pad + Math.round(lh * 1.6),
             fits: el.scrollWidth <= el.clientWidth + 1,
           };
         },
