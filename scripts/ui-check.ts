@@ -1843,13 +1843,15 @@ try {
       ...(featureOn(features, "codex") ? ["Codex"] : []),
       ...(featureOn(features, "claude") ? ["Claude"] : []),
       ...(featureOn(features, "pi") ? ["Remote Pi"] : []),
+      // Tools ends at Skills: the channels are their own group now, and the phone's
+      // flat chips follow the group order, so they come after it.
+      "Skills",
       ...(featureOn(features, "telegram") ? ["Telegram"] : []),
       ...(featureOn(features, "slack") ? ["Slack"] : []),
-      "Skills",
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
       "Sign-in",
-      "Push",
+      "Notifications",
       "About",
     ];
     check(
@@ -3194,9 +3196,10 @@ try {
       ...(featureOn(desktopFeatures, "codex") ? ["Codex workers"] : []),
       ...(featureOn(desktopFeatures, "claude") ? ["Claude Code workers"] : []),
       ...(featureOn(desktopFeatures, "pi") ? ["Remote Pi"] : []),
+      // Tools ends at Global skills; the two channel rows sit under their own header.
+      "Global skills",
       ...(featureOn(desktopFeatures, "telegram") ? ["Telegram"] : []),
       ...(featureOn(desktopFeatures, "slack") ? ["Slack"] : []),
-      "Global skills",
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
       "Sign-in",
@@ -3215,13 +3218,25 @@ try {
       "the rail marks the open section, and only the open section",
       (await page.locator("nav.rail.rail-settings .rail-section.active").count()) === 1,
     );
-    const groupWords = (
-      await page.locator("nav.rail.rail-settings .rail-group-label").allInnerTexts()
-    ).map((t) => t.trim());
+    // What "a word the column can fit" means is measured, not counted: a header that
+    // wrapped to a second line is the same failure a cut-off word is, and a character
+    // budget would have failed `Channels` for being long while fitting it anyway.
+    const groupFit = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("nav.rail.rail-settings .rail-group-label")].map(
+        (el) => {
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          return {
+            word: (el.textContent ?? "").trim(),
+            oneLine: !Number.isNaN(lh) && el.offsetHeight <= Math.round(lh * 1.6),
+            fits: el.scrollWidth <= el.clientWidth + 1,
+          };
+        },
+      ),
+    );
     check(
       "the sections are grouped under words the column can fit",
-      groupWords.length >= 2 && groupWords.every((word) => word.length <= 6),
-      groupWords,
+      groupFit.length >= 2 && groupFit.every((g) => g.oneLine && g.fits),
+      groupFit,
     );
     // The wider column exists to keep every row ONE line: a section name that
     // wrapped, or got cut to an ellipsis, is the old square column coming back by
