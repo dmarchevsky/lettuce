@@ -77,9 +77,9 @@ test("the two channel sections share the Channels group, and a group with no off
   // an empty gap.
   expect(idsIn("Channels", { ...ALL_ON, slack: false })).toEqual(["telegram"]);
   expect(idsIn("Channels", { ...ALL_ON, telegram: false })).toEqual(["slack"]);
-  expect(visibleGroups({ ...ALL_ON, telegram: false, slack: false }).map((g) => g.label)).not.toContain(
-    "Channels",
-  );
+  expect(
+    visibleGroups({ ...ALL_ON, telegram: false, slack: false }).map((g) => g.label),
+  ).not.toContain("Channels");
   // The phone's chips are the same flat list, so the group order is their order too.
   expect(ids.indexOf("skills") + 1).toBe(ids.indexOf("telegram"));
 });
