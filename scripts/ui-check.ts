@@ -4710,6 +4710,8 @@ try {
           return {
             height: Math.round(el.getBoundingClientRect().height * 10) / 10,
             font: getComputedStyle(el).fontSize,
+            padStart: getComputedStyle(el).paddingInlineStart,
+            padEnd: getComputedStyle(el).paddingInlineEnd,
           };
         };
         return {
@@ -4741,6 +4743,26 @@ try {
         heights.length >= 3 && heights.every((height) => Math.abs(height - rung) < 0.6),
         sizes,
       );
+      // The side padding rides the same ladder, and the arrowed select must keep
+      // its 32px clearance at BOTH widths — a restore that restores with a
+      // shorthand once slid the phone's select value under its chevron.
+      if (label === "touch") {
+        check(
+          "touch: fields keep fingertip side padding and the select its arrow clearance",
+          sizes.input?.padStart === "10px" &&
+            sizes.select?.padStart === "10px" &&
+            sizes.select?.padEnd === "32px",
+          sizes,
+        );
+      } else {
+        check(
+          "mouse: fields sit 8px from their edge and the select still clears its arrow",
+          sizes.input?.padStart === "8px" &&
+            sizes.select?.padStart === "8px" &&
+            sizes.select?.padEnd === "32px",
+          sizes,
+        );
+      }
       await context.close();
     }
 

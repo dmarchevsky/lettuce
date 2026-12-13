@@ -2615,7 +2615,7 @@ nav.rail.rail-collapsed {
    control in a form row, so it keeps to the heading's line. */
 .button.compact {
   min-height: 26px;
-  padding: 0 var(--space-2_5);
+  padding: 0 var(--space-2);
   gap: 5px;
   font-size: var(--text-md);
 }
@@ -6182,7 +6182,17 @@ textarea.mono {
   .sidebar select,
   .pi-run-select,
   .limit-edit > input {
-    padding: 7px var(--space-2_5);
+    padding-inline: var(--space-2_5);
+  }
+  /* …and the arrowed selects keep their chevron clearance: the rule granting it
+     sits earlier in the file, so a shorthand restore would slide the value under
+     the arrow. Only inline-start moves; block padding stays as the desktop rules
+     set it (single-line controls keep their padding-block: 0). */
+  .field select,
+  .field-trigger,
+  .sidebar select,
+  .pi-run-select {
+    padding-right: 32px;
   }
   /* ⋯ menus back to the fingertip scale (the desktop rule puts them at the
      rail's 30px/12.5px; a thumb wants the 44 the token carries). */
