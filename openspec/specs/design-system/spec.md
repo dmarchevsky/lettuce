@@ -264,3 +264,20 @@ families it has never shown, and `design-audit --coverage` is the report of thos
 
 - **WHEN** the states sections are read in a browser
 - **THEN** every cloned-state specimen's caption names the class it added and the node it added it to
+
+### Requirement: The desktop density rung is named
+
+Desktop form controls SHALL be sized from a named density rung — `--control-h: 26px` for fields, selects
+and buttons, `--menu-row-h: 28px` for menu and toggle rows — while the touch restore SHALL keep the phone
+rung at 40/44: the desktop density is a named value the catalog can show, not a leftover of the touch
+numbers, and a fingertip floor is never a style choice.
+
+#### Scenario: Desktop reads as mouse-sized
+
+- **WHEN** a sheet or a Settings section opens at 1280px
+- **THEN** its inputs, selects and buttons measure 26px tall and its menu rows 28, and `grep -q -- "--control-h: 26px" web/src/tokens.css` exits 0
+
+#### Scenario: The phone floor stays untouched
+
+- **WHEN** the touch restore block is read, and the phone is measured at 390px
+- **THEN** `--control-h` and `--menu-row-h` restore to 40 and 44 there, and `ui-check`'s existing ≥44px composer assertion still passes
