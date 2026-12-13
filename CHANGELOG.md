@@ -5,6 +5,16 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Added
+- **Slack chats drive the agent**: connect a Slack app, say which agent it speaks for, and a DM or a channel @mention opens a conversation of its own — each thread its own.
+- **A `slack` compose token turns Slack on**: either channel token starts the one gateway container, and Slack adds no port, tunnel or sign-in route.
+
+### Changed
+- **Telegram and Slack each get their own Settings screen**, filed under a CHANNELS header in the rail and gated on their own token.
+
+### Fixed
+- **A switched-off Telegram bot says so**: its Settings screen reports a saved bot instead of claiming it is running.
+
 ## [v0.60.2-letta_0.34.98] - 2026-12-13
 
 ### Fixed
