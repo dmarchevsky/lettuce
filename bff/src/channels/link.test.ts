@@ -74,7 +74,12 @@ describe("the whatsapp link read", () => {
     for (const io of [
       unmounted(),
       unmounted("EACCES"),
-      { mounted: async () => true, read: async () => { throw new Error("EACCES"); } },
+      {
+        mounted: async () => true,
+        read: async () => {
+          throw new Error("EACCES");
+        },
+      },
     ]) {
       expect(await readWhatsAppLink(io, ACCOUNT_ID)).toEqual(NOT_MOUNTED);
     }
