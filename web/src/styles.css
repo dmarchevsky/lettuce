@@ -2544,7 +2544,7 @@ nav.rail.rail-collapsed {
   justify-content: center;
   gap: var(--space-1_5);
   min-height: var(--control-h);
-  padding: var(--space-1) var(--space-3_5);
+  padding: var(--space-1) var(--space-2_5);
   border: none;
   border-radius: var(--radius);
   background: var(--accent);
@@ -4166,7 +4166,7 @@ p.warning code,
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 7px var(--space-2_5);
+  padding: 7px var(--space-2);
   font: inherit;
   font-size: var(--control-font);
   font-weight: 400;
@@ -6169,6 +6169,20 @@ textarea.mono {
   }
   .menu-row {
     padding: 7px var(--space-2_5) 7px var(--space-3);
+  }
+  /* Control padding back to the fingertip scale — the desktop rules tightened it
+     with the 26px rung (buttons 10px beside the label, fields 8px). */
+  .button {
+    padding: var(--space-1_5) var(--space-3_5);
+  }
+  .field input,
+  .field select,
+  .field textarea,
+  .field-trigger,
+  .sidebar select,
+  .pi-run-select,
+  .limit-edit > input {
+    padding: 7px var(--space-2_5);
   }
   /* ⋯ menus back to the fingertip scale (the desktop rule puts them at the
      rail's 30px/12.5px; a thumb wants the 44 the token carries). */
