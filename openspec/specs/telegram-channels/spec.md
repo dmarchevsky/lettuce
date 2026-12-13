@@ -2,38 +2,42 @@
 
 ## Purpose
 
-Telegram is the one place the app talks to the world inbound: a bot message becomes a turn. Two facts
-inside letta-code shape everything here — the app-server refuses a non-loopback listener without
-`--ws-auth`, and `letta channel-gateway` sends no bearer token at all — so the app-server, the BFF and
-the gateway share one network namespace and speak over loopback with no capability token, and nothing
-outside that namespace can reach the app-server. Because the gateway's own `channel_*` protocol commands
-are unreachable over the WebSocket, Settings → Telegram reads and writes the gateway's state files
-directly, the same files the upstream CLI edits, and a small supervisor wrapper restarts the gateway when
-the one file it reads only at startup changes. This capability is that topology, those three files, and
-which changes apply live.
+The app talks to the world inbound through messaging channels: a chat message becomes a turn. Today that is
+Telegram and Slack, and both run in the one `channel-gateway` container. Two facts inside letta-code shape
+everything here — the app-server refuses a non-loopback listener without `--ws-auth`, and
+`letta channel-gateway` sends no bearer token at all — so the app-server, the BFF and the gateway share one
+network namespace and speak over loopback with no capability token, and nothing outside that namespace can
+reach the app-server. Because the gateway's own `channel_*` protocol commands are unreachable over the
+WebSocket, the screen configures each bot by reading and writing the gateway's state files directly, the same
+files the upstream CLI edits, and a small supervisor wrapper restarts the gateway when the one file it reads
+only at startup changes. This capability is that topology, those per-channel directories, and which changes
+apply live; what Slack does differently is `slack-channels`.
 
 ## Where it lives
 
 - `docker/compose.yml` — `app-server` `command: letta server --listen ws://127.0.0.1:4500` (loopback, no
   `--ws-auth`), `bff` and `channel-gateway` both `network_mode: "service:app-server"`, the gateway's
-  `profiles: ["telegram"]`, `LETTA_CHANNEL_CREDENTIALS_STORE=file`, `working_dir: /work`, and the
-  documented stop command `--profile telegram rm -sf channel-gateway`.
+  `profiles: ["telegram", "slack"]`, `LETTA_CHANNEL_CREDENTIALS_STORE=file`, `working_dir: /work`, and the
+  documented stop command `--profile <token> rm -sf channel-gateway`.
 - `docker/channel-gateway-supervise.sh` — the container's real command: runs
   `letta channel-gateway --app-server-url ws://127.0.0.1:4500 --restore-enabled-channels
-  --allow-startup-errors --install-channel-runtimes`, polls the checksum of every `accounts.json` (~5 s),
-  TERM-restarts on change, forwards TERM/INT, backs off after an instant death.
-- `bff/src/channels/state.ts` — `TELEGRAM_DIR` (`/root/.letta/channels/telegram`), `accounts.json` /
-  `routing.json` / `pairing.yaml` (JSON despite the name), `DM_POLICIES`, lenient read + clone-and-patch
-  write, snake/camel canonicalisation, `tokenTail`.
-- `bff/src/channels/service.ts` — `loadTelegramStatus`, `saveTelegramAccount`, `approvePairing`,
-  `dropPending`, `dropRoutes`, `notifyPairingApproved`, and the corrupt-file refusal.
-- `bff/src/channels/routes.ts` — `GET /api/channels/telegram`, `PUT /api/channels/telegram/account`,
-  `POST /api/channels/telegram/pairings/approve`, `DELETE /api/channels/telegram/pairings`,
-  `DELETE /api/channels/telegram/routes`, each gated by the `telegram` token.
+  --allow-startup-errors --install-channel-runtimes`, polls the checksum of every
+  `*/accounts.json` (~5 s), TERM-restarts on change, forwards TERM/INT, backs off after an instant death.
+- `bff/src/channels/state.ts` — the channel-addressed directory (`channelPaths(id)` →
+  `/root/.letta/channels/<id>/`) and the per-channel account shapes: `accounts.json` / `routing.json` /
+  `pairing.yaml` (JSON despite the name), `DM_POLICIES`, lenient read + clone-and-patch write, snake/camel
+  canonicalisation, `tokenTail`.
+- `bff/src/channels/service.ts` — `loadChannelStatus`, `saveTelegramAccount`, `approvePairing`, `dropPending`,
+  `dropRoutes`, `notifyPairingApproved`, and the corrupt-file refusal.
+- `bff/src/channels/routes.ts` — `GET /api/channels/:channel`, `PUT /api/channels/:channel/account`,
+  `POST /api/channels/:channel/pairings/approve`, `DELETE /api/channels/:channel/pairings`,
+  `DELETE /api/channels/:channel/routes`, each gated by the token of the channel named.
 - `bff/src/session/protocol.ts` — the browser command allowlist, which deliberately omits `channel_*`.
-- `bff/src/config.ts` — `features.telegram`, the flag that decides whether the routes and the Settings
-  section exist at all.
-- Web: Settings → Telegram (bot account, DM policy, routes, pending pairings).
+- `bff/src/config.ts` — `features.telegram` and `features.slack`, the flags that decide whether a channel's
+  routes and its block exist at all.
+- Web: Settings → Telegram (`web/src/lib/settings-sections.ts`, `web/src/components/TelegramSection.tsx`):
+  its own section under the rail's **Channels** group, gated on its own token, holding the bot account, DM
+  policy, pending pairings and routes.
 
 ## Upstream boundary
 
@@ -146,9 +150,10 @@ after a child that died within ten seconds.
 
 ### Requirement: The telegram token decides whether a channel exists at all
 
-With no `telegram` token in `COMPOSE_PROFILES` there SHALL be no gateway container, the
-`/api/channels/*` routes SHALL answer 404 and the Settings section SHALL be absent, and agents SHALL
-simply have no channel-message tool (the token rule itself belongs to `feature-profiles`).
+With no `telegram` token in `COMPOSE_PROFILES` the Telegram routes SHALL answer 404 and its block SHALL be
+absent, and agents SHALL simply have no channel-message tool for it (the token rule itself belongs to
+`feature-profiles`). The gateway container itself exists while **either** channel token is set, since one
+process carries both — and with neither token there is no gateway at all.
 
 #### Scenario: Dropping the token does not stop a running gateway
 
@@ -161,17 +166,23 @@ simply have no channel-message tool (the token rule itself belongs to `feature-p
 - **WHEN** any `/api/channels/telegram…` route is called while the token is absent
 - **THEN** it answers 404 naming `COMPOSE_PROFILES`, and no state file is read or written
 
+#### Scenario: The other channel's token is on
+
+- **WHEN** `slack` is set and `telegram` is not
+- **THEN** the gateway container still comes up, Slack's routes answer, and Telegram's still 404 — a token
+  decides its own channel, not the process
+
 ### Requirement: The screen models one Telegram bot, and upstream's CLI is the fallback
 
-Settings → Telegram SHALL manage a single Telegram bot account — its token, `enabled`, DM policy and
-group/voice options — and other channel types SHALL keep the `letta channels` CLI path inside the gateway
-container.
+The Channels section's Telegram block SHALL manage a single Telegram bot account — its token, `enabled`, DM
+policy and group/voice options — and any channel type with no block of its own SHALL keep the
+`letta channels` CLI path inside the gateway container.
 
 #### Scenario: An operator adds a second channel type
 
-- **WHEN** someone wants Slack, Discord, WhatsApp or a custom channel
-- **THEN** the screen offers no form for it and the CLI inside the gateway remains the way to configure
-  one — editing the same files, so nothing diverges
+- **WHEN** someone wants Discord, WhatsApp, Signal or a custom channel — a channel the screen has no block for
+- **THEN** the screen offers no form for it and the CLI inside the gateway remains the way to configure one —
+  editing the same files, so nothing diverges
 
 #### Scenario: The bot token is saved
 
