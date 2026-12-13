@@ -26,6 +26,7 @@ export type GlobalSection =
   | "pi"
   | "telegram"
   | "slack"
+  | "whatsapp"
   | "skills"
   | "access"
   | "signin"
@@ -79,6 +80,7 @@ export const GLOBAL_SECTION_GROUPS: { label: string; sections: SectionInfo[] }[]
     sections: [
       { id: "telegram", label: "Telegram", short: "Telegram", icon: "send" },
       { id: "slack", label: "Slack", short: "Slack", icon: "chats" },
+      { id: "whatsapp", label: "WhatsApp", short: "WhatsApp", icon: "chats" },
     ],
   },
   {
@@ -123,6 +125,7 @@ const SECTION_FEATURE: Partial<Record<GlobalSection, FeatureName>> = {
   pi: "pi",
   telegram: "telegram",
   slack: "slack",
+  whatsapp: "whatsapp",
 };
 
 /**

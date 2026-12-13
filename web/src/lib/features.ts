@@ -20,6 +20,12 @@ export interface FeatureFlags {
   telegram: boolean;
   /** The other token for that one container; each channel's block answers to its own. */
   slack: boolean;
+  /**
+   * The third token for that one container. Virtual in the same way `pi` is: it
+   * starts nothing beyond the gateway, it decides whether a WhatsApp account can
+   * be configured at all.
+   */
+  whatsapp: boolean;
 }
 
 export type FeatureName = keyof FeatureFlags;
