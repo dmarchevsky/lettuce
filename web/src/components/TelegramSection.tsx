@@ -434,9 +434,9 @@ export function TelegramSection({ session }: { session: SessionApi }) {
       ) : null}
 
       <p className="section-copy">
-        This section is offered only when the <code>telegram</code> compose token is on. What you save
-        writes the gateway&apos;s own state files, so <code>letta channels</code> inside the gateway
-        container and this screen are the same truth.
+        This section is offered only when the <code>telegram</code> compose token is on. What you
+        save writes the gateway&apos;s own state files, so <code>letta channels</code> inside the
+        gateway container and this screen are the same truth.
       </p>
     </>
   );
