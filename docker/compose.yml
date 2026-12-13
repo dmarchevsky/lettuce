@@ -565,28 +565,39 @@ services:
       # already read these files through the upstream connection; the mounts
       # add no reach, only the ability to follow a link.
       - ${LETTA_STATE_DIR:-../..}/letta-home:/root/.letta:ro
+      # The WhatsApp device-link record, read-only, for Settings → WhatsApp's link
+      # line (`bff/src/channels/link.ts`): the gateway writes it, the BFF reads
+      # `me.id` out of `creds.json` and nothing else. A sibling of `letta-home` and
+      # not inside it on purpose — a linked device's keys are a person's identity,
+      # so the tree an agent's shell runs in must not hold them, and the mount that
+      # tree gets here is read-only anyway. Empty directory = not linked.
+      - ${LETTA_STATE_DIR:-../..}/whatsapp-auth:/var/lettuce/channel-state/whatsapp-auth:ro
       - ${LETTA_STATE_DIR:-../..}/letta-data/local-backend/memfs:/data/local-backend/memfs:ro
     restart: unless-stopped
 
-  # Telegram and the other messaging channels. A separate process by design:
+  # Telegram, Slack and the other messaging channels. A separate process by design:
   # the app-server only dispatches channel_* commands when a gateway is
   # attached (message-router.ts: runtime.serviceCommandTypes), so without this
   # service every channel command returns silence.
   #
-  # Opt-in, like `cloudflared`: created when COMPOSE_PROFILES contains either
-  # "telegram" or "slack" (e.g. COMPOSE_PROFILES=cloudflared,telegram,slack). Off
-  # by default because the gateway costs ~170 MiB idle. ONE container serves both
-  # channels: it is one process with the same three mounts, and a second copy would
-  # be a second writer to the same accounts.json. So each token decides which
-  # channel the BFF offers (bff/src/config.ts readFeatures → Settings → Telegram and
-  # Settings → Slack, and /api/channels/<channel>), and the gateway itself starts if either is on;
+  # Opt-in, like `cloudflared`: created when COMPOSE_PROFILES contains any of
+  # "telegram", "slack" or "whatsapp" (e.g.
+  # COMPOSE_PROFILES=cloudflared,telegram,slack,whatsapp). Off
+  # by default because the gateway costs ~170 MiB idle. ONE container serves all
+  # three channels: it is one process with the same mounts, and a second copy would
+  # be a second writer to the same accounts.json — and, for WhatsApp, a second
+  # holder of the one session lock. So each token decides which
+  # channel the BFF offers (bff/src/config.ts readFeatures → Settings → Telegram,
+  # Settings → Slack and Settings → WhatsApp, and /api/channels/<channel>), and the gateway itself
+  # starts if any is on;
   # the bots are configured in Settings, in the files under /root/.letta/channels
   # this container mounts. Turning a profile off later does NOT remove an existing
   # container — `up -d` just stops managing it — so stop it explicitly:
   #   docker compose -f docker/compose.yml --profile telegram rm -sf channel-gateway
   #   docker compose -f docker/compose.yml --profile slack rm -sf channel-gateway
+  #   docker compose -f docker/compose.yml --profile whatsapp rm -sf channel-gateway
   channel-gateway:
-    profiles: ["telegram", "slack"]
+    profiles: ["telegram", "slack", "whatsapp"]
     # Upstream's published image, used as-is — same image as the app-server.
     image: letta/letta:${LETTA_CODE_VERSION:-0.34.98}
     depends_on:
@@ -623,6 +634,18 @@ services:
       - ${LETTA_STATE_DIR:-../..}/letta-home:/root/.letta
       - ${LETTA_STATE_DIR:-../..}/letta-data:/data
       - ${LETTA_STATE_DIR:-../..}/workspaces:/work
+      # Where a linked WhatsApp device keeps its keys: `me.id` and the Signal
+      # secrets that let the account reconnect, written by Baileys under
+      # /root/.letta/channels/whatsapp/auth/<accountId>/ and read back by the BFF
+      # read-only (see the bff block). Deliberately a sibling of letta-home, not a
+      # directory inside it: the app-server mounts that tree read-write as uid 0 and
+      # agent shells run there, and a linked personal account is not something an
+      # agent should be able to copy. Removing it is how you unlink:
+      #   rm -rf "$LETTA_STATE_DIR/whatsapp-auth"
+      # While an account is unlinked the gateway prints its pairing QR to stdout
+      # about every 20 s, so `docker compose logs -f channel-gateway` is how you
+      # scan it — the BFF never reads the QR, only whether the record exists.
+      - ${LETTA_STATE_DIR:-../..}/whatsapp-auth:/root/.letta/channels/whatsapp/auth
       - ./channel-gateway-supervise.sh:/opt/lettuce/channel-gateway-supervise.sh:ro
     restart: unless-stopped
 
