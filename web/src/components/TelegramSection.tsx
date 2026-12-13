@@ -22,7 +22,9 @@ import { toast } from "./Toast.tsx";
 
 /**
  * Settings → Telegram: the bot, its pairings and its chat routes
- * (bff/src/channels/). Everything here writes the gateway's own state files —
+ * (bff/src/channels/). Its own section, gated on the `telegram` token alone; the
+ * pane is titled with the channel, so no group repeats it and the bound chats are
+ * simply **Chats**. Everything here writes the gateway's own state files —
  * `letta channels` on the host remains the fallback, never the front door.
  *
  * The two lists that bind chats to conversations pick from the live app-server
@@ -36,15 +38,7 @@ interface PairingPick {
   conversationId: string;
 }
 
-export function TelegramSection({
-  session,
-  channel = "Telegram",
-}: {
-  session: SessionApi;
-  /** The word its groups answer to. It is alone in its own pane by default, and named
-   *  from Settings → Channels, where a group called Chats has to say which channel. */
-  channel?: string;
-}) {
+export function TelegramSection({ session }: { session: SessionApi }) {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -214,15 +208,16 @@ export function TelegramSection({
           above the groups rather than a sentence between the switch and the fields. */}
       {account ? (
         <p className="pane-status" role="status">
-          Running with bot token <span className="mono">••••{account.tokenTail ?? "?"}</span> —
-          saved to the gateway&apos;s state, where agents on this server can read it. Changes apply
-          when the gateway reloads; this page cannot see the gateway itself.
+          {account.enabled ? "Running" : "Saved"} with bot token{" "}
+          <span className="mono">••••{account.tokenTail ?? "?"}</span>
+          {account.enabled
+            ? " — saved to the gateway's state, where agents on this server can read it. Changes apply when the gateway reloads; this page cannot see the gateway itself."
+            : ", but the switch below is off — nothing is listening, and every chat stays paired for when it is on again."}
         </p>
       ) : null}
 
       {account ? (
         <section className="pane-section">
-          <p className="pane-section-title">{channel}</p>
           <p className="section-copy">
             Lets a Telegram chat drive a conversation: messages arrive as turns for the bound agent,
             and the agent can reply with its <code>MessageChannel</code> tool — cron digests and
@@ -399,7 +394,7 @@ export function TelegramSection({
       {status.routes.length > 0 ? (
         <section className="pane-section">
           <p className="pane-section-title">
-            {channel} chats<span className="count">{status.routes.length}</span>
+            Chats<span className="count">{status.routes.length}</span>
           </p>
           {/* A bound chat is an object with one verb, so it is the divided object row the
               MCP list uses — not a plate, which would sit undivided among ruled rows. A
@@ -437,6 +432,12 @@ export function TelegramSection({
           </ul>
         </section>
       ) : null}
+
+      <p className="section-copy">
+        This section is offered only when the <code>telegram</code> compose token is on. What you save
+        writes the gateway&apos;s own state files, so <code>letta channels</code> inside the gateway
+        container and this screen are the same truth.
+      </p>
     </>
   );
 }

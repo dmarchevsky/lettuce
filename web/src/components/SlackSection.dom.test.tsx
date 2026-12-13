@@ -9,7 +9,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { SlackAccount, SlackStatus, TelegramRoute } from "../lib/channels.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { click, mount, pick, settle, type } from "../test/harness.tsx";
-import { SlackChannelCard } from "./SlackChannelCard.tsx";
+import { SlackSection } from "./SlackSection.tsx";
 
 function account(over: Partial<SlackAccount> = {}): SlackAccount {
   return {
@@ -75,7 +75,7 @@ async function setup(
         : { conversations: [] },
   } as unknown as SessionApi;
 
-  const handle = await mount(<SlackChannelCard session={session} />);
+  const handle = await mount(<SlackSection session={session} />);
   await settle();
 
   return {
@@ -234,7 +234,7 @@ test("the block is the released group grammar: named groups, its report in a sta
   const titles = f.handle
     .all(".pane-section-title")
     .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").replace(/\d+$/, "").trim());
-  expect(titles).toEqual(["Slack", "App settings", "Slack chats"]);
+  expect(titles).toEqual(["App settings", "Chats"]);
   // The tails line is what the block reports, so it is the status line and not prose.
   const line = f.handle.find(".pane-status");
   expect(line?.textContent ?? "").toContain("Running with app token ••••cde3");
@@ -276,4 +276,15 @@ test("a saved app with no agent says the chats are refused", async () => {
   const f = await setup(account({ agentId: null }));
   expect(f.handle.byText("every chat that finds this app is refused")).not.toBeNull();
   f.handle.unmount();
+});
+
+test("an app the switch has turned off is reported as saved, not running", async () => {
+  // Same rule as Telegram's: the line above the groups reports what is stored, and
+  // when the switch is off it says so rather than claiming the app is running.
+  const off = await setup(account({ enabled: false }));
+  const line = off.handle.find(".pane-status");
+  expect(line?.textContent).toContain("Saved with app token ••••cde3");
+  expect(line?.textContent).not.toContain("Running with");
+  expect(line?.textContent).toContain("nothing is listening");
+  off.handle.unmount();
 });

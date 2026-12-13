@@ -16,15 +16,18 @@ import { ToggleRow } from "./MenuRow.tsx";
 import { toast } from "./Toast.tsx";
 
 /**
- * The Slack block of Settings → Channels: one Slack app, in Socket Mode, speaking
- * for one agent (bff/src/channels/).
+ * Settings → Slack: one Slack app, in Socket Mode, speaking for one agent
+ * (bff/src/channels/). Its own section, gated on the `slack` token alone.
  *
- * Two things make it read differently from the Telegram block, and both are
- * upstream's doing rather than ours: Slack has no pairing — a member who is not
+ * Two things make it read differently from Telegram, and both are upstream's doing
+ * rather than ours: Slack has no pairing — a member who is not
  * allowed is refused on the spot rather than being sent a code, so the gate here is
  * the member list beside the agent it protects — and the app must be told which
  * agent it represents before it answers anything at all, which is why an agent is
  * part of every save rather than a per-chat choice as in Telegram.
+ *
+ * The pane is titled with the channel, so no group repeats it: the bound chats are
+ * simply **Chats**.
  *
  * Neither token is ever shown again: like a provider key it is write-only, and only
  * its last four characters come back. So the order of the fields follows what the
@@ -47,7 +50,7 @@ function parseMemberIds(text: string): string[] {
     .filter((value) => value.length > 0);
 }
 
-export function SlackChannelCard({ session }: { session: SessionApi }) {
+export function SlackSection({ session }: { session: SessionApi }) {
   const [status, setStatus] = useState<SlackStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -298,10 +301,13 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
           (Section bodies, `lettuce-ui-conventions`). */}
       {account ? (
         <p className="pane-status" role="status">
-          Running with app token <span className="mono">••••{account.appTokenTail ?? "?"}</span> and
-          bot token <span className="mono">••••{account.botTokenTail ?? "?"}</span>, as{" "}
-          {agentName(account.agentId)}. The first gateway start with this app on installs
-          Slack&apos;s own runtime, so that start takes about ten seconds more.
+          {account.enabled ? "Running" : "Saved"} with app token{" "}
+          <span className="mono">••••{account.appTokenTail ?? "?"}</span> and bot token{" "}
+          <span className="mono">••••{account.botTokenTail ?? "?"}</span>, as{" "}
+          {agentName(account.agentId)}
+          {account.enabled
+            ? ". The first gateway start with this app on installs Slack's own runtime, so that start takes about ten seconds more."
+            : ", but the switch below is off — nothing is listening, and the chats stay bound for when it is on again."}
         </p>
       ) : null}
 
@@ -315,11 +321,10 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
       ) : null}
 
       <section className="pane-section">
-        <p className="pane-section-title">Slack</p>
         <p className="section-copy">
           {account
             ? "One Slack app in Socket Mode, speaking for one agent: a direct message, or a channel that mentions it, opens a conversation of its own, and the agent answers back with its MessageChannel tool."
-            : "One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and no new sign-in route. Slack has no pairing codes: the app speaks for one agent, and a workspace member reaches it only if you allow them. Save it with both tokens and an agent, then message it: the first message opens a conversation and appears under Slack chats."}
+            : "One Slack app in Socket Mode — an outbound connection, so this needs no port, no tunnel and no new sign-in route. Slack has no pairing codes: the app speaks for one agent, and a workspace member reaches it only if you allow them. Save it with both tokens and an agent, then message it: the first message opens a conversation and appears under Chats."}
         </p>
         {account ? (
           <div className="pad-x">
@@ -377,7 +382,7 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
       {status.routes.length > 0 ? (
         <section className="pane-section">
           <p className="pane-section-title">
-            Slack chats<span className="count">{status.routes.length}</span>
+            Chats<span className="count">{status.routes.length}</span>
           </p>
           {/* Upstream keys a route by chat *and* thread and gives each one its own conversation, so
               one channel can hold several of these: the row is that pair, and Remove is the row's
@@ -429,13 +434,19 @@ export function SlackChannelCard({ session }: { session: SessionApi }) {
         // an agent is bound and the switch is on — an app with neither has its own sentence above,
         // and inviting a DM to an app that would refuse it is worse than the silence this replaced.
         <section className="pane-section">
-          <p className="pane-section-title">Slack chats</p>
+          <p className="pane-section-title">Chats</p>
           <p className="muted pad">
             No chats yet. A direct message, or a mention in a channel the app is installed to, opens
             its own conversation with {agentName(account.agentId)} and shows up here.
           </p>
         </section>
       ) : null}
+
+      <p className="section-copy">
+        This section is offered only when the <code>slack</code> compose token is on. What you save
+        writes the gateway&apos;s own state files, so <code>letta channels</code> inside the gateway
+        container and this screen are the same truth.
+      </p>
     </>
   );
 }
