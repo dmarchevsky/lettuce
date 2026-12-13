@@ -818,6 +818,49 @@ const SLACK_STATUS = {
   pending: [],
 };
 
+/**
+ * Settings → WhatsApp (`lib/channels.ts` `WhatsAppStatus`): one account with no token
+ * at all, so what it shows instead is the device link — `linked` with a `meId`, read off
+ * the credential record the gateway wrote when a QR was scanned. Self-chat is on, so the
+ * only routed chat is the operator's own (the row carries the same number `meId` names,
+ * which is what earns its ` · Message Yourself` tail), and one pairing is still waiting:
+ * in self-chat your own number is a stranger until its code is approved.
+ */
+const WHATSAPP_STATUS = {
+  configured: true,
+  account: {
+    accountId: "7d1f4a86-2c5b-4f0e-9a1d-6b3e8c2f5a70",
+    enabled: true,
+    dmPolicy: "pairing",
+    allowedUsers: [],
+    agentId: AGENT_ASSISTANT,
+    selfChatMode: true,
+    groupMode: "disabled",
+    updatedAt: "2026-09-27T18:04:00Z",
+  },
+  routes: [
+    {
+      chatId: "15550100@s.whatsapp.net",
+      threadId: null,
+      agentId: AGENT_ASSISTANT,
+      conversationId: CONVERSATION_TRIP,
+      enabled: true,
+    },
+  ],
+  pending: [
+    {
+      code: "T4W8RB",
+      senderId: "15550199@s.whatsapp.net",
+      senderName: "Ana",
+      chatId: "15550199@s.whatsapp.net",
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    },
+  ],
+  // The file read, not a socket: the record exists, so the pane says linked.
+  linked: true,
+  meId: "15550100@s.whatsapp.net",
+};
+
 /** Settings → About's update row (`lib/updates.ts` `UpdateStatus`). */
 const UPDATE_STATUS = {
   state: "available",
@@ -1407,11 +1450,12 @@ function paneRoutes(pathname: string, params: URLSearchParams): Response | null 
   if (pathname === "/api/pi/settings") return json(PI_SETTINGS);
   if (pathname === "/api/images/settings") return json(IMAGES_SETTINGS);
   if (pathname === "/api/images/status") return json(IMAGES_STATUS);
-  // One route per channel, each answered because `features` below says both tokens are on.
+  // One route per channel, each answered because `features` below says every token is on.
   // A token-off channel is a 404 (`bff/src/channels/routes.ts`) and then no section at all,
   // so the honest fixture for a section is a deployment that has its token.
   if (pathname === "/api/channels/telegram") return json(TELEGRAM_STATUS);
   if (pathname === "/api/channels/slack") return json(SLACK_STATUS);
+  if (pathname === "/api/channels/whatsapp") return json(WHATSAPP_STATUS);
   if (pathname === "/api/updates") return json(UPDATE_STATUS);
   if (pathname === "/api/avatars") {
     // The face library (`lib/agent-flags.ts` `FaceLibrary`): the tiles are the
@@ -1468,6 +1512,7 @@ async function builtinHttp(request: Request): Promise<Response> {
         images: true,
         telegram: true,
         slack: true,
+        whatsapp: true,
       },
       // The About pane's fact sheet reads its version rows off `/api/status`
       // itself (`bff/src/deployment.ts`), not off the update check.

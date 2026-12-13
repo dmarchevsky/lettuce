@@ -324,6 +324,19 @@ const FIXTURE = {
         },
       ],
     },
+    // Same restamp for the WhatsApp specimen's waiting pairing; its account, its link
+    // line and its one routed chat stay the built-in fixture's.
+    "/api/channels/whatsapp": {
+      pending: [
+        {
+          code: "T4W8RB",
+          senderId: "15550199@s.whatsapp.net",
+          senderName: "Ana",
+          chatId: "15550199@s.whatsapp.net",
+          expiresAt: "2026-09-28T15:25:00Z",
+        },
+      ],
+    },
     // The two runs the transcript started, answering their own status poll. Every field
     // `PiRunFacts` requires is here on purpose: the card reads them all, and a run whose
     // status arrives half-shaped is a blank transcript, not a quiet card.
@@ -491,7 +504,7 @@ interface Specimen {
  * `RENDER_CEILING` cannot be rendered by any mockup tool in this repo, and one Settings
  * section more than fits under it — the ceiling is a real split, asserted at write time.
  */
-type Part = "transcript" | "panes" | "settings" | "touch";
+type Part = "transcript" | "panes" | "settings" | "channels" | "touch";
 
 interface Scene {
   id: string;
@@ -695,7 +708,10 @@ const scenes: Scene[] = [
       },
     ],
   },
-  ...["pi", "claude", "telegram", "slack", "images", "about"].map((section): Scene => {
+  ...["pi", "claude", "telegram", "slack", "whatsapp", "images", "about"].map((section): Scene => {
+    // The three channel panes are their own section: each is a whole settings pane, and
+    // all three together stand over the render ceiling `RENDER_CEILING` refuses.
+    const part: Part = ["telegram", "slack", "whatsapp"].includes(section) ? "channels" : "settings";
     // Title, caption, and (optionally) the component whose markup the capture is; a
     // section that does not name one is the tab's own body.
     const titles: Record<string, [string, string, string?]> = {
@@ -716,12 +732,19 @@ const scenes: Scene[] = [
           "chats — one a thread, which is a row of its own because upstream gives it its own conversation",
         "web/src/components/SlackSection.tsx",
       ],
+      whatsapp: [
+        "Settings: WhatsApp",
+        "a device linked on this machine in Message Yourself mode, with the QR command as " +
+          "selectable text because the gateway prints the QR and this pane only reads files back; " +
+          "one pairing still waits for its code, and the one routed chat is the operator’s own",
+        "web/src/components/WhatsAppSection.tsx",
+      ],
       images: ["Settings: Image generation", "the drawing endpoint, its status, and a test draw"],
       about: ["Settings: About", "the version, the components' versions, and an update waiting"],
     };
     return {
       id: `settings-${section}`,
-      part: "settings" as const,
+      part,
       kind: "desktop",
       prepare: (page, origin) => settingsSection(page, origin, section),
       specimens: [
@@ -799,6 +822,11 @@ const PART_TITLE: Record<Part, [string, string]> = {
   settings: [
     "The Settings sections",
     "the sections a compose token gates plus the ones with a state to show, each captured through its own deep link",
+  ],
+  channels: [
+    "The channel panes",
+    "one pane per channel token, each captured through its own deep link — the rows the rail " +
+      "groups under its Channels heading, and the states only a real account can show",
   ],
   touch: [
     "The touch half",
@@ -923,7 +951,7 @@ try {
 const generated =
   `${tokensSectionHtml(tokens)}\n${statesSectionHtml("transcript", captured)}` +
   `\n${statesSectionHtml("panes", captured)}\n${statesSectionHtml("settings", captured)}` +
-  `\n${statesSectionHtml("touch", captured)}`;
+  `\n${statesSectionHtml("channels", captured)}\n${statesSectionHtml("touch", captured)}`;
 const document_ = splice(readFileSync(CATALOG, "utf8"), generated);
 const heights = await measure(document_);
 const over = heights.filter((h) => h.height > RENDER_CEILING);

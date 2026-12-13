@@ -1848,6 +1848,7 @@ try {
       "Skills",
       ...(featureOn(features, "telegram") ? ["Telegram"] : []),
       ...(featureOn(features, "slack") ? ["Slack"] : []),
+      ...(featureOn(features, "whatsapp") ? ["WhatsApp"] : []),
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
       "Sign-in",
@@ -3200,6 +3201,7 @@ try {
       "Global skills",
       ...(featureOn(desktopFeatures, "telegram") ? ["Telegram"] : []),
       ...(featureOn(desktopFeatures, "slack") ? ["Slack"] : []),
+      ...(featureOn(desktopFeatures, "whatsapp") ? ["WhatsApp"] : []),
       // Deployment: the two halves of what used to be one mode, reported read-only.
       "Access",
       "Sign-in",
@@ -3323,6 +3325,7 @@ try {
     for (const [token, word, probe, configured] of [
       ["telegram", "Telegram", /connect a bot/i, /bot settings/i],
       ["slack", "Slack", /connect a slack app/i, /app settings/i],
+      ["whatsapp", "WhatsApp", /connect whatsapp/i, /linked device/i],
     ] as const) {
       if (!featureOn(desktopFeatures, token)) continue;
       // Each channel is its own section (GET /api/channels/<channel>): a form on screen
@@ -4323,7 +4326,9 @@ try {
       ? "telegram"
       : featureOn(linkFeatures, "slack")
         ? "slack"
-        : null;
+        : featureOn(linkFeatures, "whatsapp")
+          ? "whatsapp"
+          : null;
     if (chan) {
       await page.goto(`${ORIGIN}/?settings=${chan}`, { waitUntil: "networkidle" });
       await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
@@ -4337,7 +4342,9 @@ try {
       );
       check(
         "and the pane is titled for the channel, not the header",
-        ["Telegram", "Slack"].includes((await page.locator(".pane-title").innerText()).trim()),
+        ["Telegram", "Slack", "WhatsApp"].includes(
+          (await page.locator(".pane-title").innerText()).trim(),
+        ),
         await page.locator(".pane-title").innerText(),
       );
     }
