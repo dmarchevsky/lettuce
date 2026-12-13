@@ -94,6 +94,8 @@ $LETTA_STATE_DIR/
   letta-data/     -> /data          conversations + agent memory (memfs git repos)
   workspaces/     -> /work          agent working directories
   task-logs/      -> /var/lettuce/task-logs  task log dirs, BFF rw
+  whatsapp-auth/  -> /root/.letta/channels/whatsapp/auth  a linked WhatsApp device's keys:
+                    gateway rw, BFF ro, never mounted where an agent shell can read them
   tools/          -> /opt/agent-tools  what agents install, via image ENV
 ```
 
@@ -106,13 +108,13 @@ named volumes (copies, verifies, never deletes — memfs history is the only rec
 ### Compose profiles are the one feature list
 
 `COMPOSE_PROFILES` decides what the app offers, not what the image holds. Sidecars are opt-in: `google-mcp`
-→ `google`, `searxng` + `ddg-mcp` → `search`, `channel-gateway` → `telegram` **or** `slack` (either token,
+→ `google`, `searxng` + `ddg-mcp` → `search`, `channel-gateway` → `telegram`, `slack` **or** `whatsapp` (any token,
 one container: `lettuce-channels`), `cloudflared` → `cloudflared`. Prod runs `COMPOSE_PROFILES=cloudflared,google,search,codex,claude,images`.
 Nothing `depends_on` a sidecar; dropping the profile is the off switch, removal is
 `--profile <p> rm -sf …`. **Virtual tokens** start nothing: `codex`, `claude` (both CLIs are in every image;
 `lettuce-coding-workers`), `pi` (Remote Pi), `images`. Tokens match as exact comma-delimited entries
 (`bff/src/config.ts` `hasProfile`); `LETTA_MODE` carries the list to the BFF; `config.features`: `web`⇐`search`,
-and `google`, `codex`, `claude`, `pi`, `images`, `telegram`, `slack` each ⇐ its own token.
+and `google`, `codex`, `claude`, `pi`, `images`, `telegram`, `slack`, `whatsapp` each ⇐ its own token.
 - **Effective-enabled = token AND the stored Settings switch** (Telegram: AND a configured account), applied
   at every availability decision. Token off → that feature's Settings and routes answer 404, `web/` hides
   its sections from `features` in `/api/status` (absent = all on), and codex/claude's connect-time reapply
@@ -185,6 +187,8 @@ files and traps.
   browser sees it, a command naming it is refused, and every
   session is nudged to refetch with `__bff_conversation_deleted`.
 - **`create_agent` presets** are exactly `memo | tutorial | blank | linus | kawaii`; no `default`.
+- **A WhatsApp "linked" status is a file read, not a socket**: `whatsapp-auth/<id>/creds.json` → `me.id`, read
+  `:ro`, so a phone that unlinks the device leaves the pane reading linked (skill: `lettuce-channels`).
 
 ## Git workflow
 
