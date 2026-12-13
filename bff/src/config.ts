@@ -185,7 +185,8 @@ export interface BffConfig {
   /**
    * Which integrations this deployment offers at all, from the tokens in
    * `COMPOSE_PROFILES` (passed through as `LETTA_MODE`): `web`⇐`search`,
-   * `google`⇐`google`, `telegram`⇐`telegram` and `slack`⇐`slack` (the two real
+   * `google`⇐`google`, `telegram`⇐`telegram`, `slack`⇐`slack` and
+   * `whatsapp`⇐`whatsapp` (the three real
    * tokens that between them create the `channel-gateway` container), and the
    * VIRTUAL tokens `codex`, `claude`,
    * `pi` and `images` — profiles no service declares, which exist to decide the app-server
@@ -221,17 +222,26 @@ export interface FeatureFlags {
    */
   images: boolean;
   /**
-   * Real token: the `telegram` profile is one of the two that create the
-   * `channel-gateway` container (docker/compose.yml), so with neither token there
-   * is no bot to configure and its Settings section is not offered.
+   * Real token: the `telegram` profile is one of the three that create the
+   * `channel-gateway` container (docker/compose.yml), so with none of them there is
+   * no bot to configure and its Settings section is not offered.
    */
   telegram: boolean;
   /**
-   * The other real token that brings `channel-gateway` up. Either token gives the
+   * The other real token that brings `channel-gateway` up. Any token gives the
    * machine one gateway process; each channel's routes and Settings block answer
    * only for the tokens present, and a channel with no token has no state to read.
    */
   slack: boolean;
+  /**
+   * The third real token for the same one gateway container. It is virtual in one
+   * respect and real in another: nothing extra runs for it (WhatsApp support installs
+   * itself inside the gateway on its first account save, `--install-channel-runtimes`),
+   * but the gateway it brings up is what holds the linked device — so with the token
+   * off there is no WhatsApp to configure, and `/api/channels/whatsapp` has nothing
+   * it would be honest to answer.
+   */
+  whatsapp: boolean;
 }
 
 export interface GoogleConfig {
@@ -801,8 +811,8 @@ function readSignin(access: Access): Signin {
  * token because that token is what makes SearXNG and ddg-mcp exist — the web
  * tools have nothing to call without them. `codex` and `claude` are virtual
  * tokens: no container declares them, and the same tokens decide whether the
- * CLIs are baked into the app-server image. `telegram` and `slack` are real ones:
- * between them they are what creates the `channel-gateway` container.
+ * CLIs are baked into the app-server image. `telegram`, `slack` and `whatsapp` are
+ * real ones: between them they are what creates the `channel-gateway` container.
  */
 function readFeatures(): FeatureFlags {
   const profiles = profileList();
@@ -815,6 +825,7 @@ function readFeatures(): FeatureFlags {
     images: hasProfile(profiles, "images"),
     telegram: hasProfile(profiles, "telegram"),
     slack: hasProfile(profiles, "slack"),
+    whatsapp: hasProfile(profiles, "whatsapp"),
   };
 }
 
