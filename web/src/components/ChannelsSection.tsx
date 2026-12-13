@@ -36,24 +36,23 @@ export function ChannelsSection({
 
   return (
     <>
-      <p className="section-copy">
-        The place the assistant answers from without opening this app. Each one is here only when
-        its compose token is on; what you save writes the gateway&apos;s own state files, so{" "}
-        <code>letta channels</code> inside the gateway container and this screen are the same truth.
-      </p>
+      {telegram ? <TelegramSection session={session} channel="Telegram" /> : null}
+      {slack ? <SlackChannelCard session={session} /> : null}
 
-      {/* What the pane reports about itself is one status line, not a paragraph of
-          prose the reader has to notice: this deployment runs one channel, and the
-          other one's routes answer 404 rather than being a disabled form. */}
+      {/* What the pane could not offer, and what its save actually writes, go at the end as
+          prose: a status line belongs to the group that reports, and two of them stacked on
+          one boundary is the double `settings-sections` forbids. */}
       {off ? (
-        <p className="pane-status" role="status">
+        <p className="section-copy">
           {off} is not offered here: with no <code>{off.toLowerCase()}</code> token its block, its
           routes and its pairing screen do not exist.
         </p>
       ) : null}
-
-      {telegram ? <TelegramSection session={session} channel="Telegram" /> : null}
-      {slack ? <SlackChannelCard session={session} /> : null}
+      <p className="section-copy">
+        Each channel is here only when its compose token is on. What you save writes the
+        gateway&apos;s own state files, so <code>letta channels</code> inside the gateway container
+        and this screen are the same truth.
+      </p>
     </>
   );
 }

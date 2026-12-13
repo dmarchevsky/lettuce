@@ -1821,7 +1821,7 @@ registerCodexRoutes(app, {
   io: codexIo,
 });
 
-// Settings → Telegram: the bot account, routes and pairing, edited straight
+// Settings → Channels: a channel's account, routes and pairing, edited straight
 // in the gateway's own state files — see `channels/state.ts` for why the BFF,
 // not the protocol, touches them.
 /**

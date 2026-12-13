@@ -121,8 +121,7 @@ const SHOTS = [
   },
   {
     name: "settings-channels",
-    label:
-      "Settings, opened on Channels: a Telegram bot with a pairing waiting, and a Slack app with one chat (opt-in)",
+    label: "Settings, opened on Channels: a Slack app with one chat (opt-in)",
     optIn: true,
   },
   {
@@ -731,42 +730,12 @@ const MEMORY_COMMITS = [
   },
 ];
 
-/** Settings → Telegram (`lib/channels.ts` `TelegramStatus`). */
-const TELEGRAM_STATUS = {
-  configured: true,
-  account: {
-    accountId: "default",
-    displayName: "Lettuce",
-    enabled: true,
-    dmPolicy: "pairing",
-    groupMode: "mentions",
-    tokenTail: "8f2a",
-    updatedAt: "2026-09-27T18:04:00Z",
-  },
-  routes: [
-    {
-      chatId: "4471902",
-      agentId: AGENT_ASSISTANT,
-      conversationId: CONVERSATION_TRIP,
-      enabled: true,
-    },
-  ],
-  pending: [
-    {
-      code: "K7M2QP",
-      senderId: "9912004",
-      senderName: "Ana",
-      chatId: "9912004",
-      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
-    },
-  ],
-};
-
 /**
  * Settings → Channels' Slack block: one app, allowlisting one member, with a
  * direct message already routed. `dmPolicy` is `allowlist` rather than the open
  * default because the specimen is there to show the member list, which is the
- * one field `open` hides.
+ * one field `open` hides. It is the only channel this fixture runs — the Telegram
+ * route answers 404 below, the way a token-off channel does.
  */
 const SLACK_STATUS = {
   configured: true,
@@ -1382,7 +1351,10 @@ function paneRoutes(pathname: string, params: URLSearchParams): Response | null 
   if (pathname === "/api/pi/settings") return json(PI_SETTINGS);
   if (pathname === "/api/images/settings") return json(IMAGES_SETTINGS);
   if (pathname === "/api/images/status") return json(IMAGES_STATUS);
-  if (pathname === "/api/channels/telegram") return json(TELEGRAM_STATUS);
+  // The token rule is modelled as the BFF enforces it: `features` says this deployment runs
+  // no Telegram, so the route answers the way a token-off channel does rather than pretending.
+  if (pathname === "/api/channels/telegram")
+    return json({ error: "this deployment has no telegram token" }, 404);
   if (pathname === "/api/channels/slack") return json(SLACK_STATUS);
   if (pathname === "/api/updates") return json(UPDATE_STATUS);
   if (pathname === "/api/avatars") {

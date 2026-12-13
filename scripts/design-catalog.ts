@@ -308,13 +308,11 @@ const FIXTURE = {
     },
   },
   http: {
-    // The fixture hands out a pairing code that expires five minutes after *its* process
-    // started, so the minute count it prints would differ between two runs a minute apart.
-    // Fixed here, because a generated file cannot be allowed to differ between runs.
-    // The Channels specimen shows the Slack app, the half no specimen had yet: the
+    // The Channels specimen shows the Slack app, the half no specimen had yet. The
     // fixture's `features` leaves `telegram` off (see `screenshots.ts`), which is both
-    // what keeps the pane under the render ceiling and the state that makes the section
-    // say "Telegram is not offered here".
+    // what keeps the pane under the 8192px render ceiling and the state that makes the
+    // section say "Telegram is not offered here" — and its route answers the 404 a
+    // token-off channel really gives.
     // The two runs the transcript started, answering their own status poll. Every field
     // `PiRunFacts` requires is here on purpose: the card reads them all, and a run whose
     // status arrives half-shaped is a blank transcript, not a quiet card.
@@ -691,7 +689,7 @@ const scenes: Scene[] = [
       ],
       channels: [
         "Settings: Channels",
-        "a Telegram bot with a pairing waiting, and a Slack app with one chat",
+        "a Slack app with one chat, and the line a channel with no token is met with",
       ],
       images: ["Settings: Image generation", "the drawing endpoint, its status, and a test draw"],
       about: ["Settings: About", "the version, the components' versions, and an update waiting"],
