@@ -56,10 +56,12 @@ interface PendingRequest {
 /**
  * A request the BFF answered with a refusal, carrying what it said about delivery.
  *
- * Only an *answer* produces one of these: a timeout stays a plain `Error` with no `code`, because the
- * absence of a reply says nothing about whether the command ran — inventing a verdict there would mark
- * every slow turn as undelivered. `web/src/lib/delivery.ts` turns the code into what a message bubble
- * shows.
+ * Two things produce one of these now (LET-42): an *answer* that came back refusing the command, and the
+ * close of the socket the answer was owed to — the second is what `rejectAllPending` hands every request
+ * still waiting when the link goes, because a socket that is gone will never answer. A timeout stays a
+ * plain `Error` with no `code`: the absence of a reply by itself says nothing about whether the command
+ * ran, and inventing a verdict there would mark every slow turn as undelivered.
+ * `web/src/lib/delivery.ts` turns the code into what a message bubble shows.
  */
 export class BffRequestError extends Error {
   constructor(
@@ -74,6 +76,26 @@ export class BffRequestError extends Error {
 const RECONNECT_BASE_MS = 300;
 const RECONNECT_MAX_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * The watchdog's clock, in the shape of the upstream one.
+ *
+ * A phone that backgrounds its tab comes back to a socket the tunnel already dropped: `readyState`
+ * says OPEN, `send` succeeds, the message goes nowhere, and the `close` that would have said so lands
+ * seconds late or never — which is how LET-42's messages vanished while looking sent. So the client
+ * asks, with `__bff_ping`, which the BFF answers by itself (`bff/src/session/registry.ts`), and calls
+ * the socket dead on `PONG_DEADLINE_MS` of total silence instead of waiting for a close event. Nothing
+ * heartbeats this link today (the BFF's `bff/src/upstream/keepalive.ts` is upstream-only), and the 20 s
+ * round trip also keeps the tunnel warm in both directions.
+ */
+const PING_INTERVAL_MS = 20_000;
+const PONG_DEADLINE_MS = 45_000;
+
+/** Injectable so a test drives the watchdog without waiting 20 s for a ping. */
+export interface WatchdogTimings {
+  pingIntervalMs?: number;
+  pongDeadlineMs?: number;
+}
 
 /**
  * The one command that gets a longer rope (LET-29).
@@ -150,13 +172,21 @@ export class SessionClient {
   /** Attempts in a row that closed without ever opening. */
   private failedOpens = 0;
   private probing = false;
+  private readonly pingIntervalMs: number;
+  private readonly pongDeadlineMs: number;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly url: string,
     private readonly events: SessionClientEvents,
     /** Injectable for tests. */
     private readonly probe: () => Promise<AuthProbe> = probeAuth,
-  ) {}
+    timings: WatchdogTimings = {},
+  ) {
+    this.pingIntervalMs = timings.pingIntervalMs ?? PING_INTERVAL_MS;
+    this.pongDeadlineMs = timings.pongDeadlineMs ?? PONG_DEADLINE_MS;
+  }
 
   start(): void {
     this.closed = false;
@@ -174,6 +204,7 @@ export class SessionClient {
 
   stop(): void {
     this.closed = true;
+    this.stopWatchdog();
     document.removeEventListener("visibilitychange", this.handleVisibilityChange);
     window.removeEventListener("online", this.handleOnline);
     window.removeEventListener("focus", this.handleOnline);
@@ -287,11 +318,19 @@ export class SessionClient {
     // the BFF nobody is looking any more.
     this.sendWatching();
 
+    if (this.closed) return;
+    if (document.visibilityState !== "visible") {
+      this.stopWatchdog();
+      return;
+    }
     // Coming back to the foreground is the single most common moment for the
     // socket to be silently dead. Reconnect immediately rather than waiting for
-    // a close event that may never arrive.
-    if (document.visibilityState !== "visible" || this.closed) return;
-    if (this.socket?.readyState === WebSocket.OPEN) return;
+    // a close event that may never arrive — and if it looks open, ask it at once
+    // whether it is, rather than after a whole interval.
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.startWatchdog();
+      return;
+    }
     this.reconnectMs = RECONNECT_BASE_MS;
     this.connectNow();
   };
@@ -364,6 +403,9 @@ export class SessionClient {
       // A fresh session starts out watching nothing, so say what is on screen —
       // otherwise a reconnect would silently stop suppressing live events.
       this.sendWatching();
+      // Arm the watchdog and probe at once: a socket that opened onto a tunnel stub must not get
+      // a whole interval of silence to hide in.
+      this.startWatchdog();
     };
 
     socket.onmessage = (event: MessageEvent<string>) => {
@@ -378,6 +420,7 @@ export class SessionClient {
 
     socket.onclose = (event: CloseEvent) => {
       clearTimeout(connectTimeout);
+      this.stopWatchdog();
       if (this.socket === socket) this.socket = null;
       this.rejectAllPending("Connection lost");
       if (this.closed) return;
@@ -400,8 +443,15 @@ export class SessionClient {
   }
 
   private handleFrame(raw: unknown): void {
+    // Any frame is proof the path still carries things, whichever kind it was. The watchdog measures
+    // silence, not missing pongs.
+    this.armPongDeadline();
     if (isBffControlFrame(raw)) {
       switch (raw.type) {
+        case "__bff_pong":
+          // The watchdog's own echo. The deadline above is all it is good for.
+          return;
+
         case "__bff_hello":
           this.upstreamState = raw.upstream;
           this.events.onHello(raw);
@@ -501,8 +551,96 @@ export class SessionClient {
     for (const [id, pending] of this.pending) {
       clearTimeout(pending.timeout);
       this.pending.delete(id);
-      pending.reject(new Error(reason));
+      // A code, not the bare `Error` this used to hand back. The socket is gone, so no answer will
+      // ever arrive for these: that is a verdict of "unknown", not silence, and a user message
+      // marked `delivery_uncertain` says so on screen and offers `Send again`
+      // (`web/src/lib/delivery.ts`). A request that merely timed out keeps rejecting codelessly —
+      // an answer that is slow is not an answer that was lost.
+      pending.reject(new BffRequestError(reason, "delivery_uncertain"));
     }
+  }
+
+  /**
+   * Start asking whether this socket still carries frames.
+   *
+   * A hidden tab runs none of it. A background tab's timers are throttled to about a minute, so a
+   * deadline made there would drop a working link on a false verdict — and nothing is being read in
+   * a hidden tab anyway. Foregrounding calls this again, and the ping it sends is the point: that
+   * moment is when the socket has usually already gone.
+   */
+  private startWatchdog(): void {
+    this.stopWatchdog();
+    if (this.closed || document.visibilityState !== "visible") return;
+    this.pingTimer = setInterval(() => this.sendPing(), this.pingIntervalMs);
+    this.sendPing();
+    // Armed once here, and afterwards only by frames that come back. Our own pings must not rearm it,
+    // or a socket that is silent but still writable would stay believed alive forever.
+    this.armPongDeadline();
+  }
+
+  private stopWatchdog(): void {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+    if (this.pongTimer) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+
+  /** One probe out. Whether the path still works is the deadline's to decide, not this call's. */
+  private sendPing(): void {
+    if (this.closed || this.socket?.readyState !== WebSocket.OPEN) return;
+    try {
+      this.socket.send(JSON.stringify({ type: "__bff_ping" }));
+    } catch {
+      // A write that fails outright is the close event arriving early; `onclose` does the rest.
+    }
+  }
+
+  /**
+   * Rearm the silence deadline — armed by anything that arrives, from the first probe onwards.
+   *
+   * It measures silence, not missing pongs: a reply to a request is as good proof as a pong, and our
+   * own pings are no proof at all. A no-op while the watchdog is not running, which is what keeps a
+   * hidden tab quiet.
+   */
+  private armPongDeadline(): void {
+    if (this.closed || this.pingTimer === null) return;
+    if (this.pongTimer) clearTimeout(this.pongTimer);
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = null;
+      this.declareDead();
+    }, this.pongDeadlineMs);
+  }
+
+  /**
+   * The verdict: this socket says OPEN and has carried nothing for the whole deadline.
+   *
+   * Closed here rather than left to the browser, because the half-open path this watchdog exists for
+   * may never deliver a `close` event. The teardown mirrors the stale-attempt one in `connect` so no
+   * late handler can fire against a socket this class has stopped pointing at, and what follows is
+   * the ordinary reconnect path — starting with the verdict this socket's pending requests are owed.
+   * Exactly one replacement socket, whatever the deadline is armed by.
+   */
+  private declareDead(): void {
+    const socket = this.socket;
+    this.stopWatchdog();
+    if (!socket || this.closed) return;
+    this.socket = null;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    try {
+      socket.close();
+    } catch {
+      // Already gone. The verdict stands.
+    }
+    this.rejectAllPending("Connection lost");
+    this.reconnectMs = RECONNECT_BASE_MS;
+    this.connectNow();
   }
 
   /**

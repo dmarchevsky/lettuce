@@ -6,6 +6,7 @@ import {
   requestTimeoutMsFor,
   SessionClient,
   type SessionClientEvents,
+  type WatchdogTimings,
 } from "./session-client.ts";
 
 /** Just enough of a WebSocket to drive the client's lifecycle by hand. */
@@ -16,6 +17,8 @@ class FakeSocket {
   readyState = FakeSocket.CONNECTING;
   /** Whatever the client wrote, so a test can read the `request_id` it minted. */
   readonly sent: string[] = [];
+  /** Whether the client closed this socket itself — the watchdog's verdict, not the network's. */
+  closed = false;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: ((event: { code: number }) => void) | null = null;
@@ -26,7 +29,9 @@ class FakeSocket {
   send(data: string) {
     this.sent.push(data);
   }
-  close() {}
+  close() {
+    this.closed = true;
+  }
   /** The server refused or the network failed before the handshake. */
   fail(code = 1006) {
     this.onclose?.({ code });
@@ -48,7 +53,7 @@ afterAll(() => Object.assign(globalThis, saved));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(probeResult: AuthProbe) {
+function setup(probeResult: AuthProbe, timings?: WatchdogTimings) {
   const states: LinkState[] = [];
   const onAuthExpired = mock(() => {});
   const probe = mock(async () => probeResult);
@@ -64,7 +69,7 @@ function setup(probeResult: AuthProbe) {
     onConversationDeleted: noop,
     onAuthExpired,
   } satisfies SessionClientEvents;
-  const client = new SessionClient("ws://test/ws", events, probe);
+  const client = new SessionClient("ws://test/ws", events, probe, timings);
   client.start();
   return { client, states, onAuthExpired, probe, latest: () => FakeSocket.instances.at(-1)! };
 }
@@ -293,6 +298,91 @@ describe("the request timeout", () => {
     expect(requestTimeoutMsFor("conversation_messages_list")).toBe(120_000);
     for (const type of ["get_tree", "list_memory", "conversation_list", "search_files"]) {
       expect(requestTimeoutMsFor(type)).toBe(30_000);
+    }
+  });
+});
+
+/**
+ * LET-42: a phone came back to a tab whose socket the tunnel had already dropped. `readyState` said
+ * OPEN, the message went nowhere, and the app went on showing it as delivered until a reload erased it.
+ * These are the two halves of the answer — the verdict a closed socket owes its own requests, and the
+ * watchdog that finds such a socket before a message is lost to it.
+ */
+describe("SessionClient liveness", () => {
+  /** Put one `input` on the fake socket so there is something waiting when the socket dies. */
+  function sendOne(client: SessionClient, socket: FakeSocket) {
+    socket.readyState = FakeSocket.OPEN;
+    const pending = client.request("input", { runtime: { agent_id: "a", conversation_id: "c" } });
+    void pending.catch(() => {});
+    return pending;
+  }
+
+  test("a socket close answers a pending send with a delivery verdict", async () => {
+    const { client, latest } = setup("ok");
+    const socket = latest();
+    const pending = sendOne(client, socket);
+    socket.fail();
+    await tick();
+    const error = await pending.catch((cause) => cause as unknown);
+    // Not a bare Error any more: the socket is gone, so no answer will ever arrive, and "unknown"
+    // is what the message's row can say — see web/src/lib/delivery.ts.
+    expect(error).toBeInstanceOf(BffRequestError);
+    expect((error as BffRequestError).code).toBe("delivery_uncertain");
+    expect((error as Error).message).toBe("Connection lost");
+    client.stop();
+  });
+
+  test("a socket that answers nothing is closed and replaced once", async () => {
+    const { client, latest } = setup("ok", { pingIntervalMs: 10, pongDeadlineMs: 30 });
+    const socket = latest();
+    socket.readyState = FakeSocket.OPEN;
+    socket.onopen?.();
+    // Opening probes at once: a socket that opened onto a stub must not get a whole interval to hide in.
+    expect(socket.sent.some((line) => line.includes("__bff_ping"))).toBe(true);
+    expect(client.getLinkState()).not.toBe("live");
+    const sockets = FakeSocket.instances.length;
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(socket.closed).toBe(true); // closed by us, not waited for
+    expect(FakeSocket.instances).toHaveLength(sockets + 1); // exactly one replacement
+    // The pill's own truth: not live any more, and not silently still live either.
+    expect(client.getLinkState()).toBe("connecting");
+    client.stop();
+  });
+
+  test("a pong rearms the deadline, so a healthy link is never cut", async () => {
+    const { client, latest } = setup("ok", { pingIntervalMs: 10, pongDeadlineMs: 40 });
+    const socket = latest();
+    socket.readyState = FakeSocket.OPEN;
+    socket.onopen?.();
+    const sockets = FakeSocket.instances.length;
+    // Answer every ping for longer than the deadline would allow of silence.
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      socket.onmessage?.({ data: JSON.stringify({ type: "__bff_pong" }) });
+    }
+    expect(socket.closed).toBe(false);
+    expect(FakeSocket.instances).toHaveLength(sockets);
+    client.stop();
+  });
+
+  test("a hidden tab runs no ping deadline", async () => {
+    const doc = document as { visibilityState: string };
+    doc.visibilityState = "hidden";
+    try {
+      const { client, latest } = setup("ok", { pingIntervalMs: 10, pongDeadlineMs: 20 });
+      const socket = latest();
+      socket.readyState = FakeSocket.OPEN;
+      socket.onopen?.();
+      const sockets = FakeSocket.instances.length;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      // A background tab throttles timers to about a minute; a verdict made on one would drop a
+      // working link, so nothing runs and nothing is written.
+      expect(socket.sent.some((line) => line.includes("__bff_ping"))).toBe(false);
+      expect(socket.closed).toBe(false);
+      expect(FakeSocket.instances).toHaveLength(sockets);
+      client.stop();
+    } finally {
+      doc.visibilityState = "visible";
     }
   });
 });

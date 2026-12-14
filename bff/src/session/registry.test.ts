@@ -1312,7 +1312,12 @@ describe("the browser's liveness probe", () => {
     const registry = new SessionRegistry(upstream, 100, () => {});
     const socket: SessionSocket = {
       send: (text: string | Buffer) => {
-        toBrowser.push(JSON.parse(typeof text === "string" ? text : text.toString("utf8")) as Record<string, unknown>);
+        toBrowser.push(
+          JSON.parse(typeof text === "string" ? text : text.toString("utf8")) as Record<
+            string,
+            unknown
+          >,
+        );
         return 1;
       },
       close: () => {},
