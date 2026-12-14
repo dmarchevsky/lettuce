@@ -1,6 +1,6 @@
 ---
 name: lettuce-transcript-and-streaming
-description: 'lettuce wire shapes the UI depends on (several untyped, so typecheck cannot catch drift): tool_return_message''s two shapes, every call as approval_request_message, async AskUserQuestion receipts and the question card, channel_send promotion, narration folding in groupTranscript, provider errors as JSON, why Stop cannot cancel a local generation, inflight replay after reconnect, the live-only data the BFF keeps (turn errors, token usage, step limit) and what a deleted conversation drops, turn-push settling, otid echo retirement, signed-out vs offline, and streaming render cost. Read before touching web/src/lib/messages.ts, QuestionCard/ApprovalSheet, bff/src/session/turn-errors.ts, turn-usage.ts, step-limit-watchdog.ts, inflight.ts, bff/src/push/turn-watcher.ts, web/src/lib/auth-probe.ts or use-conversation.ts.'
+description: 'lettuce wire shapes the UI depends on (several untyped, so typecheck cannot catch drift): tool_return_message''s two shapes, every call as approval_request_message, async AskUserQuestion receipts and the question card, channel_send promotion, narration folding in groupTranscript, provider errors as JSON, why Stop cannot cancel a local generation, the browser socket's own ping/pong watchdog and the hold that keeps an unconfirmed send through a reload, the live-only data the BFF keeps (turn errors, token usage, step limit) and what a deleted conversation drops, turn-push settling, otid echo retirement, signed-out vs offline, and streaming render cost. Read before touching web/src/lib/messages.ts, QuestionCard/ApprovalSheet, bff/src/session/turn-errors.ts, turn-usage.ts, step-limit-watchdog.ts, inflight.ts, bff/src/push/turn-watcher.ts, web/src/lib/auth-probe.ts or use-conversation.ts.'
 ---
 
 # Transcript shapes, approvals, questions, stop
@@ -93,6 +93,22 @@ fire-and-forget commands with no top-level `request_id` such as approval answers
 `not_sent` (never left; resend is free) and `delivery_uncertain` (written, then the socket died).
 `web/src/lib/delivery.ts` renders the note under the bubble and a `Send again` reusing the same
 `client_message_id`.
+
+**The browser's own socket is the other half, and the client watches it.** `web/src/lib/session-client.ts`
+writes `__bff_ping` every 20 s while the tab is visible and declares the socket dead on 45 s of total
+silence — the upstream keepalive's rule turned around, for a worse case: a phone's half-open WSS through
+the tunnel never fires `close`, so `send` succeeds into nothing and the message is gone while the row looks
+delivered (LET-42). The BFF answers `__bff_pong` in `handleSessionMessage`, ahead of the rate limit; neither
+frame is forwarded, sequenced or journalled. Any inbound frame rearms the deadline — our own pings do not,
+or a silent-but-writable socket would be believed forever. A **hidden tab runs no deadline**: its timers are
+throttled, and a false verdict would drop a working link; foregrounding pings at once instead. When a socket
+does close, `rejectAllPending` answers every pending request `delivery_uncertain` — an unknown is a verdict,
+not silence — while a plain timeout keeps no code, because a slow answer is not a lost one.
+
+**A held message outlives its echo.** `web/src/lib/send-outbox.ts` keeps `unsent` / `uncertain` sends per
+conversation in `sessionStorage` and restores them after a reload, reconciled against loaded history by
+`otid` (a web send's record carries our `client_message_id` there — not a `client_message_id` field, which
+the store never writes), pruned at 24 h. `refused` is held by nobody: that note needs the person's own edit.
 
 ## Live-only data the BFF keeps
 
