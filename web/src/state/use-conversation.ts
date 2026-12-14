@@ -85,6 +85,14 @@ const STOP_NOTICE_ID = "local-stop-notice";
 interface Resendable {
   raw: unknown;
   responseFormat?: ResponseFormat | null;
+  /**
+   * What the row shows, kept beside the payload rather than derived from it.
+   *
+   * A text send's `raw` is its text; a send with attachments is `buildMessageContent`'s array of parts,
+   * and `String(raw)` there reads "[object Object]" — which would then be held, restored and painted as
+   * the message. Never turn `raw` into display text.
+   */
+  display?: string;
 }
 
 export interface PendingApproval {
@@ -837,7 +845,8 @@ export function useConversation(
       );
       markDelivery(transcriptRef.current, entry.id, entry.delivery);
       // Without this the row would offer `Send again` and do nothing: a fresh page has no payload.
-      resendableRef.current.set(entry.id, { raw: entry.text });
+      // Safe because only a text-only send is ever held — see the hold in `deliverInput`.
+      resendableRef.current.set(entry.id, { raw: entry.text, display: entry.text });
       restored += 1;
     }
     if (restored > 0) flushSync();
@@ -1340,12 +1349,19 @@ export function useConversation(
           if (markDelivery(transcriptRef.current, clientMessageId, deliveryForCode(code))) {
             // The verdict is "unknown", and a reload must not lose the text it is about (LET-42): hold it
             // with the state the row shows, so `restoreHeldSends` can put it back after one.
-            sendOutbox?.hold({
-              id: clientMessageId,
-              text: display,
-              at: Date.now(),
-              delivery: deliveryForCode(code),
-            });
+            //
+            // Only a send whose entire payload is the text we can put back qualifies. An attachment send
+            // goes as content parts and a structured send carries a response format: restoring either as
+            // plain text would resend different bytes under the same `client_message_id`, which is worse
+            // than the pre-LET-42 behaviour of not surviving the reload at all.
+            if (typeof raw === "string" && !responseFormat && display !== "") {
+              sendOutbox?.hold({
+                id: clientMessageId,
+                text: display,
+                at: Date.now(),
+                delivery: deliveryForCode(code),
+              });
+            }
             flushSync();
           } else {
             resendableRef.current.delete(clientMessageId);
@@ -1397,7 +1413,7 @@ export function useConversation(
       );
       flushSync();
 
-      resendableRef.current.set(clientMessageId, { raw, responseFormat });
+      resendableRef.current.set(clientMessageId, { raw, responseFormat, display });
       deliverInput(clientMessageId, raw, responseFormat, display);
       return clientMessageId;
     },
@@ -1428,7 +1444,7 @@ export function useConversation(
       sendOutbox?.forget(id);
       clearDelivery(transcriptRef.current, id);
       flushSync();
-      deliverInput(id, resendable.raw, resendable.responseFormat, String(resendable.raw ?? ""));
+      deliverInput(id, resendable.raw, resendable.responseFormat, resendable.display ?? "");
     },
     [deliverInput, flushSync, sendOutbox],
   );

@@ -44,11 +44,32 @@ const saved = {
   window: globalThis.window,
 };
 const noop = () => {};
+// The client listens for the tab coming back. A stub that drops the handler would leave the
+// "foregrounding pings at once" rule untested, so this records listeners and `showTab()` fires them the way
+// a phone's wake does.
+const docListeners = new Map<string, Set<() => void>>();
+const fakeDocument = {
+  visibilityState: "visible",
+  addEventListener(type: string, fn: () => void) {
+    const set = docListeners.get(type) ?? new Set<() => void>();
+    docListeners.set(type, set);
+    set.add(fn);
+  },
+  removeEventListener(type: string, fn: () => void) {
+    docListeners.get(type)?.delete(fn);
+  },
+};
 Object.assign(globalThis, {
   WebSocket: FakeSocket,
-  document: { visibilityState: "visible", addEventListener: noop, removeEventListener: noop },
+  document: fakeDocument,
   window: { addEventListener: noop, removeEventListener: noop },
 });
+
+/** Put the tab in `state` and fire `visibilitychange`, which is what the client reacts to. */
+function showTab(state: "visible" | "hidden") {
+  fakeDocument.visibilityState = state;
+  for (const fn of [...(docListeners.get("visibilitychange") ?? [])]) fn();
+}
 afterAll(() => Object.assign(globalThis, saved));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -365,9 +386,23 @@ describe("SessionClient liveness", () => {
     client.stop();
   });
 
+  test("foregrounding the tab pings at once", async () => {
+    // Why the visibility rule exists: a phone's wake must start the verdict now, so a link the tunnel
+    // dropped while the tab slept answers its pending sends in seconds, not after another interval.
+    const { client, latest } = setup("ok", { pingIntervalMs: 60_000, pongDeadlineMs: 60_000 });
+    const socket = latest();
+    socket.readyState = FakeSocket.OPEN;
+    socket.onopen?.();
+    showTab("hidden");
+    socket.sent.length = 0;
+    showTab("visible");
+    await tick();
+    expect(socket.sent.filter((line) => line.includes("__bff_ping"))).toHaveLength(1);
+    client.stop();
+  });
+
   test("a hidden tab runs no ping deadline", async () => {
-    const doc = document as { visibilityState: string };
-    doc.visibilityState = "hidden";
+    showTab("hidden");
     try {
       const { client, latest } = setup("ok", { pingIntervalMs: 10, pongDeadlineMs: 20 });
       const socket = latest();
@@ -382,7 +417,7 @@ describe("SessionClient liveness", () => {
       expect(FakeSocket.instances).toHaveLength(sockets);
       client.stop();
     } finally {
-      doc.visibilityState = "visible";
+      showTab("visible");
     }
   });
 });
