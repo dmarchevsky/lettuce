@@ -38,8 +38,13 @@ export async function probePing(
   const seen: string[] = [];
   const started = Date.now();
   // `settle` closes the socket on every path, including the rejects, so there is nothing to unwind here.
-  return await new Promise<PingProbeResult>((resolve, reject) => {
+  return new Promise<PingProbeResult>((resolve, reject) => {
+    let done = false;
     const settle = (run: () => void) => {
+      // Every path closes the socket, and `ws` fires `close` for a clean one — which must not overwrite the
+      // verdict just settled, or the probe loses its own answer on the way out.
+      if (done) return;
+      done = true;
       socket.close();
       run();
     };
@@ -62,6 +67,7 @@ export async function probePing(
     };
     socket.onclose = (event: CloseEvent) => {
       clearTimeout(timer);
+      if (done) return;
       reject(
         new Error(
           `the socket closed (code ${event.code}) before answering — saw: ${seen.join(", ")}`,
@@ -77,7 +83,16 @@ export async function probePing(
       }
       const type = String(frame.type ?? "?");
       seen.push(type);
-      if (type !== "__bff_pong") return;
+      // The socket's own boot frames (the hello, an upstream status) arrive alongside and say nothing about
+      // the ping; only a frame that is neither one of those nor the pong would be something answering it.
+      if (type !== "__bff_pong") {
+        if (!type.startsWith("__bff_")) {
+          settle(() =>
+            reject(new Error(`something other than a pong answered the socket: ${type}`)),
+          );
+        }
+        return;
+      }
       clearTimeout(timer);
       if (frame.__seq !== undefined) {
         settle(() =>
