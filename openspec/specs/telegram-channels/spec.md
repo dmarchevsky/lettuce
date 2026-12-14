@@ -3,22 +3,24 @@
 ## Purpose
 
 The app talks to the world inbound through messaging channels: a chat message becomes a turn. Today that is
-Telegram and Slack, and both run in the one `channel-gateway` container. Two facts inside letta-code shape
-everything here — the app-server refuses a non-loopback listener without `--ws-auth`, and
+Telegram, Slack and WhatsApp, and all three run in the one `channel-gateway` container. Two facts inside
+letta-code shape everything here — the app-server refuses a non-loopback listener without `--ws-auth`, and
 `letta channel-gateway` sends no bearer token at all — so the app-server, the BFF and the gateway share one
 network namespace and speak over loopback with no capability token, and nothing outside that namespace can
 reach the app-server. Because the gateway's own `channel_*` protocol commands are unreachable over the
 WebSocket, the screen configures each bot by reading and writing the gateway's state files directly, the same
 files the upstream CLI edits, and a small supervisor wrapper restarts the gateway when the one file it reads
 only at startup changes. This capability is that topology, those per-channel directories, and which changes
-apply live; what Slack does differently is `slack-channels`.
+apply live; what Slack does differently is `slack-channels` and what WhatsApp does differently is
+`whatsapp-channels`.
 
 ## Where it lives
 
 - `docker/compose.yml` — `app-server` `command: letta server --listen ws://127.0.0.1:4500` (loopback, no
   `--ws-auth`), `bff` and `channel-gateway` both `network_mode: "service:app-server"`, the gateway's
-  `profiles: ["telegram", "slack"]`, `LETTA_CHANNEL_CREDENTIALS_STORE=file`, `working_dir: /work`, and the
-  documented stop command `--profile <token> rm -sf channel-gateway`.
+  `profiles: ["telegram", "slack", "whatsapp"]`, `LETTA_CHANNEL_CREDENTIALS_STORE=file`, `working_dir: /work`,
+  the WhatsApp session record mounted from a sibling of the state root that the app-server does not mount, and
+  the documented stop command `--profile <token> rm -sf channel-gateway`.
 - `docker/channel-gateway-supervise.sh` — the container's real command: runs
   `letta channel-gateway --app-server-url ws://127.0.0.1:4500 --restore-enabled-channels
   --allow-startup-errors --install-channel-runtimes`, polls the checksum of every
@@ -26,15 +28,17 @@ apply live; what Slack does differently is `slack-channels`.
 - `bff/src/channels/state.ts` — the channel-addressed directory (`channelPaths(id)` →
   `/root/.letta/channels/<id>/`) and the per-channel account shapes: `accounts.json` / `routing.json` /
   `pairing.yaml` (JSON despite the name), `DM_POLICIES`, lenient read + clone-and-patch write, snake/camel
-  canonicalisation, `tokenTail`.
+  canonicalisation, `tokenTail`, plus the WhatsApp session read beside the account shapes.
 - `bff/src/channels/service.ts` — `loadChannelStatus`, `saveTelegramAccount`, `approvePairing`, `dropPending`,
-  `dropRoutes`, `notifyPairingApproved`, and the corrupt-file refusal.
+  `dropRoutes`, `notifyPairingApproved` (Telegram's chat notice, which is the only one), and the corrupt-file
+  refusal.
 - `bff/src/channels/routes.ts` — `GET /api/channels/:channel`, `PUT /api/channels/:channel/account`,
   `POST /api/channels/:channel/pairings/approve`, `DELETE /api/channels/:channel/pairings`,
-  `DELETE /api/channels/:channel/routes`, each gated by the token of the channel named.
+  `DELETE /api/channels/:channel/routes`, each gated by the token of the channel named, with pairing verbs
+  offered by the channels that mint codes.
 - `bff/src/session/protocol.ts` — the browser command allowlist, which deliberately omits `channel_*`.
-- `bff/src/config.ts` — `features.telegram` and `features.slack`, the flags that decide whether a channel's
-  routes and its block exist at all.
+- `bff/src/config.ts` — `features.telegram`, `features.slack` and `features.whatsapp`, the flags that decide
+  whether a channel's routes and its section exist at all.
 - Web: Settings → Telegram (`web/src/lib/settings-sections.ts`, `web/src/components/TelegramSection.tsx`):
   its own section under the rail's **Channels** group, gated on its own token, holding the bot account, DM
   policy, pending pairings and routes.
@@ -174,13 +178,13 @@ process carries both — and with neither token there is no gateway at all.
 
 ### Requirement: The screen models one Telegram bot, and upstream's CLI is the fallback
 
-The Channels section's Telegram block SHALL manage a single Telegram bot account — its token, `enabled`, DM
-policy and group/voice options — and any channel type with no block of its own SHALL keep the
-`letta channels` CLI path inside the gateway container.
+Settings → Telegram SHALL manage a single Telegram bot account — its token, `enabled`, DM policy and
+group/voice options — and any channel type with no section of its own SHALL keep the `letta channels` CLI path
+inside the gateway container.
 
 #### Scenario: An operator adds a second channel type
 
-- **WHEN** someone wants Discord, WhatsApp, Signal or a custom channel — a channel the screen has no block for
+- **WHEN** someone wants Discord, Signal or a custom channel — a channel with no section of its own
 - **THEN** the screen offers no form for it and the CLI inside the gateway remains the way to configure one —
   editing the same files, so nothing diverges
 

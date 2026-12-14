@@ -12,21 +12,22 @@ writing the files the gateway reads, leniently, in upstream's own shape.
 
 ## Where it lives
 
-- `docker/compose.yml` — `channel-gateway` with `profiles: ["telegram", "slack"]`: either token brings up the
-  one gateway, `--restore-enabled-channels` starts whichever channels hold an enabled account.
+- `docker/compose.yml` — `channel-gateway` with `profiles: ["telegram", "slack", "whatsapp"]`: any one token
+  brings up the one gateway, `--restore-enabled-channels` starts whichever channels hold an enabled account.
 - `bff/src/channels/state.ts` — the per-channel directory (`channelPaths(id)` →
   `/root/.letta/channels/<id>/`) plus the Slack account's view, create and patch: `botToken`, `appToken`,
   `agentId`, `dmPolicy`, `allowedUsers`, `defaultPermissionMode` in camelCase and `transcribe_voice` /
   `mention_only_channels` in snake, which is what upstream's writer emits.
 - `bff/src/channels/service.ts` — `loadChannelStatus(io, channel)`, `saveSlackAccount`, `dropRoutes`, and the
-  corrupt-file refusal shared with Telegram.
+  corrupt-file refusal shared with the other channels.
 - `bff/src/channels/routes.ts` — `/api/channels/:channel`, `/api/channels/:channel/account`,
-  `/api/channels/:channel/routes`, each checking **that channel's** token.
+  `/api/channels/:channel/routes`, each checking **that channel's** token; the pairing verbs belong to the
+  channels that mint codes, which Slack is not.
 - `bff/src/config.ts` — `features.slack`, and `bff/src/index.ts` passing it to the route registration and the
   `features` payload.
-- Web: Settings → Slack (`web/src/components/SlackSection.tsx`, renamed from the Slack card), a section of its own
-  under the rail's **Channels** group, gated through `web/src/lib/settings-sections.ts`, plus the Slack half of
-  `web/src/lib/channels.ts`.
+- Web: Settings → Slack (`web/src/components/SlackSection.tsx`), a section of its own under the rail's
+  **Channels** group beside Telegram's and WhatsApp's, gated through `web/src/lib/settings-sections.ts`, plus
+  the Slack half of `web/src/lib/channels.ts`.
 - Upstream, read and cited only: `channels/access-control.ts` (Slack never pairs),
   `channels/registry-routes.ts` (`ensureSlackRoute`: the app's agent binding, route creation per chat),
   `channels/slack/setup.ts` (token shapes), `channels/runtime-deps.ts` (where the runtime lands).
@@ -79,19 +80,19 @@ pane title is the channel, so the group listing its bound chats is **Chats**. `?
 
 ### Requirement: Slack rides the gateway either token creates
 
-The `channel-gateway` service SHALL declare both the `telegram` and the `slack` profiles so either token
+The `channel-gateway` service SHALL declare the `telegram`, `slack` and `whatsapp` profiles so any one token
 starts the one gateway, and Slack SHALL add no listening port, no tunnel route and no second upstream
 connection — Socket Mode connects outward from the container.
 
 #### Scenario: A deployment runs Slack and no Telegram
 
-- **WHEN** `COMPOSE_PROFILES` carries `slack` but not `telegram`
+- **WHEN** `COMPOSE_PROFILES` carries `slack` but neither `telegram` nor `whatsapp`
 - **THEN** the stack comes up with one `channel-gateway` container, still joined to the app-server's network
   namespace over loopback, and nothing new is published on the host
 
 #### Scenario: Neither token is set
 
-- **WHEN** neither `telegram` nor `slack` is in the profile list
+- **WHEN** no channel token is in the profile list
 - **THEN** Compose creates no gateway container at all, so no channel has a process to configure
 
 ### Requirement: The Slack account is written in upstream's shape and its tokens stay in the BFF
