@@ -267,6 +267,31 @@ test("a chat that is the operator's own says so, and Remove names the chat it un
   f.handle.unmount();
 });
 
+test("a linked identity with a device suffix still reads as a number", async () => {
+  // Upstream strips the `:12` a multi-device account carries (`whatsapp/jid.ts
+  // stripDeviceSuffix`, applied to `sock.user.id`), so the number on screen must strip
+  // it too — twice over, because the self-chat tag is a comparison against this same
+  // rendering and a leaked suffix would silently drop it from the operator's own row.
+  const f = await setup(account(), {
+    linked: true,
+    meId: "15550100:12@s.whatsapp.net",
+    routes: [
+      {
+        chatId: "15550100@s.whatsapp.net",
+        threadId: null,
+        agentId: "agent-1",
+        conversationId: "conv-1",
+        enabled: true,
+      },
+    ],
+  });
+  expect(f.statusLine()).toContain("Linked on this machine as +15550100 ");
+  expect(f.handle.find(".list li .row.static strong")?.textContent).toBe(
+    "+15550100 · Message Yourself",
+  );
+  f.handle.unmount();
+});
+
 test("a stored agent id the list no longer has is named as itself, not cleared", async () => {
   const f = await setup(account({ agentId: "agent-gone" }), { agents: [] });
   const select = f.field("This account speaks for").querySelector("select") as HTMLSelectElement;
