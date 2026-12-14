@@ -17,8 +17,11 @@ and a retry loop that treats an absent app-server as an ordinary Tuesday rather 
   reconnect re-subscribe and the periodic scope sweep) and `HandshakeTolerantClient` (the permanent
   socket `error` listener that keeps a failed handshake out of the process).
 - `bff/src/session/registry.ts` — browser sessions, `request_id` translation, the fan-out of
-  unsolicited frames, `handleResume` (`__bff_resume` → `__bff_resume_result`), and the fact that a
-  browser `close` only removes the session.
+  unsolicited frames, `handleResume` (`__bff_resume` → `__bff_resume_result`), the `__bff_ping` →
+  `__bff_pong` answer beside `__bff_watching`, and the fact that a browser `close` only removes the
+  session.
+- `bff/src/session/protocol.ts` — the BFF's own envelope: `BffResumeCommand`, `BffWatchingCommand`,
+  and now `BffPingCommand` / `BffPongMessage`.
 - `bff/src/session/buffer.ts` — the global monotonic ring buffer (`scopeKeyOf`, `MAX_REPLAY_FRAMES`
   = 1000, `resyncRequired`).
 - `bff/src/session/inflight.ts` — the journal of forwarded-but-unanswered requests and the
@@ -28,8 +31,12 @@ and a retry loop that treats an absent app-server as an ordinary Tuesday rather 
 - `bff/src/index.ts` — `/ws` (origin check, session resolution, the `4401` "signed out" close),
   `GET /readyz` (`app-server connecting|disconnected`), the boot line `App-server: <url>`, and the
   one place `onFrame` hands every upstream frame to the consumers and then the browsers.
-- `web/src/lib/session-client.ts` — `from_seq` resume, `lastSeq`, link states, and the
-  `resyncing` transition on `resync_required`.
+- `web/src/lib/session-client.ts` — `from_seq` resume, `lastSeq`, link states, the `resyncing`
+  transition on `resync_required`, the verdict it hands its own pending requests when the socket
+  closes, and the browser-side watchdog (`PING_INTERVAL_MS` 20 s / `PONG_DEADLINE_MS` 45 s, armed only
+  while the tab is visible).
+- `web/src/lib/protocol.ts` — `isBffControlFrame` (`__bff_` prefix) and the control-frame union a
+  `__bff_pong` joins.
 - The app-server's WebSocket is reached at the container's own loopback
   (`LETTA_APP_SERVER_URL=ws://…:4500` in `docker/compose.yml`); `bff` and `channel-gateway` join its
   network namespace (`network_mode: "service:app-server"`) and it publishes no port of its own.
@@ -338,3 +345,57 @@ read the app-server refused for capacity rather than reporting it as a failure o
 - **WHEN** a file read is refused with any error that is not the capacity limit
 - **THEN** it is not retried: an absent path still reads as absent and any other failure is raised to the
   caller on the first answer, as before
+
+### Requirement: A browser socket that says OPEN but answers nothing is declared dead
+
+The web client SHALL write `__bff_ping` on its own socket every 20 s while its tab is visible, and SHALL
+declare that socket dead when no frame of any kind arrives within 45 s — closing it and reconnecting at
+once rather than waiting for a close event a half-open tunnel never sends. While the tab is hidden it SHALL
+run no deadline: a background tab throttles timers, and a false verdict would drop a working link.
+
+#### Scenario: A phone returns to a socket the tunnel killed
+
+- **WHEN** the tab was backgrounded, its socket went half-open, and the tab becomes visible again
+- **THEN** the client pings at once, and within 45 s of total silence closes the dead socket and opens
+  exactly one replacement, so the status pill leaves "Live" and the ordinary resume replays what was missed
+
+#### Scenario: A healthy link is never cut
+
+- **WHEN** frames keep arriving — a pong, an app frame, a response to a request
+- **THEN** the deadline is rearmed by each of them, the socket stays open, and no reconnect runs
+
+### Requirement: A ping is answered by the BFF and never leaves it
+
+The BFF SHALL answer a browser's `__bff_ping` with `__bff_pong` on its own socket, in the place it already
+answers `__bff_resume` and `__bff_watching`: never forwarded to the app-server, never given a ring-buffer
+sequence number, and never counted against that session's command rate limit.
+
+#### Scenario: A ping arrives on a browser socket
+
+- **WHEN** a browser session sends `{"type":"__bff_ping"}`
+- **THEN** that socket receives `{"type":"__bff_pong"}` carrying no `__seq`, the app-server receives
+  neither frame, and no other browser sees either one
+
+#### Scenario: A session over its command budget still pings
+
+- **WHEN** a session that has already hit `RATE_LIMIT_MAX_COMMANDS` sends a ping
+- **THEN** the ping is answered with a pong like any other, while an ordinary command from that session is
+  still refused
+
+### Requirement: A send whose own socket closed before an answer gets a verdict
+
+When the browser's own socket closes with a request still unanswered, the client SHALL settle that request
+as an unknown outcome (`delivery_uncertain`) rather than as silence, so a user message shows its delivery
+note instead of keeping a delivered look.
+
+#### Scenario: The socket dies under a message in flight
+
+- **WHEN** the browser socket closes while an `input` request has no answer
+- **THEN** that request rejects with the `delivery_uncertain` code and the message's row shows "Delivery
+  unconfirmed — the connection dropped before it answered" with `Send again`, whose click reuses the same
+  `client_message_id`
+
+#### Scenario: An answer that did arrive is not overwritten
+
+- **WHEN** the app-server answered the request before anything dropped
+- **THEN** the row keeps its ordinary look with no note, and nothing is held back to resend
