@@ -32,9 +32,10 @@ what survives, where it sits, and how to prove the code you merged is the code b
 
 ## Upstream boundary
 
-- The app-server image is upstream's published `letta/letta:<version>` plus the coding CLIs and our
-  shims; nothing of upstream is patched, and the conversation and memory format is entirely upstream's
-  — this repo only decides where that directory is mounted and how it is backed up.
+- The app-server image is upstream's published `letta/letta:<version>` plus the coding CLIs, the ripgrep
+  symlink, and our shims; nothing of upstream is patched, and the conversation and memory format is
+  entirely upstream's — this repo only decides where that directory is mounted, which binaries the shell
+  in the container can name, and how it is backed up.
 - Publishing is CI's job (`.github/workflows/publish.yml`): every image this repo builds is pushed to
   GHCR at the release tag and as `latest` from `main`, and the packages are public, so a deploy host
   needs `git` and `docker` and no registry credentials. Prod builds nothing.
@@ -215,3 +216,27 @@ backend exists. Confinement upstream adds behind those SHALL NOT engage here.
 
 - **WHEN** the operator redeploys the machine's own stack after a range that moved upstream's sandbox code
 - **THEN** a scheduled cron turn runs and records its outcome, and a Telegram message still gets an answer
+
+### Requirement: The app-server image puts ripgrep on PATH
+
+The app-server image SHALL resolve `rg` from `PATH` to a working ripgrep, so every shell in the container —
+an agent's login shell, a cron job, a coding worker, `docker exec` — reaches the ripgrep letta-code ships,
+and the probe letta-code runs before every ripgrep call succeeds. The build SHALL NOT download a second
+ripgrep, and it SHALL refuse to build when it cannot resolve one.
+
+#### Scenario: A shell asks for ripgrep
+
+- **WHEN** `docker exec <app-server> rg --version` runs, or a login shell resolves the name with
+  `bash -lc "command -v rg"`
+- **THEN** it answers with a ripgrep version from `/usr/local/bin/rg`, and no child spawn fails with
+  `ENOENT file=rg`
+
+#### Scenario: The image records the version it carries
+
+- **WHEN** someone reads `/opt/lettuce/features` in a built container
+- **THEN** it holds a `ripgrep <version>` line beside the `codex`, `claude` and `gh` lines
+
+#### Scenario: Upstream moves its ripgrep
+
+- **WHEN** the build cannot resolve an executable ripgrep from the installed letta-code
+- **THEN** the image build fails at that step, and no image ships without `rg` on `PATH`
