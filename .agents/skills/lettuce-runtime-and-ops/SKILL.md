@@ -55,10 +55,10 @@ description: 'lettuce runtime/ops mechanics: the LLM timeout bounds prefill not 
   workers run `bash -lc`), so `/etc/profile.d/agent-tools.sh` re-appends `AGENT_TOOLS_PATH`.
 - **The image also puts `rg` on `PATH` itself** (`docker/codex/Dockerfile`): `/usr/local/bin/rg` is a symlink
   to the ripgrep inside the pinned letta-code install (`@vscode/ripgrep`), and `/opt/lettuce/features` holds
-  its `ripgrep <version>` line. Without it, every letta-code ripgrep probe logged a `spawn-diag` ENOENT and a
-  shell that did not take the `PATH` prefix below had no `rg`. The system folders are the only place a baked
-  binary survives: `/opt/agent-tools` and `/root/.letta` are both bind mounts, so a file baked there is
-  invisible to a running container.
+  its `ripgrep <version>` line. Without it, letta-code's `rg --version` PATH probe failed once per 30-second
+  cache window — one `spawn-diag` line each — and a cron job through `agent-env` or a coding worker's shell
+  had no `rg`. A baked binary has to live in a system folder: `/opt/agent-tools` and `/root/.letta` are both
+  bind mounts, so a file put there in the image is invisible to a running container.
 - uv is `only-managed` (never `/usr/bin/python3`). Caches stay off the mount (`~/.cache/uv` with
   `UV_LINK_MODE=copy`; Go's default `GOPATH`), so backups hold only what cannot be re-downloaded. Changes reach
   hosts with the next release's image.

@@ -110,11 +110,13 @@ RUN set -eu; \
 # image that ships the same silence again.
 # /usr/local/bin, and not either folder that looks obvious: /opt/agent-tools and /root/.letta are both
 # compose bind mounts, so a file baked into either is invisible to the running container. /usr/local/bin
-# also survives the login-shell PATH reset, so `bash -lc` shells and cron find `rg` too.
+# also survives the login-shell PATH reset, so `bash -lc` shells and cron find `rg` too. `-sfn` so that a
+# base image which later ships its own /usr/local/bin/rg is replaced, not a build that dies on `File exists`.
 RUN set -eu; \
     rg="$(cd /usr/local/lib/node_modules/@letta-ai/letta-code && node -p 'require("@vscode/ripgrep").rgPath')"; \
     test -x "$rg"; \
-    ln -s "$rg" /usr/local/bin/rg; \
+    echo "ripgrep on PATH -> $rg"; \
+    ln -sfn "$rg" /usr/local/bin/rg; \
     v="$(rg --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; \
     test -n "$v"; \
     printf 'ripgrep %s\n' "$v" >> /opt/lettuce/features

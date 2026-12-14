@@ -86,6 +86,14 @@ describe("deploymentComponents", () => {
     ).toEqual(["Codex CLI=0.169.1", "GitHub CLI=2.102.0"]);
   });
 
+  it("names its rows, so a marker line for anything else adds no row", () => {
+    // The image also records the ripgrep it puts on PATH (`ripgrep 15.0.0`). About decides
+    // its rows, so a marker line for a tool with no row is read and left out, not shown.
+    expect(rows({ marker: parseCodingMarker("gh 2.106.1\nripgrep 15.0.0") })).toEqual([
+      "GitHub CLI=2.106.1",
+    ]);
+  });
+
   it("shows the tunnel only where the tunnel container exists", () => {
     expect(rows({ tunnel: true })).toContain("Cloudflare Tunnel=2026.10.0");
     expect(rows({})).toEqual([]);
