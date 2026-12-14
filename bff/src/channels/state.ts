@@ -10,9 +10,9 @@
  * files directly, the way it edits `/root/.letta/web-tools/lettuce.json`.
  *
  * Which channel ids the BFF has a form for is `CHANNEL_IDS`; a directory for any
- * other channel id (discord, whatsapp, signal, custom) is left alone entirely —
- * that is upstream's `letta channels` CLI's territory, and a write here could
- * only be a guess about a shape we never read.
+ * other channel id (discord, signal, custom) is left alone entirely — that is
+ * upstream's `letta channels` CLI's territory, and a write here could only be a
+ * guess about a shape we never read.
  *
  * These are upstream *internals*, not protocol, so parsing is as lenient as
  * web-tools: a missing or corrupt file is an empty store, never a throw. The
@@ -37,11 +37,24 @@ import type { ChannelsIo } from "./service.ts";
 export const CHANNELS_ROOT = "/root/.letta/channels";
 
 /** The channel ids the BFF models. Anything else keeps the upstream CLI. */
-export const CHANNEL_IDS = ["telegram", "slack"] as const;
+export const CHANNEL_IDS = ["telegram", "slack", "whatsapp"] as const;
 export type ChannelId = (typeof CHANNEL_IDS)[number];
 
 export function isChannelId(value: unknown): value is ChannelId {
   return typeof value === "string" && (CHANNEL_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * The channels upstream mints pairing codes for. Slack is not one of them:
+ * `access-control.ts` answers `allow` for an unlisted Slack sender under a
+ * `pairing` policy instead of writing a pending entry, so its `pairing.yaml`
+ * never exists — for a channel that pairs, the gateway writes one the moment a
+ * stranger messages.
+ */
+const PAIRING_CHANNELS: readonly ChannelId[] = ["telegram", "whatsapp"];
+
+export function channelHasPairing(channel: ChannelId): boolean {
+  return PAIRING_CHANNELS.includes(channel);
 }
 
 export interface ChannelPaths {
@@ -86,6 +99,27 @@ export const DEFAULT_INBOUND_DEBOUNCE_MS = 0;
 
 /** Routes with no `accountId` of their own fall back to this one upstream-side. */
 export const LEGACY_MIGRATED_ACCOUNT_ID = "__legacy_migrated__";
+
+/**
+ * Where a linked WhatsApp device keeps its credentials, as the BFF sees them:
+ * `${LETTA_STATE_DIR}/whatsapp-auth` bind-mounted read-only in this container
+ * (docker/compose.yml), which is the same host directory the gateway writes at
+ * `/root/.letta/channels/whatsapp/auth`. Read-only on purpose: the record is a
+ * person's live session on a messenger, so the BFF reads `me.id` out of it and
+ * has no power to write or delete anything in it — unlinking is the operator's
+ * `rm -rf` of that one directory.
+ *
+ * Read from the environment the way `TASK_LOG_DIR` is (docker/compose.yml lists it,
+ * and passes no env_file, so a value set only in `docker/.env` would never arrive):
+ * not a knob for an operator, but one spelling that both sides of the mount share
+ * instead of two literals that must be edited together. The default is the path this
+ * repo's compose file mounts, so an unset variable changes nothing.
+ */
+export function whatsappAuthDir(): string {
+  return process.env.WHATSAPP_AUTH_DIR?.trim() || WHATSAPP_AUTH_DIR;
+}
+
+export const WHATSAPP_AUTH_DIR = "/var/lettuce/channel-state/whatsapp-auth";
 
 /** What a browser may see of the account. The bot token is never among it. */
 export interface TelegramAccountSummary {
@@ -411,8 +445,9 @@ export async function readChannelFiles(
   // Slack has no pairing store at all (upstream lets an unlisted Slack sender
   // through a pairing policy rather than minting a code), so its never-existing
   // `pairing.yaml` is not read: an absent file reads as empty anyway, but asking
-  // for it would be a round trip that answers nothing.
-  const pairingText = channel === "telegram" ? await io.read(paths.pairing) : null;
+  // for it would be a round trip that answers nothing. Telegram and WhatsApp both
+  // mint codes, so both have a store to read.
+  const pairingText = channelHasPairing(channel) ? await io.read(paths.pairing) : null;
   return {
     accounts: parseAccounts(accounts),
     routes: parseRoutes(routing),
@@ -563,5 +598,172 @@ export function patchSlackAccount(
   entry.dmPolicy = patch.dmPolicy;
   entry.allowedUsers = patch.allowedUsers;
   if (patch.displayName !== null) entry.displayName = patch.displayName;
+  entry.updatedAt = patch.now;
+}
+
+// ── the whatsapp account ────────────────────────────────────────────────────
+
+/**
+ * What a browser may see of a WhatsApp account. There is no token tail, because
+ * there is no token: the credential is a linked device written on the gateway's
+ * disk, and what the screen says about it (`linked`, `meId`) comes from
+ * `link.ts`, never from this record.
+ */
+export interface WhatsAppAccountSummary {
+  accountId: string;
+  enabled: boolean;
+  dmPolicy: DmPolicy;
+  /** Numbers/JIDs under `allowlist` — what `whatsappAllowedUsersIncludes` matches. */
+  allowedUsers: string[];
+  agentId: string | null;
+  selfChatMode: boolean;
+  groupMode: string;
+  updatedAt: string | null;
+}
+
+/**
+ * Upstream `WhatsAppGroupMode` (`channels/types.ts:327`) — `mention`, not
+ * Telegram's `mention-only`, so the two channels' mode lists are not one list.
+ * The default is the wizard's own: a group never answers unless told to.
+ */
+export const WHATSAPP_GROUP_MODES = ["disabled", "mention", "open"] as const;
+export type WhatsAppGroupMode = (typeof WHATSAPP_GROUP_MODES)[number];
+export const DEFAULT_WHATSAPP_GROUP_MODE: WhatsAppGroupMode = "disabled";
+/**
+ * The wizard's default, and the conservative one: with it every reply is a
+ * self-chat message, so nothing is ever sent as the operator's number. Turning
+ * it off is the act `confirmSendAsMyNumber` guards.
+ */
+export const DEFAULT_WHATSAPP_SELF_CHAT_MODE = true;
+
+/**
+ * Our kind of entry, discriminated the way upstream discriminates:
+ * `isWhatsAppChannelAccount` is `"selfChatMode" in account`
+ * (`channels/types.ts:550-554`), so that key is what makes a record a WhatsApp
+ * one — which is why every write below has to keep writing it.
+ */
+export function isWhatsAppAccount(entry: RawEntry): entry is RawEntry & { accountId: string } {
+  return (
+    entry.channel === "whatsapp" &&
+    "selfChatMode" in entry &&
+    typeof entry.accountId === "string" &&
+    !!entry.accountId
+  );
+}
+
+/** The first whatsapp entry — v1 supports exactly one linked device. */
+export function findWhatsAppAccount(entries: RawEntry[]): RawEntry | null {
+  return entries.find(isWhatsAppAccount) ?? null;
+}
+
+export function whatsappAccountView(entry: RawEntry): {
+  accountId: string;
+  enabled: boolean;
+  dmPolicy: DmPolicy;
+  allowedUsers: string[];
+  agentId: string | null;
+  selfChatMode: boolean;
+  groupMode: string;
+  updatedAt: string | null;
+} {
+  const rawPolicy = textWithSnakePriority(entry, "dm_policy", "dmPolicy");
+  const rawMode = textWithSnakePriority(entry, "group_mode", "groupMode");
+  return {
+    accountId: String(entry.accountId),
+    enabled: entry.enabled === true,
+    // Read leniently, like every other view: an unrecognised value falls back to
+    // upstream's default rather than disappearing the setting from the screen.
+    dmPolicy: (DM_POLICIES as readonly string[]).includes(rawPolicy ?? "")
+      ? (rawPolicy as DmPolicy)
+      : DEFAULT_DM_POLICY,
+    allowedUsers: stringArray(entry.allowedUsers),
+    agentId: optionalText(entry.agentId),
+    selfChatMode: entry.selfChatMode === true,
+    groupMode:
+      rawMode !== null && (WHATSAPP_GROUP_MODES as readonly string[]).includes(rawMode)
+        ? rawMode
+        : DEFAULT_WHATSAPP_GROUP_MODE,
+    updatedAt: optionalText(entry.updatedAt),
+  };
+}
+
+export function toPublicWhatsAppAccount(entry: RawEntry): WhatsAppAccountSummary {
+  const view = whatsappAccountView(entry);
+  return {
+    accountId: view.accountId,
+    enabled: view.enabled,
+    dmPolicy: view.dmPolicy,
+    allowedUsers: view.allowedUsers,
+    agentId: view.agentId,
+    selfChatMode: view.selfChatMode,
+    groupMode: view.groupMode,
+    updatedAt: view.updatedAt,
+  };
+}
+
+/**
+ * The account the first save creates, key for key in the order upstream's own
+ * writer emits (`letta channels configure whatsapp`, probed at the pin: the same
+ * camel-for-shared / snake-for-channel-config split `upsertChannelAccount` gives
+ * Slack). Keys upstream had no value for (`media_max_bytes`, `attachment_filter`,
+ * `attachment_path_recursive`, `inbound_debounce_ms`, `waiting_behavior`,
+ * `message_prefix`) are absent rather than null, because its writer omits them —
+ * so we omit them too, and a stale camel twin of a snake key is never written.
+ * `selfChatMode` is always present: it is the type guard.
+ */
+export function createWhatsAppAccount(input: {
+  accountId: string;
+  agentId: string;
+  dmPolicy: DmPolicy;
+  allowedUsers: string[];
+  selfChatMode: boolean;
+  groupMode: WhatsAppGroupMode;
+  now: string;
+}): RawEntry {
+  return {
+    channel: "whatsapp",
+    accountId: input.accountId,
+    enabled: true,
+    dmPolicy: input.dmPolicy,
+    allowedUsers: input.allowedUsers,
+    agentId: input.agentId,
+    selfChatMode: input.selfChatMode,
+    createdAt: input.now,
+    updatedAt: input.now,
+    allowed_groups: [],
+    group_mode: input.groupMode,
+    mention_patterns: [],
+    attachment_mime_types: [],
+    attachment_allowed_recipients: [],
+    attachment_allowed_paths: [],
+    transcribe_voice: false,
+    download_media: false,
+  };
+}
+
+/**
+ * Apply a settings update onto a whatsapp entry, clone-and-patch like the other
+ * two: the caller has already resolved "absent keeps the stored value", so every
+ * field here is a decision, and anything the entry carried that is not named
+ * (an attachment policy from the CLI, say) survives untouched.
+ */
+export function patchWhatsAppAccount(
+  entry: RawEntry,
+  patch: {
+    enabled: boolean;
+    agentId: string;
+    dmPolicy: DmPolicy;
+    allowedUsers: string[];
+    selfChatMode: boolean;
+    groupMode: string;
+    now: string;
+  },
+): void {
+  entry.enabled = patch.enabled;
+  entry.agentId = patch.agentId;
+  entry.dmPolicy = patch.dmPolicy;
+  entry.allowedUsers = patch.allowedUsers;
+  entry.selfChatMode = patch.selfChatMode;
+  entry.group_mode = patch.groupMode;
   entry.updatedAt = patch.now;
 }

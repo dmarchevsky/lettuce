@@ -5,6 +5,15 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.62.0-letta_0.34.98] - 2026-12-13
+
+### Added
+- **Your own WhatsApp drives the agent**: link the server as a second device, and each chat you allow opens a conversation of its own.
+- **A `whatsapp` compose token turns WhatsApp on**: it joins the one gateway container and adds no port, tunnel or sign-in route.
+
+### Changed
+- **WhatsApp pairing stays on the machine**: the QR prints in the gateway's log, and Settings names the number once a device is linked.
+
 ## [v0.61.0-letta_0.34.98] - 2026-12-13
 
 ### Added

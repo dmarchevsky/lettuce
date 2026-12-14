@@ -1867,14 +1867,15 @@ function oneLine(value: string | null | undefined, max: number): string | null {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-// Settings → Telegram and Settings → Slack: the bot accounts, routes and pairing, edited
-// straight in the gateway's own state files — see `channels/state.ts` for why the BFF,
-// not the browser, touches them. Per-channel gating lives in the routes: neither
-// profile token means no gateway, and one token means only that channel.
+// Settings → Telegram, Settings → Slack and Settings → WhatsApp: the bot accounts, the
+// linked device's account, routes and pairing, edited straight in the gateway's own
+// state files — see `channels/state.ts` for why the BFF, not the browser, touches
+// them. Per-channel gating lives in the routes: no profile token means no gateway,
+// and one token means only its own channel. `ChannelId` is a subset of the feature
+// flags' keys by design, so the lookup cannot drift from the flag record.
 registerChannelRoutes(app, {
   isReady: () => upstream.isReady(),
-  channelEnabled: (channel) =>
-    channel === "telegram" ? config.features.telegram : config.features.slack,
+  channelEnabled: (channel) => config.features[channel],
   io: codexIo,
   bindingNames: telegramBindingNames,
   log,

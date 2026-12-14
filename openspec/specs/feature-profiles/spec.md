@@ -4,23 +4,23 @@
 
 `COMPOSE_PROFILES` is the app's one feature list: the same comma-separated string that decides which
 containers Compose creates also decides which integrations the app offers, which Settings sections exist, and
-which worker routes will answer. Some of its tokens are real — `google`, `search`, `telegram`, `slack` and
-`cloudflared` each put a container on the machine, `telegram` and `slack` the same gateway container between
-them — and four are virtual (`codex`, `claude`, `pi`, `images`): they start nothing, they gate behaviour only,
-and toggling one is a Settings flip rather than a rebuild. A stored Settings switch is never the whole answer
-on its own: what is enabled is the token **and** the switch, enforced at every availability decision, so
-dropping a token turns an integration off wholesale without destroying the configuration that was saved under
-it.
+which worker routes will answer. Some of its tokens are real — `google`, `search`, `telegram`, `slack`,
+`whatsapp` and `cloudflared` each put a container on the machine, the three channel tokens the same
+`channel-gateway` container between them — and four are virtual (`codex`, `claude`, `pi`, `images`): they
+start nothing, they gate behaviour only, and toggling one is a Settings flip rather than a rebuild. A stored
+Settings switch is never the whole answer on its own: what is enabled is the token **and** the switch,
+enforced at every availability decision, so dropping a token turns an integration off wholesale without
+destroying the configuration that was saved under it.
 
 ## Where it lives
 
 - `bff/src/config.ts` — `profileList()` (read from `LETTA_MODE`, which `docker/compose.yml` passes through from
   `COMPOSE_PROFILES`), `hasProfile` (exact comma-delimited token match), `readFeatures`
-  (`web`⇐`search`, `google`, `codex`, `claude`, `pi`, `images`, `telegram`, `slack`) and
+  (`web`⇐`search`, `google`, `codex`, `claude`, `pi`, `images`, `telegram`, `slack`, `whatsapp`) and
   `enabledFeatureNames` (the boot log's `Features:` line, derived from the flags so no flag can be left off it).
 - `bff/src/index.ts` — `features` in the authenticated `/api/status` payload, the connect-time
   `reapplyCodexSettings` / `reapplyClaudeSettings` calls carrying `profileEnabled`, and every route
-  registration handed its token (`channelsEnabled` for `telegram` and `slack`, `searchEnabled`,
+  registration handed its token (`channelsEnabled` for `telegram`, `slack` and `whatsapp`, `searchEnabled`,
   `imagesEnabled`, `codexEnabled`, `claudeEnabled`, `profileEnabled: () => config.features.google`,
   `featureEnabled: () => config.features.pi`).
 - `bff/src/index.ts` `renderAllMods` — the mod renders that fold token AND stored switch together (web tools,
@@ -37,13 +37,14 @@ it.
 - `docker/codex/shim-core.mjs` / `claude-shim-core.mjs` — `isEnabled(settings)` gates execution on
   `lettuce.json`'s `enabled: true`, with `--version` exempt; `CODING_MARKER_PATH` (`/opt/lettuce/features`)
   records what the image actually carries.
-- `docker/compose.yml` — `profiles: ["google"]`, `["search"]` (searxng + ddg-mcp), `["telegram", "slack"]`
-  (the one channel-gateway), `["cloudflared"]`; no service declares `codex`, `claude`, `pi` or `images`.
+- `docker/compose.yml` — `profiles: ["google"]`, `["search"]` (searxng + ddg-mcp),
+  `["telegram", "slack", "whatsapp"]` (the one channel-gateway), `["cloudflared"]`; no service declares
+  `codex`, `claude`, `pi` or `images`.
 - Web: `web/src/lib/features.ts` (`featureEnabled` — absent flags mean on), `settings-sections.ts`
   (`SECTION_FEATURE`, `visibleGroups`, `isSectionVisible` — one token per section, which is why **Telegram**
-  ⇐ `telegram` and **Slack** ⇐ `slack` are two sections rather than one shared **Channels** pane; the rail's
-  **Channels** group is a heading over the two, never a gate of its own), `tabs.ts` (`runsEnabled`),
-  `web/src/tabs/RunsTab.tsx`, and `web/src/components/AgentToolsSection.tsx`.
+  ⇐ `telegram`, **Slack** ⇐ `slack` and **WhatsApp** ⇐ `whatsapp` are three sections rather than one shared
+  **Channels** pane; the rail's **Channels** group is a heading over them, never a gate of its own),
+  `tabs.ts` (`runsEnabled`), `web/src/tabs/RunsTab.tsx`, and `web/src/components/AgentToolsSection.tsx`.
 
 ## Upstream boundary
 
@@ -78,9 +79,10 @@ SHALL match only as a whole comma-delimited entry.
 
 ### Requirement: Real tokens start containers; virtual tokens gate behaviour only
 
-`google`, `search`, `telegram`, `slack` and `cloudflared` SHALL be declared as Compose profiles and create
-their sidecars — `telegram` and `slack` both declaring the one `channel-gateway`, so either token alone is
-enough — while `codex`, `claude`, `pi` and `images` SHALL declare no service and gate runtime behaviour alone.
+`google`, `search`, `telegram`, `slack`, `whatsapp` and `cloudflared` SHALL be declared as Compose profiles and
+create their sidecars — the three channel tokens all declaring the one `channel-gateway`, so any one of them
+alone is enough — while `codex`, `claude`, `pi` and `images` SHALL declare no service and gate runtime
+behaviour alone.
 
 #### Scenario: Dropping a token is the off switch for a sidecar
 
@@ -97,9 +99,9 @@ enough — while `codex`, `claude`, `pi` and `images` SHALL declare no service a
 
 #### Scenario: Either channel token brings up the gateway
 
-- **WHEN** the profile list carries `slack` alone, or `telegram` alone, or both
-- **THEN** Compose creates exactly one `channel-gateway` container in all three cases, and each channel's own
-  routes and its own rail row answer only for the tokens present
+- **WHEN** the profile list carries `whatsapp` alone, or any other single channel token, or several of them
+- **THEN** Compose creates exactly one `channel-gateway` container in every case, and each channel's own routes
+  and its own rail row answer only for the tokens present
 
 ### Requirement: The feature flags ride the authenticated status payload, and absent flags mean everything is on
 

@@ -15,6 +15,7 @@ import { GlobalSkills } from "../components/SkillsSections.tsx";
 import { SlackSection } from "../components/SlackSection.tsx";
 import { TelegramSection } from "../components/TelegramSection.tsx";
 import { WebToolsSection } from "../components/WebToolsSection.tsx";
+import { WhatsAppSection } from "../components/WhatsAppSection.tsx";
 import type { FeatureFlags } from "../lib/features.ts";
 import type { Component } from "../lib/protocol.ts";
 import { type GlobalSection, globalSectionInfo, visibleGroups } from "../lib/settings-sections.ts";
@@ -99,6 +100,7 @@ export function SettingsPane({
     pi: () => <PiSection />,
     telegram: () => <TelegramSection session={session} />,
     slack: () => <SlackSection session={session} />,
+    whatsapp: () => <WhatsAppSection session={session} />,
     skills: () => (
       <GlobalSkills session={session} agentId={agentId} cwd={cwd} version={skillsVersion} />
     ),

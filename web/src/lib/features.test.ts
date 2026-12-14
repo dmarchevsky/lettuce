@@ -10,11 +10,22 @@ const ALL_ON: FeatureFlags = {
   images: true,
   telegram: true,
   slack: true,
+  whatsapp: true,
 };
 
 describe("featureEnabled", () => {
   test("absent flags — an older BFF — mean everything is on", () => {
-    for (const name of ["web", "google", "codex", "claude", "pi", "images", "telegram"] as const) {
+    for (const name of [
+      "web",
+      "google",
+      "codex",
+      "claude",
+      "pi",
+      "images",
+      "telegram",
+      "slack",
+      "whatsapp",
+    ] as const) {
       expect(featureEnabled(undefined, name)).toBe(true);
     }
   });

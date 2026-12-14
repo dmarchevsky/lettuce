@@ -9,7 +9,12 @@ import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { registerChannelRoutes } from "./routes.ts";
 import { type ChannelsIo, notifyPairingApproved, pairingOutcomeText } from "./service.ts";
-import { TELEGRAM_ACCOUNTS_PATH, TELEGRAM_PAIRING_PATH, TELEGRAM_ROUTING_PATH } from "./state.ts";
+import {
+  channelPaths,
+  TELEGRAM_ACCOUNTS_PATH,
+  TELEGRAM_PAIRING_PATH,
+  TELEGRAM_ROUTING_PATH,
+} from "./state.ts";
 
 type TestEnv = { Variables: { session?: unknown } };
 
@@ -89,12 +94,54 @@ const LIVE_PENDING = {
 };
 const EXPIRED_PENDING = { ...LIVE_PENDING, code: "OLDCODE", expiresAt: "2020-01-01T00:00:00.000Z" };
 
+const WHATSAPP = channelPaths("whatsapp");
+
+/** An account shaped the way upstream's writer shapes one, agent already chosen. */
+const WHATSAPP_ACCOUNT = {
+  channel: "whatsapp",
+  accountId: "9c36c9f9-0000-4000-8000-000000000001",
+  enabled: true,
+  dmPolicy: "pairing",
+  allowedUsers: [],
+  agentId: "agent-probe",
+  selfChatMode: true,
+  createdAt: "2026-11-01T10:00:00.000Z",
+  updatedAt: "2026-11-01T10:00:00.000Z",
+  allowed_groups: [],
+  group_mode: "disabled",
+  mention_patterns: [],
+  attachment_mime_types: [],
+  attachment_allowed_recipients: [],
+  attachment_allowed_paths: [],
+  transcribe_voice: false,
+  download_media: false,
+};
+
+/** A pairing a stranger's number minted: same store, a JID where Telegram has digits. */
+const WHATSAPP_PENDING = {
+  accountId: WHATSAPP_ACCOUNT.accountId,
+  code: "WA7QXM",
+  senderId: "15550100@s.whatsapp.net",
+  senderName: "Ada",
+  chatId: "15550100@s.whatsapp.net",
+  createdAt: "2026-11-03T10:00:00.000Z",
+  expiresAt: "2099-01-01T00:00:00.000Z",
+};
+
 function setup(
   options: {
     files?: Record<string, unknown>;
     enabled?: boolean;
     /** Whether the `slack` token is on for this deployment. */
     slackEnabled?: boolean;
+    /** Whether the `whatsapp` token is on for this deployment. */
+    whatsappEnabled?: boolean;
+    /**
+     * Whether this container can see the WhatsApp session mount (default true, and
+     * a mount holding no `creds.json`, i.e. unpaired). A test that wants the other
+     * answer says so — the suite must not learn the link state from where it runs.
+     */
+    whatsappMount?: "unpaired" | "none";
     ready?: boolean;
     /** The Bot API call; default throws so no test can ever reach the network. */
     send?: typeof fetch;
@@ -108,8 +155,10 @@ function setup(
   for (const [path, value] of Object.entries(options.files ?? {})) {
     store.set(path, JSON.stringify(value, null, 2));
   }
+  const reads: string[] = [];
   const io: ChannelsIo = {
     async read(path) {
+      reads.push(path);
       return store.get(path) ?? null;
     },
     async write(path, content) {
@@ -120,8 +169,20 @@ function setup(
   registerChannelRoutes(app, {
     isReady: () => options.ready ?? true,
     channelEnabled: (channel) =>
-      channel === "telegram" ? (options.enabled ?? true) : (options.slackEnabled ?? true),
+      channel === "telegram"
+        ? (options.enabled ?? true)
+        : channel === "slack"
+          ? (options.slackEnabled ?? true)
+          : (options.whatsappEnabled ?? true),
     io,
+    linkIo: {
+      async read() {
+        return null;
+      },
+      async mounted() {
+        return (options.whatsappMount ?? "unpaired") === "unpaired";
+      },
+    },
     send:
       options.send ??
       ((async () => {
@@ -133,7 +194,7 @@ function setup(
     const text = store.get(path);
     return text === undefined ? null : (JSON.parse(text) as Record<string, unknown>);
   };
-  return { app, store, io, disk };
+  return { app, store, reads, io, disk };
 }
 
 function send(app: Hono<TestEnv>, method: string, path: string, body?: unknown) {
@@ -713,13 +774,20 @@ describe("DELETE /api/channels/telegram/routes", () => {
   });
 });
 
-describe("the feature token and the upstream connection gate every route", () => {
+describe("the feature tokens gate each channel on its own", () => {
   const calls: [string, string][] = [
     ["GET", "/api/channels/telegram"],
     ["PUT", "/api/channels/telegram/account"],
     ["POST", "/api/channels/telegram/pairings/approve"],
     ["DELETE", "/api/channels/telegram/pairings?code=K7QX2M"],
     ["DELETE", "/api/channels/telegram/routes?chatId=555111"],
+  ];
+  const whatsappCalls: [string, string][] = [
+    ["GET", "/api/channels/whatsapp"],
+    ["PUT", "/api/channels/whatsapp/account"],
+    ["POST", "/api/channels/whatsapp/pairings/approve"],
+    ["DELETE", "/api/channels/whatsapp/pairings?code=K7QX2M"],
+    ["DELETE", "/api/channels/whatsapp/routes?chatId=15550100%40s.whatsapp.net"],
   ];
 
   test("404 on every route while the telegram token is off", async () => {
@@ -734,9 +802,45 @@ describe("the feature token and the upstream connection gate every route", () =>
     expect(store.size).toBe(1);
   });
 
+  test("404 on every whatsapp route while the whatsapp token is off", async () => {
+    // The token is the whole on switch: a host that runs no WhatsApp gets 404s in
+    // the words that name the token, and the two channels it does run keep
+    // answering — one gateway is not one channel.
+    const { app, reads } = setup({
+      whatsappEnabled: false,
+      files: {
+        [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] },
+        [TELEGRAM_ACCOUNTS_PATH]: ACCOUNTS_FIXTURE,
+        [channelPaths("slack").accounts]: {
+          accounts: [{ channel: "slack", accountId: "s1", botToken: "xoxb-1-2-x", agentId: "a" }],
+        },
+      },
+    });
+    for (const [method, path] of whatsappCalls) {
+      const response = await send(app, method, path);
+      expect(response.status, `${method} ${path}`).toBe(404);
+      expect(await response.text()).toContain("WhatsApp is off: COMPOSE_PROFILES");
+    }
+    expect(reads).toEqual([]);
+
+    expect((await send(app, "GET", "/api/channels/telegram")).status).toBe(200);
+    expect((await send(app, "GET", "/api/channels/slack")).status).toBe(200);
+  });
+});
+
+describe("the upstream connection gates every route", () => {
+  const every: [string, string][] = [
+    ["GET", "/api/channels/telegram"],
+    ["PUT", "/api/channels/telegram/account"],
+    ["POST", "/api/channels/telegram/pairings/approve"],
+    ["DELETE", "/api/channels/telegram/pairings?code=K7QX2M"],
+    ["DELETE", "/api/channels/telegram/routes?chatId=555111"],
+    ["GET", "/api/channels/whatsapp"],
+  ];
+
   test("503 on every route while the app-server is not connected", async () => {
     const { app } = setup({ ready: false });
-    for (const [method, path] of calls) {
+    for (const [method, path] of every) {
       expect((await send(app, method, path)).status, `${method} ${path}`).toBe(503);
     }
   });
@@ -791,3 +895,307 @@ describe("upstream read capacity", () => {
     expect((await cappedSetup(1).request("/api/channels/telegram")).status).toBe(200);
   });
 });
+
+/**
+ * The WhatsApp half of the same five routes. Three things are WhatsApp's own and
+ * are what these tests exist for: the status line reports a device link the BFF can
+ * only read from a file (`link.ts`), `selfChatMode: false` is refused without the
+ * save's own consent, and pairing is real here — so the routes answer it and then
+ * stop, because the chat notice on the Telegram path is a Telegram API call.
+ */
+describe("the whatsapp routes", () => {
+  test("the status carries the account, its link state and its pending codes", async () => {
+    const { app } = setup({
+      files: {
+        [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] },
+        [WHATSAPP.pairing]: { pending: [WHATSAPP_PENDING], approved: [] },
+      },
+    });
+    const response = await send(app, "GET", "/api/channels/whatsapp");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      configured: true,
+      account: {
+        accountId: WHATSAPP_ACCOUNT.accountId,
+        enabled: true,
+        dmPolicy: "pairing",
+        allowedUsers: [],
+        agentId: "agent-probe",
+        selfChatMode: true,
+        groupMode: "disabled",
+        updatedAt: WHATSAPP_ACCOUNT.updatedAt,
+      },
+      routes: [],
+      pending: [
+        {
+          code: "WA7QXM",
+          senderId: "15550100@s.whatsapp.net",
+          senderName: "Ada",
+          chatId: "15550100@s.whatsapp.net",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        },
+      ],
+      // The mount is there and holds nothing for this account: the shape a QR scan
+      // fixes, and it is a fact of the injected mount, not of where the suite runs.
+      linked: false,
+      meId: null,
+      linkReason: "unpaired",
+    });
+  });
+
+  test("a session mount this container cannot see is named as that, not as an error", async () => {
+    // The other half of the pane's two answers: nothing to link is "unpaired" and
+    // scanning fixes it; an unreachable mount is compose's fault and scanning fixes
+    // nothing, so the route must be able to tell them apart at all.
+    const { app } = setup({
+      whatsappMount: "none",
+      files: { [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] } },
+    });
+    const body = (await (await send(app, "GET", "/api/channels/whatsapp")).json()) as {
+      linked: boolean;
+      linkReason: string;
+    };
+    expect(body.linked).toBe(false);
+    expect(body.linkReason).toBe("no-mount");
+  });
+
+  test("an empty state is an unconfigured screen with the link fields still present", async () => {
+    const { app } = setup();
+    expect(await (await send(app, "GET", "/api/channels/whatsapp")).json()).toEqual({
+      configured: false,
+      account: null,
+      routes: [],
+      pending: [],
+      // No account, so nothing to look a link up for: "unpaired", and no claim about
+      // the mount, which this host may well have.
+      linked: false,
+      meId: null,
+      linkReason: "unpaired",
+    });
+  });
+
+  test("creating an account is refused until it names the agent it speaks for", async () => {
+    const { app, store } = setup();
+    const missing = await send(app, "PUT", "/api/channels/whatsapp/account", {
+      dmPolicy: "pairing",
+    });
+    expect(missing.status).toBe(400);
+    // Not a missing-field complaint: without an agent the gateway refuses every chat.
+    expect(await missing.text()).toContain("every chat it hears is refused");
+
+    const created = await send(app, "PUT", "/api/channels/whatsapp/account", {
+      agentId: "agent-probe",
+      dmPolicy: "pairing",
+      groupMode: "disabled",
+    });
+    expect(created.status).toBe(200);
+    const entry = (disk0(store, WHATSAPP.accounts).accounts as Record<string, unknown>[])[0]!;
+    expect(entry.agentId).toBe("agent-probe");
+    expect(entry.selfChatMode).toBe(true);
+    expect(entry.group_mode).toBe("disabled");
+    expect(entry.groupMode).toBeUndefined();
+  });
+
+  test("speaking as the operator's own number needs the confirm in the same save", async () => {
+    const { app, store } = setup({
+      files: { [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] } },
+    });
+    const refused = await send(app, "PUT", "/api/channels/whatsapp/account", {
+      agentId: "agent-probe",
+      selfChatMode: false,
+    });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("as a message you sent");
+    // Nothing moved: a half-read consent is no consent.
+    expect(
+      (disk0(store, WHATSAPP.accounts).accounts as Record<string, unknown>[])[0]!.selfChatMode,
+    ).toBe(true);
+
+    const confirmed = await send(app, "PUT", "/api/channels/whatsapp/account", {
+      agentId: "agent-probe",
+      selfChatMode: false,
+      confirmSendAsMyNumber: true,
+    });
+    expect(confirmed.status).toBe(200);
+    const entry = (disk0(store, WHATSAPP.accounts).accounts as Record<string, unknown>[])[0]!;
+    expect(entry.selfChatMode).toBe(false);
+    // The consent is the save's, never the account's: it must not reach the file.
+    expect(entry.confirmSendAsMyNumber).toBeUndefined();
+    expect(JSON.stringify(entry)).not.toContain("confirmSendAsMyNumber");
+
+    // And back on again with no confirm, because self-chat is the safe direction.
+    expect(
+      (
+        await send(app, "PUT", "/api/channels/whatsapp/account", {
+          agentId: "agent-probe",
+          selfChatMode: true,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (disk0(store, WHATSAPP.accounts).accounts as Record<string, unknown>[])[0]!.selfChatMode,
+    ).toBe(true);
+  });
+
+  test("a save that names no agent keeps the stored one, and a bogus mode is a 400", async () => {
+    const { app, store } = setup({
+      files: { [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] } },
+    });
+    const response = await send(app, "PUT", "/api/channels/whatsapp/account", {
+      dmPolicy: "allowlist",
+      allowedUsers: [" 15550100 ", "15550199@s.whatsapp.net"],
+    });
+    expect(response.status).toBe(200);
+    const entry = (disk0(store, WHATSAPP.accounts).accounts as Record<string, unknown>[])[0]!;
+    expect(entry.agentId).toBe("agent-probe");
+    expect(entry.dmPolicy).toBe("allowlist");
+    expect(entry.allowedUsers).toEqual(["15550100", "15550199@s.whatsapp.net"]);
+    // The keys this save did not name kept their values, in the writer's spellings.
+    expect(entry.group_mode).toBe("disabled");
+    expect(entry.updatedAt).not.toBe(WHATSAPP_ACCOUNT.updatedAt);
+    expect(entry.createdAt).toBe(WHATSAPP_ACCOUNT.createdAt);
+
+    for (const body of [
+      { agentId: "a", dmPolicy: "yolo" },
+      { agentId: "a", groupMode: "loud" },
+      { agentId: "a", allowedUsers: "15550100" },
+      { agentId: "a", selfChatMode: "yes" },
+      { agentId: "a", enabled: "yes" },
+    ]) {
+      expect((await send(app, "PUT", "/api/channels/whatsapp/account", body)).status).toBe(400);
+    }
+  });
+
+  test("approving a whatsapp pairing writes the route and posts no chat notice", async () => {
+    const calls: string[] = [];
+    const { app, disk } = setup({
+      files: {
+        [WHATSAPP.accounts]: { accounts: [WHATSAPP_ACCOUNT] },
+        [WHATSAPP.pairing]: { pending: [WHATSAPP_PENDING], approved: [] },
+        [WHATSAPP.routing]: { routes: [] },
+        // A telegram account with a token, so a wrong branch would reach the Bot API.
+        [TELEGRAM_ACCOUNTS_PATH]: ACCOUNTS_FIXTURE,
+        [TELEGRAM_PAIRING_PATH]: { pending: [LIVE_PENDING], approved: [] },
+      },
+      send: (async (url: unknown) => {
+        calls.push(String(url));
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+      bindingNames: async () => ({ agent: "Memo", conversation: "Daily log" }),
+    });
+
+    const response = await send(app, "POST", "/api/channels/whatsapp/pairings/approve", {
+      code: "wa7qxm",
+      agentId: "agent_home",
+      conversationId: "conv_home",
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      route: {
+        chatId: "15550100@s.whatsapp.net",
+        threadId: null,
+        agentId: "agent_home",
+        conversationId: "conv_home",
+        enabled: true,
+      },
+      // There is no notice to deliver: `notifyPairingApproved` posts to the Telegram
+      // Bot API with a bot token. The approval itself is the whole event.
+      notified: false,
+    });
+    expect(calls).toEqual([]);
+
+    const pairing = disk(WHATSAPP.pairing)! as { pending: unknown[]; approved: unknown[] };
+    expect(pairing.pending).toEqual([]);
+    expect(pairing.approved).toEqual([
+      {
+        accountId: WHATSAPP_ACCOUNT.accountId,
+        senderId: "15550100@s.whatsapp.net",
+        senderName: "Ada",
+        approvedAt: expect.any(String),
+      },
+    ]);
+    const routes = (disk(WHATSAPP.routing)!.routes as Record<string, unknown>[]).map((r) => r);
+    expect(routes).toHaveLength(1);
+    expect(routes[0]).toMatchObject({
+      accountId: WHATSAPP_ACCOUNT.accountId,
+      chatId: "15550100@s.whatsapp.net",
+      agentId: "agent_home",
+      conversationId: "conv_home",
+      enabled: true,
+    });
+
+    // And telegram's own pending pairing is untouched — the codes are per channel.
+    expect(disk(TELEGRAM_PAIRING_PATH)!.pending).toHaveLength(1);
+  });
+
+  test("a code that is not pending is refused as a code, not as a channel without codes", async () => {
+    const { app } = setup({
+      files: {
+        [WHATSAPP.pairing]: { pending: [WHATSAPP_PENDING], approved: [] },
+        [WHATSAPP.routing]: { routes: [] },
+      },
+    });
+    const response = await send(app, "POST", "/api/channels/whatsapp/pairings/approve", {
+      code: "NOSUCH1",
+      agentId: "agent-probe",
+      conversationId: "c",
+    });
+    expect(response.status).toBe(404);
+    const text = await response.text();
+    // The sentence the Slack refusal uses would tell the operator the channel has
+    // no pairing at all, which is a lie about WhatsApp.
+    expect(text).not.toContain("no pairing codes");
+    expect(text).toMatch(/pairing/i);
+  });
+
+  test("ignoring a whatsapp pairing drops that pending and leaves the other channel's", async () => {
+    const { app, disk } = setup({
+      files: {
+        [WHATSAPP.pairing]: { pending: [WHATSAPP_PENDING], approved: [] },
+        [TELEGRAM_PAIRING_PATH]: { pending: [LIVE_PENDING], approved: [] },
+      },
+    });
+    expect((await send(app, "DELETE", "/api/channels/whatsapp/pairings?code=WA7QXM")).status).toBe(
+      200,
+    );
+    expect(disk(WHATSAPP.pairing)!.pending).toEqual([]);
+    expect(disk(TELEGRAM_PAIRING_PATH)!.pending).toHaveLength(1);
+    expect((await send(app, "DELETE", "/api/channels/whatsapp/pairings?code=NOPE")).status).toBe(
+      404,
+    );
+  });
+
+  test("removing a whatsapp route rewrites only whatsapp's routing.json", async () => {
+    const { app, disk } = setup({
+      files: {
+        [WHATSAPP.routing]: {
+          routes: [
+            {
+              accountId: WHATSAPP_ACCOUNT.accountId,
+              chatId: "15550100@s.whatsapp.net",
+              agentId: "a",
+              conversationId: "c",
+              enabled: true,
+            },
+          ],
+        },
+        [TELEGRAM_ROUTING_PATH]: ROUTING_FIXTURE,
+      },
+    });
+    const response = await send(
+      app,
+      "DELETE",
+      "/api/channels/whatsapp/routes?chatId=15550100%40s.whatsapp.net",
+    );
+    expect(response.status).toBe(200);
+    expect(disk(WHATSAPP.routing)!.routes).toEqual([]);
+    expect(disk(TELEGRAM_ROUTING_PATH)!.routes).toHaveLength(2);
+  });
+});
+
+/** Read a file straight off the in-memory disk for the whatsapp assertions. */
+function disk0(store: Map<string, string>, path: string): Record<string, unknown> {
+  const text = store.get(path);
+  if (text === undefined) throw new Error(`nothing was written to ${path}`);
+  return JSON.parse(text) as Record<string, unknown>;
+}

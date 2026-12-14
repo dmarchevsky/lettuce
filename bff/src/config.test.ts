@@ -68,6 +68,7 @@ describe("loadConfig features", () => {
         images: false,
         telegram: false,
         slack: false,
+        whatsapp: false,
       });
     });
   });
@@ -83,6 +84,7 @@ describe("loadConfig features", () => {
         images: false,
         telegram: false,
         slack: false,
+        whatsapp: false,
       });
     });
     withEnv({ ...base, LETTA_MODE: "codex,claude,pi,images" }, () => {
@@ -95,6 +97,7 @@ describe("loadConfig features", () => {
         images: true,
         telegram: false,
         slack: false,
+        whatsapp: false,
       });
     });
     withEnv({ ...base, LETTA_MODE: "telegram" }, () => {
@@ -105,6 +108,30 @@ describe("loadConfig features", () => {
     withEnv({ ...base, LETTA_MODE: "slack" }, () => {
       expect(loadConfig().features.slack).toBe(true);
       expect(loadConfig().features.telegram).toBe(false);
+    });
+  });
+
+  describe("readFeatures", () => {
+    test("whatsapp is on only with its token", () => {
+      // The third real token for the one `channel-gateway` container. It decides
+      // whether the channel exists at all: `/api/channels/whatsapp`, Settings →
+      // WhatsApp and `/api/status`'s `features` all read this one flag, so a host
+      // that never asked for WhatsApp is not offered a channel it cannot run.
+      withEnv({ ...base, LETTA_MODE: "whatsapp" }, () => {
+        expect(loadConfig().features.whatsapp).toBe(true);
+        expect(loadConfig().features.telegram).toBe(false);
+        expect(loadConfig().features.slack).toBe(false);
+      });
+      // The other two channels' tokens do not borrow it — one gateway is not one channel.
+      withEnv({ ...base, LETTA_MODE: "telegram,slack" }, () => {
+        expect(loadConfig().features.whatsapp).toBe(false);
+        expect(loadConfig().features.telegram).toBe(true);
+        expect(loadConfig().features.slack).toBe(true);
+      });
+      // And a lookalike is not the token: `hasProfile` matches whole comma tokens.
+      withEnv({ ...base, LETTA_MODE: "whatsappx,mywhatsapp" }, () => {
+        expect(loadConfig().features.whatsapp).toBe(false);
+      });
     });
   });
 
@@ -119,6 +146,7 @@ describe("loadConfig features", () => {
         images: false,
         telegram: false,
         slack: false,
+        whatsapp: false,
       });
     });
   });
@@ -534,6 +562,7 @@ describe("enabledFeatureNames", () => {
         images: true,
         telegram: false,
         slack: false,
+        whatsapp: false,
       }),
     ).toEqual(["web", "google", "pi", "images"]);
   });
@@ -549,6 +578,7 @@ describe("enabledFeatureNames", () => {
         images: false,
         telegram: false,
         slack: false,
+        whatsapp: false,
       }),
     ).toEqual([]);
   });
@@ -563,6 +593,7 @@ describe("enabledFeatureNames", () => {
       images: true,
       telegram: true,
       slack: true,
+      whatsapp: true,
     };
     expect(enabledFeatureNames(all).sort()).toEqual(Object.keys(all).sort());
   });

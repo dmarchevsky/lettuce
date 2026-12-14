@@ -860,6 +860,88 @@ are write-only, like a provider key: the screen shows each token's last four
 characters and never the value, and a save that names no token keeps the pair on
 file.
 
+## WhatsApp
+
+Needs the `whatsapp` profile — the same `channel-gateway` container Telegram and
+Slack use, so any one of the three tokens brings it up, and stopping it takes the
+`docker compose -f docker/compose.yml --profile whatsapp rm -sf channel-gateway`
+form. WhatsApp is then configured in **Settings → WhatsApp**.
+
+One thing is different here: there is no bot and no token. This server links to
+*your own* WhatsApp account as a second device, and it answers as that identity.
+The client (`Baileys`) is reverse-engineered, not an official API, so WhatsApp
+can rate-limit or block a linked device. Two things follow from that. Self-chat is
+the default, because it is the mode nobody else can see. And the client's version
+is upstream's choice, not ours: the pinned line moves when
+`LETTA_CODE_VERSION` moves, so a newer fixed release of the library arrives with
+an upstream sync rather than on its own. Nothing installs by hand: WhatsApp's
+runtime is fetched the first time the gateway starts with an enabled account —
+about eight seconds and 60 MB once.
+
+**How it sends** names what the assistant's answer looks like:
+
+- *Only my Message Yourself chat* (the default) — every reply lands in your own
+  thread. Nothing leaves as you, and nobody else sees it.
+- *As my own number, in any chat* — a routed answer leaves as a message **you**
+  sent, in front of whoever you write to. Saving that mode needs the pane's
+  confirm row pressed in the same save; a request that names the mode without the
+  consent is refused. With **Who may talk to it** set to *Anyone*, every person
+  who can message that number can start a turn that answers as you.
+
+**Who may talk to it** is Telegram's three policies, and pairing applies to your
+own number too: in self-chat the first message you send answers with a code, and
+that chat routes only after you approve it under **Pending pairings**.
+
+### Linking the device
+
+The QR code lives only in the gateway's own log, and a fresh one prints about every
+20 seconds while no device is linked. Watch it from a terminal on the machine this
+stack runs on:
+
+```bash
+docker compose -f docker/compose.yml logs -f channel-gateway
+```
+
+Then in WhatsApp: **Settings → Linked devices → Link a device**, and scan the QR
+in the terminal. Reload the pane and it names the number it linked. Nothing in the
+app shows the QR: the BFF never reads it, only whether the record exists, which
+keeps a scannable, rotating credential out of every file and log the app touches.
+
+The link is a file, not a socket. **Linked on this machine** says the credential
+record is there; it does not say the gateway holds a live connection. A phone that
+unlinks this device leaves the record behind until the next connect attempt, so
+the pane is honest about the machine and can be wrong about the socket.
+
+That record is the operator's identity on a messenger, so it lives out of the
+agents' reach:
+
+```
+$LETTA_STATE_DIR/whatsapp-auth/<accountId>/creds.json
+```
+
+The gateway mounts it read-write, the BFF mounts it read-only and reads `me.id`
+from it and nothing else, and the app-server never mounts it — an agent's shell
+cannot copy a live session to another machine. The same reason leaves no unlink
+button: the BFF can read that directory but cannot write it. Unlinking is a host
+command:
+
+```bash
+rm -rf "$LETTA_STATE_DIR/whatsapp-auth"
+```
+
+That is isolation from the agents, and not from anyone else on the host: the record
+is written with the gateway's own umask, so what keeps a second user out is the
+permissions on `$LETTA_STATE_DIR` itself.
+
+Two costs, both accepted. Saving the account restarts the gateway (the supervise
+wrapper polls `accounts.json`), and a restart drops a WhatsApp-fired turn in
+flight — the Telegram trade-off, paid more often during setup. And linking needs a
+shell on the host: a first run is harder than pasting a bot token.
+
+Groups stop at the pane's three choices (*Off*, *Only when mentioned*, *Any group
+it is in*). Which groups, and what counts as a mention, are `letta channels`
+settings for now.
+
 ## GitHub (WatchPR)
 
 Agents' `WatchPR` tool watches a pull request through the GitHub CLI, which
@@ -887,6 +969,8 @@ $LETTA_STATE_DIR/
   letta-home/     settings, global skills, CLI logins
   letta-data/     conversations and agent memory
   workspaces/     the directories agents work in
+  whatsapp-auth/  the linked WhatsApp device's session record (Settings → WhatsApp);
+                  the gateway writes it, the BFF reads it read-only, agents cannot
   purge-queue/    one empty marker per conversation you deleted, waiting for the app-server
                   to start and remove it (see below); empty is the normal state
   task-logs/      the container's `TMPDIR`: one directory per process, each holding its

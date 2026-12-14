@@ -1,15 +1,18 @@
 /**
- * Settings → Telegram and Settings → Slack: a channel's bot, its pairings and its
- * chat bindings (bff/src/channels/). What applies when: approvals and route removal are
+ * Settings → Telegram, Slack and WhatsApp: a channel's bot or account, its
+ * pairings and its chat bindings (bff/src/channels/). What applies when: approvals and route removal are
  * re-read by the gateway per inbound message and apply at once; account saves
- * (tokens, `enabled`, the Slack app's agent) apply when the supervise wrapper
+ * (tokens, `enabled`, the agent the channel speaks for) apply when the supervise wrapper
  * restarts the gateway on the file change
  * (docker/channel-gateway-supervise.sh), within seconds.
  *
- * Both channels speak the same five routes — only the id in the path differs —
+ * All three channels speak the same five routes — only the id in the path differs —
  * so the verbs are shared and the types say where they differ: Slack has no
  * pairing, so it has no pending list to fetch or approve, and its account names
- * an agent because the gateway refuses every chat until it has one.
+ * an agent because the gateway refuses every chat until it has one. WhatsApp has
+ * no token at all: what it has instead is a device link the BFF reads off disk, so
+ * its status carries `linked`, `meId` and `linkReason` and its save can carry the
+ * consent that lets the agent answer as the operator's own number.
  */
 
 export interface TelegramAccount {
@@ -36,6 +39,21 @@ export interface SlackAccount {
   /** Last four of each token; neither token itself ever arrives. */
   appTokenTail: string | null;
   botTokenTail: string | null;
+  updatedAt: string | null;
+}
+
+export interface WhatsAppAccount {
+  accountId: string;
+  enabled: boolean;
+  dmPolicy: "pairing" | "allowlist" | "open";
+  /** Numbers or full JIDs under `allowlist`, as WhatsApp writes them. */
+  allowedUsers: string[];
+  /** Required — upstream answers every chat "not connected to an agent" without one. */
+  agentId: string | null;
+  /** True means every reply lands in the operator's own Message Yourself chat. */
+  selfChatMode: boolean;
+  /** `disabled` | `mention` | `open` — WhatsApp's own three, not Telegram's. */
+  groupMode: string;
   updatedAt: string | null;
 }
 
@@ -76,6 +94,26 @@ export interface SlackStatus {
   pending: TelegramPending[];
 }
 
+/** WhatsApp mints the same pairing records Telegram's gateway does — same shape, different sender. */
+export type WhatsAppPending = TelegramPending;
+
+export interface WhatsAppStatus {
+  configured: boolean;
+  account: WhatsAppAccount | null;
+  routes: TelegramRoute[];
+  /** WhatsApp mints codes like Telegram — your own number included. */
+  pending: TelegramPending[];
+  /**
+   * A device is linked on this machine, read from the credential record. It is a
+   * file, not a socket: it says nothing about whether the gateway is live.
+   */
+  linked: boolean;
+  /** `me.id` from that record, a JID like `15550100@s.whatsapp.net`; else null. */
+  meId: string | null;
+  /** Why it is not linked — only `unpaired` is fixed by scanning a QR. */
+  linkReason?: "unpaired" | "no-mount";
+}
+
 export interface TelegramAccountUpdate {
   token?: string;
   enabled?: boolean;
@@ -93,8 +131,23 @@ export interface SlackAccountUpdate {
   allowedUsers?: string[];
 }
 
-/** The two channels this app can configure; the profile tokens name them. */
-export type ChannelName = "telegram" | "slack";
+export interface WhatsAppAccountUpdate {
+  enabled?: boolean;
+  /** Required on every save — upstream refuses every chat without it. */
+  agentId?: string;
+  dmPolicy?: WhatsAppAccount["dmPolicy"];
+  allowedUsers?: string[];
+  groupMode?: string;
+  selfChatMode?: boolean;
+  /**
+   * Required in the same body as `selfChatMode: false`. The BFF refuses the pair
+   * apart, so the screen cannot answer as your own number by accident.
+   */
+  confirmSendAsMyNumber?: boolean;
+}
+
+/** The three channels this app can configure; the profile tokens name them. */
+export type ChannelName = "telegram" | "slack" | "whatsapp";
 
 async function ok(response: Response): Promise<Response> {
   if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
@@ -131,6 +184,19 @@ export async function saveSlackAccount(update: SlackAccountUpdate): Promise<Slac
   return body.account;
 }
 
+export async function fetchWhatsAppStatus(): Promise<WhatsAppStatus> {
+  return requestJson<WhatsAppStatus>("/api/channels/whatsapp");
+}
+
+export async function saveWhatsAppAccount(update: WhatsAppAccountUpdate): Promise<WhatsAppAccount> {
+  const body = await requestJson<{ account: WhatsAppAccount }>("/api/channels/whatsapp/account", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+  return body.account;
+}
+
 export async function approveTelegramPairing(
   code: string,
   agentId: string,
@@ -156,7 +222,36 @@ export async function ignoreTelegramPairing(code: string): Promise<void> {
 }
 
 /**
- * Unbind a chat, or one thread of one. Both channels take the same verb; the thread
+ * Approve a WhatsApp pairing. Shaped like Telegram's, and the answer is honest at
+ * `notified: false` always: there is no bot API to notice them with, so the paired
+ * chat finds out by speaking.
+ */
+export async function approveWhatsAppPairing(
+  code: string,
+  agentId: string,
+  conversationId: string,
+): Promise<{ notified: boolean }> {
+  const body = await requestJson<{ notified?: boolean }>(
+    "/api/channels/whatsapp/pairings/approve",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, agentId, conversationId }),
+    },
+  );
+  return { notified: body.notified === true };
+}
+
+export async function ignoreWhatsAppPairing(code: string): Promise<void> {
+  await ok(
+    await fetch(`/api/channels/whatsapp/pairings?code=${encodeURIComponent(code)}`, {
+      method: "DELETE",
+    }),
+  );
+}
+
+/**
+ * Unbind a chat, or one thread of one. Every channel takes the same verb; the thread
  * is named only when the row is a thread, because a bare chat id means "every
  * conversation this chat has".
  */

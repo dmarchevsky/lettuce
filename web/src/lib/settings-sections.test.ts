@@ -24,6 +24,7 @@ const ALL_ON = {
   images: true,
   telegram: true,
   slack: true,
+  whatsapp: true,
 };
 
 const sectionIds = (features?: typeof ALL_ON) =>
@@ -39,13 +40,20 @@ test("each channel section rides on its own token alone", () => {
   expect(sectionIds({ ...ALL_ON, telegram: false })).toContain("slack");
   expect(sectionIds({ ...ALL_ON, slack: false })).toContain("telegram");
   expect(sectionIds({ ...ALL_ON, slack: false })).not.toContain("slack");
+  expect(sectionIds({ ...ALL_ON, whatsapp: false })).not.toContain("whatsapp");
+  expect(sectionIds({ ...ALL_ON, whatsapp: false })).toContain("slack");
   expect(isSectionVisible("telegram", { ...ALL_ON, slack: false })).toBe(true);
   expect(isSectionVisible("slack", { ...ALL_ON, telegram: false })).toBe(true);
-  expect(sectionIds({ ...ALL_ON, telegram: false, slack: false })).not.toContain("telegram");
-  expect(sectionIds({ ...ALL_ON, telegram: false, slack: false })).not.toContain("slack");
+  expect(isSectionVisible("whatsapp", { ...ALL_ON, telegram: false })).toBe(true);
+  expect(sectionIds({ ...ALL_ON, telegram: false, slack: false, whatsapp: false })).not.toContain(
+    "telegram",
+  );
+  expect(sectionIds({ ...ALL_ON, telegram: false, slack: false, whatsapp: false })).not.toContain(
+    "slack",
+  );
 });
 
-test("the two channel sections share the Channels group, and a group with no offered row is dropped", () => {
+test("every channel section shares the Channels group, and a group with no offered row is dropped", () => {
   const ids = GLOBAL_SECTIONS.map((section) => section.id);
   // The one merged `channels` section this flow first shipped is gone: no id, no label.
   expect(ids).not.toContain("channels");
@@ -57,6 +65,10 @@ test("the two channel sections share the Channels group, and a group with no off
   expect(GLOBAL_SECTIONS.find((section) => section.id === "slack")).toMatchObject({
     label: "Slack",
     short: "Slack",
+  });
+  expect(GLOBAL_SECTIONS.find((section) => section.id === "whatsapp")).toMatchObject({
+    label: "WhatsApp",
+    short: "WhatsApp",
   });
 
   const idsIn = (label: string, features?: typeof ALL_ON) =>
@@ -71,14 +83,17 @@ test("the two channel sections share the Channels group, and a group with no off
     "Access",
     "App",
   ]);
-  expect(idsIn("Channels", ALL_ON)).toEqual(["telegram", "slack"]);
+  expect(idsIn("Channels", ALL_ON)).toEqual(["telegram", "slack", "whatsapp"]);
   // The header is a heading, not a gate: one channel on leaves it standing over the row
-  // its own token offers, and neither on leaves no header at all — never a heading over
+  // its own token offers, and none on leaves no header at all — never a heading over
   // an empty gap.
-  expect(idsIn("Channels", { ...ALL_ON, slack: false })).toEqual(["telegram"]);
-  expect(idsIn("Channels", { ...ALL_ON, telegram: false })).toEqual(["slack"]);
+  expect(idsIn("Channels", { ...ALL_ON, slack: false })).toEqual(["telegram", "whatsapp"]);
+  expect(idsIn("Channels", { ...ALL_ON, telegram: false })).toEqual(["slack", "whatsapp"]);
+  expect(idsIn("Channels", { ...ALL_ON, whatsapp: false })).toEqual(["telegram", "slack"]);
   expect(
-    visibleGroups({ ...ALL_ON, telegram: false, slack: false }).map((g) => g.label),
+    visibleGroups({ ...ALL_ON, telegram: false, slack: false, whatsapp: false }).map(
+      (g) => g.label,
+    ),
   ).not.toContain("Channels");
   // The phone's chips are the same flat list, so the group order is their order too.
   expect(ids.indexOf("skills") + 1).toBe(ids.indexOf("telegram"));
