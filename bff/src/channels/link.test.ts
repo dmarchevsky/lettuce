@@ -42,7 +42,7 @@ function mount(files: Record<string, string>): WhatsAppLinkIo & { reads: string[
 function unmounted(code = "ENOENT"): WhatsAppLinkIo {
   return {
     async read() {
-      throw Object.assign(new Error(`no such directory: ${WHATSAPP_AUTH_DIR}`), { code });
+      throw Object.assign(new Error(`no such directory: ${whatsappAuthDir()}`), { code });
     },
     async mounted() {
       return false;
