@@ -432,12 +432,24 @@ export async function driveTurn(opts: DriveTurnOptions): Promise<TurnResult> {
       const agents = Array.isArray(listed.agents)
         ? (listed.agents as Record<string, unknown>[])
         : [];
-      if (listed.success === false || agents.length === 0) {
-        throw new Error(
-          `agent_list gave no agents to drive: ${JSON.stringify(listed).slice(0, 300)}`,
-        );
+      if (listed.success === false) {
+        throw new Error(`agent_list failed: ${JSON.stringify(listed).slice(0, 300)}`);
       }
-      agentId = String(agents[0]!.id);
+      if (agents.length === 0) {
+        // A flow's own review instance is a fresh runtime with nothing in it, and this script's job is to
+        // drive a turn wherever it is pointed — so a bare throwaway agent is created rather than refusing
+        // to run, the way the other harness scripts do.
+        const made = await tap.request("create_agent", { personality: "blank" }, 90_000);
+        const createdAgent = (made.agent as { id?: string } | undefined)?.id ?? made.agent_id;
+        if (made.success === false || !createdAgent) {
+          throw new Error(
+            `agent_list gave no agents and create_agent made none: ${JSON.stringify(made).slice(0, 300)}`,
+          );
+        }
+        agentId = String(createdAgent);
+      } else {
+        agentId = String(agents[0]!.id);
+      }
     }
 
     let conversationId = opts.conversationId;
