@@ -52,14 +52,18 @@ const LINK_COMMAND = "docker compose -f docker/compose.yml logs -f channel-gatew
 /**
  * `15550100@s.whatsapp.net` reads as the number it is: the `+` a phone writes, and no
  * invented digit grouping (the space-form the mockups show is one country's habit).
- * A group JID is not a number, so it keeps its local part unadorned, and anything
- * without a domain is left exactly as it arrived.
+ * A device suffix (`15550100:12@…`) is stripped the way upstream strips it
+ * (`whatsapp/jid.ts:stripDeviceSuffix`, applied to `sock.user.id`), because the linked
+ * identity can carry one and `+15550100:12` is not a number anyone recognizes. A group
+ * JID is not a number, so it keeps its local part unadorned; anything without a domain
+ * is left exactly as it arrived.
  */
 function numberPart(jid: string): string {
   const at = jid.indexOf("@");
   if (at <= 0) return jid;
-  const local = jid.slice(0, at);
-  return jid.endsWith("@s.whatsapp.net") ? `+${local}` : local;
+  const domain = jid.slice(at);
+  const local = jid.slice(0, at).replace(/:\d+$/, "");
+  return domain === "@s.whatsapp.net" ? `+${local}` : local;
 }
 
 /** The numbers as typed — any comma, space or newline separates two of them. */
@@ -622,8 +626,8 @@ export function WhatsAppSection({ session }: { session: SessionApi }) {
         <p className="muted pad">No chats yet.</p>
       )}
       <p className="section-copy">
-        The first message is what creates a row. Reload reads the gateway&rsquo;s own file — this
-        pane holds no socket, so the scan and the first message show up on the next read.
+        The first message is what creates a row. What is on screen is a read of the gateway&rsquo;s
+        own files, not a socket, so a scan or a new chat shows up on the next read of this pane.
       </p>
     </section>
   ) : null;
@@ -702,7 +706,7 @@ export function WhatsAppSection({ session }: { session: SessionApi }) {
   );
 }
 
-/** Upstream reports a WhatsApp sender as its JID, so that is what the row says. */
+/** A sender arrives as a JID; the row says the number when the JID is one. */
 function senderLabel(pending: { senderName: string | null; senderId: string }): string {
   const name = pending.senderName?.trim();
   return name && name !== pending.senderId ? name : numberPart(pending.senderId);

@@ -3325,14 +3325,16 @@ try {
     for (const [token, word, probe, configured] of [
       ["telegram", "Telegram", /connect a bot/i, /bot settings/i],
       ["slack", "Slack", /connect a slack app/i, /app settings/i],
-      ["whatsapp", "WhatsApp", /connect whatsapp/i, /linked device/i],
+      ["whatsapp", "WhatsApp", /connect whatsapp/i, /connection settings/i],
     ] as const) {
       if (!featureOn(desktopFeatures, token)) continue;
       // Each channel is its own section (GET /api/channels/<channel>): a form on screen
       // means its route answered. Which of the two texts is there is stored state — a
       // configured channel shows its own settings group, an unconfigured one the connect
       // copy — so exactly those two prove the load. A looser word would pass on an error
-      // line anywhere in the pane.
+      // line anywhere in the pane. WhatsApp's configured probe is its settings group: the
+      // “Linked device” heading is gone once a device is linked (the status line names
+      // the link then), so anything naming it would pass on either state.
       await openSection(word);
       const channelText = await page.locator(".settings-pane").innerText();
       check(

@@ -18,10 +18,10 @@ import {
   type WhatsAppLinkIo,
   whatsappLinkIo,
 } from "./link.ts";
-import { WHATSAPP_AUTH_DIR } from "./state.ts";
+import { whatsappAuthDir } from "./state.ts";
 
 const ACCOUNT_ID = "9c36c9f9-0000-4000-8000-000000000001";
-const CREDS_PATH = `${WHATSAPP_AUTH_DIR}/${ACCOUNT_ID}/creds.json`;
+const CREDS_PATH = `${whatsappAuthDir()}/${ACCOUNT_ID}/creds.json`;
 
 /** A mount as a map of path → text; a path not in it is simply not there. */
 function mount(files: Record<string, string>): WhatsAppLinkIo & { reads: string[] } {
@@ -91,7 +91,7 @@ describe("the whatsapp link read", () => {
     // account writes nothing for minutes of connecting).
     for (const io of [
       mount({}),
-      mount({ [`${WHATSAPP_AUTH_DIR}/${ACCOUNT_ID}/app-state.yaml`]: "x" }),
+      mount({ [`${whatsappAuthDir()}/${ACCOUNT_ID}/app-state.yaml`]: "x" }),
       mount({ [CREDS_PATH]: JSON.stringify({ ...LINKED_CREDS, me: undefined }) }),
       mount({ [CREDS_PATH]: JSON.stringify({ me: { name: "no id" } }) }),
       mount({ [CREDS_PATH]: JSON.stringify({ me: { id: "  " } }) }),
@@ -126,6 +126,7 @@ describe("the whatsapp link read", () => {
     // stand a mount anywhere, so this file proves the io's behaviour rather than the
     // shape of the machine that happens to run the suite.
     const root = await mkdtemp(join(tmpdir(), "wa-auth-"));
+    const prior = process.env.WHATSAPP_AUTH_DIR;
     process.env.WHATSAPP_AUTH_DIR = root;
     try {
       // Mounted and empty — probe 4's unlinked account, the shape a QR scan fixes.
@@ -144,7 +145,10 @@ describe("the whatsapp link read", () => {
       process.env.WHATSAPP_AUTH_DIR = join(root, "not-mounted");
       expect(await readWhatsAppLink(whatsappLinkIo, ACCOUNT_ID)).toEqual(NOT_MOUNTED);
     } finally {
-      delete process.env.WHATSAPP_AUTH_DIR;
+      // Restored, not deleted: the suite runs in one process, and a host that sets
+      // the variable would otherwise lose it to every later test.
+      if (prior === undefined) delete process.env.WHATSAPP_AUTH_DIR;
+      else process.env.WHATSAPP_AUTH_DIR = prior;
       await rm(root, { recursive: true, force: true });
     }
   });
