@@ -1287,3 +1287,70 @@ describe("a history page that never comes", () => {
     expect(answers()).toHaveLength(1);
   });
 });
+
+/**
+ * The browser's own liveness probe (LET-42). A phone comes back to a socket the tunnel already dropped,
+ * so the client asks whether the path works — and the answer must cost the app-server nothing, or the
+ * watchdog would be visible traffic on every device.
+ */
+describe("the browser's liveness probe", () => {
+  function wiredPing() {
+    const toBrowser: Record<string, unknown>[] = [];
+    const toUpstream: Record<string, unknown>[] = [];
+    const upstream = {
+      getState: () => "connected",
+      getInfo: () => null,
+      isReady: () => true,
+      send: (frame: Record<string, unknown>) => {
+        toUpstream.push(frame);
+      },
+      isInternalRequest: () => false,
+      markInternal: () => {},
+      getGeneration: () => 1,
+      onReconnect: () => {},
+    } as unknown as UpstreamConnection;
+    const registry = new SessionRegistry(upstream, 100, () => {});
+    const socket: SessionSocket = {
+      send: (text: string | Buffer) => {
+        toBrowser.push(
+          JSON.parse(typeof text === "string" ? text : text.toString("utf8")) as Record<
+            string,
+            unknown
+          >,
+        );
+        return 1;
+      },
+      close: () => {},
+    };
+    const id = registry.add(socket, { email: "someone@example.com" });
+    // `add` itself greets the session; the probe starts after the greeting.
+    toBrowser.length = 0;
+    toUpstream.length = 0;
+    const send = (command: Record<string, unknown>) =>
+      registry.handleSessionMessage(id, JSON.stringify(command));
+    return { registry, id, send, toBrowser, toUpstream };
+  }
+
+  test("a ping gets a pong and nothing goes upstream", () => {
+    const { send, toBrowser, toUpstream } = wiredPing();
+    send({ type: "__bff_ping" });
+    // One frame back, and it carries no sequence number: a pong is not an event to replay.
+    expect(toBrowser).toEqual([{ type: "__bff_pong" }]);
+    expect(toUpstream).toEqual([]);
+  });
+
+  test("a session over its command budget still gets a pong", () => {
+    const { send, toBrowser, toUpstream } = wiredPing();
+    // Blow the 120-commands-per-10s budget with ordinary reads, then show the two differ.
+    for (let i = 0; i < 130; i += 1) send({ type: "agent_list", request_id: `flood-${i}` });
+    toBrowser.length = 0;
+    toUpstream.length = 0;
+
+    send({ type: "agent_list", request_id: "refused" });
+    expect(toBrowser.some((f) => String(f.message ?? "").includes("Rate limit"))).toBe(true);
+
+    send({ type: "__bff_ping" });
+    expect(toBrowser.filter((f) => f.type === "__bff_pong")).toHaveLength(1);
+    expect(toUpstream).toEqual([]);
+  });
+});

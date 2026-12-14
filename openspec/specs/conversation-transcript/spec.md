@@ -19,8 +19,9 @@ closing, a reload, a device switch, or the whole BFF restarting.
   `mergeStreamIntoHistory` (retires the local echo by `otid`).
 - `web/src/components/QuestionCard.tsx` and `web/src/components/ApprovalSheet.tsx` — the question form
   and the real approval prompt; `AskUserQuestion` never opens the sheet.
-- `web/src/state/use-conversation.ts` — the transcript's live store, the `Stopping` notice, and the
-  refetches of `/api/turn-usage` and `/api/turn-errors`.
+- `web/src/state/use-conversation.ts` — the transcript's live store, the `Stopping` notice, the
+  refetches of `/api/turn-usage` and `/api/turn-errors`, the hold-and-restore of an unconfirmed send
+  across a reload, and the reconcile that forgets it once history carries its `otid`.
 - `bff/src/session/turn-errors.ts` — the last few terminal errors per scope, `GET /api/turn-errors`,
   in memory only.
 - `bff/src/session/turn-usage.ts` — one `usage_statistics` delta folded per scope,
@@ -30,9 +31,11 @@ closing, a reload, a device switch, or the whole BFF restarting.
   question-and-waiting title, the error excerpt.
 - `bff/src/session/inflight.ts` + `web/src/lib/delivery.ts` — the delivery note under a message that
   never got an answer (`not_sent` vs `delivery_uncertain`, and `Send again`).
+- `web/src/lib/send-outbox.ts` — the per-conversation hold for messages whose delivery is unconfirmed,
+  in `sessionStorage`: write, forget, prune past `OUTBOX_TTL_MS`, and reconcile against loaded history
+  by `otid`.
 - `web/src/lib/auth-probe.ts` and `bff/src/index.ts` — signed-out versus offline: the `4401` close after
   `__bff_auth_required`, and `GET /api/status` with `redirect: "manual"`.
-- `web/src/lib/markdown-stream.ts` — only the unsettled tail of a streaming bubble is re-parsed.
 
 ## Upstream boundary
 
@@ -361,3 +364,32 @@ today.
 
 - **WHEN** a worker launch names no `file_paths`
 - **THEN** its row is unchanged from today
+
+### Requirement: An unconfirmed message keeps its text across a reload
+
+A user message whose delivery is unconfirmed SHALL be held in the tab's `sessionStorage` under its own
+conversation, and restored after a reload as the same row with its note and `Send again`. The hold SHALL
+be dropped when the loaded conversation history carries a user record whose `otid` is that message's
+`client_message_id`, and dropped after 24 h rather than surfacing a day-old message.
+
+A hold carries text and nothing else, so a send whose payload is more than text — attachments, or a
+structured response format — SHALL NOT be held: restored as plain text it would resend different bytes
+under the `client_message_id` it already went out under, and such a send keeps the behaviour of not
+surviving the reload.
+
+#### Scenario: The reader refreshes after the loss
+
+- **WHEN** the operator reloads the page after a send came back unconfirmed
+- **THEN** the message is still on the wall with its text and its note, and `Send again` delivers it under
+  the `client_message_id` it already went out under
+
+#### Scenario: The message did arrive
+
+- **WHEN** a held entry turns up in the conversation's history by its `otid`
+- **THEN** the entry is forgotten and nothing is drawn over the record the store already holds
+
+#### Scenario: A second tab does not inherit the hold
+
+- **WHEN** the same conversation is opened in another tab, where nothing was sent
+- **THEN** that tab shows the conversation as the store holds it, with no restored row and no `Send again`
+  of someone else's half-delivered message

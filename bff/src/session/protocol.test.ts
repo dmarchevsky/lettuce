@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ALLOWED_SESSION_COMMANDS,
   executeCommandViolation,
+  isBffPingCommand,
   isBffWatchingCommand,
   WORKSPACE_ROOT,
   withWebClientPreferences,
@@ -32,6 +33,22 @@ describe("__bff_watching", () => {
       isBffWatchingCommand({ type: "__bff_watching", visible: true, scope: { agent_id: "a" } }),
     ).toBe(false);
     expect(isBffWatchingCommand(null)).toBe(false);
+  });
+});
+
+/**
+ * The liveness probe is answered by the BFF alone, so the shape it accepts has to be exact: a frame that
+ * carries a command beside the ping is a command, and answering it with a pong would silently drop work
+ * (`isBffPingCommand`).
+ */
+describe("__bff_ping", () => {
+  test("isBffPingCommand accepts the bare ping and nothing else", () => {
+    expect(isBffPingCommand({ type: "__bff_ping" })).toBe(true);
+    expect(isBffPingCommand({ type: "__bff_ping", request_id: "web-1" })).toBe(false);
+    expect(isBffPingCommand({ type: "__bff_ping", payload: {} })).toBe(false);
+    expect(isBffPingCommand({ type: "__bff_pong" })).toBe(false);
+    expect(isBffPingCommand({ type: "sync" })).toBe(false);
+    expect(isBffPingCommand(null)).toBe(false);
   });
 });
 

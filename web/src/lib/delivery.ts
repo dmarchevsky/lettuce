@@ -23,8 +23,11 @@
  * (`letta-code/src/websocket/listener/input-disposition.ts`), so a message that did land is ignored and
  * one that did not is finally delivered. Minting a fresh id would be the double-send.
  *
- * Live-session state only: history does not carry an undelivered message, so neither does a reload —
- * same lifetime as the local echo itself.
+ * How long each state lives. `refused` is live-session only: the fix there is the person's own edit, and a
+ * reload that put the rejected message back would only invite the same refusal again. `unsent` and
+ * `uncertain` outlive a reload — the text is held in `web/src/lib/send-outbox.ts` and restored with its
+ * note, because the message that was never delivered has no copy anywhere else, and a refresh that erased
+ * it left the operator retyping what they had already sent (LET-42).
  */
 import type { Transcript, TranscriptEntry } from "./messages.ts";
 

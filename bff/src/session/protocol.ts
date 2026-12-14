@@ -112,6 +112,26 @@ export interface BffPiProgressMessage {
   [key: string]: unknown;
 }
 
+/**
+ * "Are you still carrying frames?" from the browser, and the BFF's own answer.
+ *
+ * A phone that backgrounds its tab comes back to a socket the tunnel already dropped: `readyState` says
+ * OPEN, `send` succeeds, and the message goes nowhere — the close event that would have told the client
+ * arrives seconds late or never (LET-42). Only the client can catch that, so it asks, and the BFF answers
+ * on its own socket: neither frame ever reaches the app-server, neither carries a ring-buffer `__seq`,
+ * and neither counts against the session's command budget. The upstream keepalive is the same rule
+ * pointed the other way (`bff/src/upstream/keepalive.ts`), and the verb is application-level for the same
+ * reason upstream's own client pings with `{type:"ping"}`: a browser cannot send or observe a protocol
+ * ping.
+ */
+export interface BffPingCommand {
+  type: "__bff_ping";
+}
+
+export interface BffPongMessage {
+  type: "__bff_pong";
+}
+
 export type BffServerMessage =
   | BffHelloMessage
   | BffResumeResultMessage
@@ -119,6 +139,7 @@ export type BffServerMessage =
   | BffActivityMessage
   | BffConversationDeletedMessage
   | BffPiProgressMessage
+  | BffPongMessage
   | BffErrorMessage;
 
 export function isBffResumeCommand(value: unknown): value is BffResumeCommand {
@@ -128,6 +149,13 @@ export function isBffResumeCommand(value: unknown): value is BffResumeCommand {
     candidate.type === "__bff_resume" &&
     (candidate.from_seq === null || typeof candidate.from_seq === "number")
   );
+}
+
+export function isBffPingCommand(value: unknown): value is BffPingCommand {
+  if (!value || typeof value !== "object") return false;
+  // Bare on purpose: a frame that also carries a command is a command, and a client that starts
+  // stuffing payloads into its pings should get an answer to the command rather than a pong.
+  return (value as { type?: unknown }).type === "__bff_ping" && Object.keys(value).length === 1;
 }
 
 export function isBffWatchingCommand(value: unknown): value is BffWatchingCommand {

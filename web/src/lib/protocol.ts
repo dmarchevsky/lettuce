@@ -61,10 +61,19 @@ export interface BffError {
    * `not_sent` means the frame never reached the app-server, so a resend is free; `delivery_uncertain`
    * means it was written and the connection died before anything answered, so it may have been applied.
    * Absent is an ordinary refusal (a rate limit, a bad path) where neither claim is made — and, on this
-   * side, what a request timeout is reported as: the absence of an answer never marks anything.
-   * Mirrors `bff/src/session/protocol.ts`.
+   * side, what a request *timeout* is reported as: an answer that is slow is not an answer that is lost.
+   * A socket that closed under a request is different, and carries `delivery_uncertain` too
+   * (`web/src/lib/session-client.ts`, `rejectAllPending`). Mirrors `bff/src/session/protocol.ts`.
    */
   code?: "not_sent" | "delivery_uncertain";
+}
+
+/**
+ * The answer to this client's own `__bff_ping` (`bff/src/session/protocol.ts`, `BffPingCommand`).
+ * Carries nothing: what matters is that it arrived, and when.
+ */
+export interface BffPong {
+  type: "__bff_pong";
 }
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
@@ -86,6 +95,7 @@ export type BffControlFrame =
   | BffActivity
   | BffPiProgress
   | BffConversationDeleted
+  | BffPong
   | BffError;
 
 export function isBffControlFrame(frame: unknown): frame is BffControlFrame {

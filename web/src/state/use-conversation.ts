@@ -59,6 +59,12 @@ import {
 } from "../lib/pr-watch.ts";
 import { frameSeq, type RuntimeScope, type SequencedFrame, scopeKey } from "../lib/protocol.ts";
 import { planForceSend, type QueuedItem, readQueue } from "../lib/queue-actions.ts";
+import {
+  browserSessionStorage,
+  createSendOutbox,
+  deliveredOtids,
+  holdableSend,
+} from "../lib/send-outbox.ts";
 import { type ResponseFormat, validateResponseFormat } from "../lib/structured-output.ts";
 import type { LiveSubagent, WorkflowCounts } from "../lib/subagents.ts";
 import { readLiveSubagents, readWorkflowProgress } from "../lib/subagents.ts";
@@ -84,6 +90,13 @@ const STOP_NOTICE_ID = "local-stop-notice";
 interface Resendable {
   raw: unknown;
   responseFormat?: ResponseFormat | null;
+  /**
+   * What the row shows, kept beside the payload rather than derived from it. Required, not optional: a
+   * text send's `raw` is its text, but a send with attachments is `buildMessageContent`'s array of parts,
+   * and `String(raw)` there reads "[object Object]" — which would then be held, restored and painted as
+   * the message. Every site that records a payload knows its text, so make each one pass it.
+   */
+  display: string;
 }
 
 export interface PendingApproval {
@@ -494,6 +507,20 @@ export function useConversation(
    * leaves no note on screen and therefore nothing that could offer one.
    */
   const resendableRef = useRef(new Map<string, Resendable>());
+  /**
+   * The hold for this conversation's messages whose delivery is unknown (`lib/send-outbox.ts`).
+   *
+   * The reload used to be where an undelivered message went: the row was a local echo, and the echo was
+   * the only copy of the text (LET-42). Per conversation, on `sessionStorage`, so a second tab of the
+   * same conversation never inherits a hold it did not write.
+   */
+  const sendOutbox = useMemo(
+    () =>
+      agentId && conversationId
+        ? createSendOutbox(browserSessionStorage, agentId, conversationId)
+        : null,
+    [agentId, conversationId],
+  );
   /** Mirror of `processing`, so `forceSend` can decide whether to abort. */
   const processingRef = useRef(false);
   /**
@@ -796,6 +823,39 @@ export function useConversation(
     [flushSync],
   );
 
+  /**
+   * Put back what this conversation was holding as undelivered, and forget what the store proves arrived.
+   *
+   * A reload used to be where an unconfirmed message went to disappear: the row was a local echo and the
+   * echo was the only copy of the text (LET-42). The loaded history is the arbiter — a web send's record
+   * carries our own `client_message_id` as its `otid` — so whatever it holds leaves the hold for good, and
+   * whatever it does not comes back as the row it was: same id, same text, same note, with a `Send again`
+   * that still works because the resend payload goes back beside it.
+   */
+  const restoreHeldSends = useCallback(() => {
+    if (!sendOutbox) return;
+    const survivors = sendOutbox.reconcile(deliveredOtids(historyRecordsRef.current));
+    let restored = 0;
+    for (const entry of survivors) {
+      // Already on screen — the echo survived, or a replay brought the record — so one message, one row.
+      if (transcriptRef.current.has(entry.id)) continue;
+      seqRef.current += 1;
+      addLocalUserMessage(
+        transcriptRef.current,
+        streamIndexRef.current,
+        entry.id,
+        entry.text,
+        seqRef.current,
+      );
+      markDelivery(transcriptRef.current, entry.id, entry.delivery);
+      // Without this the row would offer `Send again` and do nothing: a fresh page has no payload.
+      // Safe because only a text-only send is ever held — see the hold in `deliverInput`.
+      resendableRef.current.set(entry.id, { raw: entry.text, display: entry.text });
+      restored += 1;
+    }
+    if (restored > 0) flushSync();
+  }, [sendOutbox, flushSync]);
+
   const loadHistory = useCallback(
     async (afterResync = false, gen?: number) => {
       if (!conversationId) return;
@@ -848,6 +908,8 @@ export function useConversation(
         // would drop the page the reader just asked for.
         setHistoryLoaded(historyRecordsRef.current.length);
         commitHistory(historyRecordsRef.current, errors);
+        // After the commit, because history is what decides which holds are still true.
+        restoreHeldSends();
         // A request/response frame like this one never carries the sequence
         // number that would otherwise flip the link back to "live" on its
         // own — see session-client.ts's markResynced. Only relevant when this
@@ -870,7 +932,16 @@ export function useConversation(
         setError(friendlyServerError(errorMessage(cause)));
       }
     },
-    [agentId, conversationId, request, commitHistory, markResynced, refreshUsage, reprimeLiveState],
+    [
+      agentId,
+      conversationId,
+      request,
+      commitHistory,
+      markResynced,
+      refreshUsage,
+      reprimeLiveState,
+      restoreHeldSends,
+    ],
   );
 
   /**
@@ -1211,7 +1282,13 @@ export function useConversation(
    * must not hold up the next keystroke.
    */
   const deliverInput = useCallback(
-    (clientMessageId: string, raw: unknown, responseFormat?: ResponseFormat | null) => {
+    (
+      clientMessageId: string,
+      raw: unknown,
+      responseFormat?: ResponseFormat | null,
+      /** What the row shows, kept only so a hold can be restored after a reload. */
+      display = "",
+    ) => {
       if (!scope) return;
       void request("input", {
         runtime: scope,
@@ -1242,6 +1319,7 @@ export function useConversation(
             return;
           }
           resendableRef.current.delete(clientMessageId);
+          sendOutbox?.forget(clientMessageId);
           if (clearDelivery(transcriptRef.current, clientMessageId)) flushSync();
         },
         (cause: unknown) => {
@@ -1252,6 +1330,7 @@ export function useConversation(
           // again with the same reason.
           if (isOwnBoundRefusal(cause)) {
             setError(errorMessage(cause));
+            sendOutbox?.forget(clientMessageId);
             if (markDelivery(transcriptRef.current, clientMessageId, "refused")) flushSync();
             else resendableRef.current.delete(clientMessageId);
             // Nothing is running because of a refusal: it was turned down before it left the BFF.
@@ -1263,6 +1342,7 @@ export function useConversation(
             // No code, no verdict — so nothing is marked, and the payload goes with the verdict: there is
             // no note that could offer a resend.
             resendableRef.current.delete(clientMessageId);
+            sendOutbox?.forget(clientMessageId);
             setError(errorMessage(cause));
             // The optimistic "working" state is only unwound when the tab's own link is down, because that
             // is the one case that proves no turn can be running. A codeless failure with a live link is a
@@ -1270,13 +1350,28 @@ export function useConversation(
             if (!readyRef.current) setProcessing(false);
             return;
           }
-          if (markDelivery(transcriptRef.current, clientMessageId, deliveryForCode(code)))
+          if (markDelivery(transcriptRef.current, clientMessageId, deliveryForCode(code))) {
+            // The verdict is "unknown", and a reload must not lose the text it is about (LET-42): hold it
+            // with the state the row shows, so `restoreHeldSends` can put it back after one.
+            //
+            // Only a send whose entire payload is the text we can put back qualifies. An attachment send
+            // goes as content parts and a structured send carries a response format: restoring either as
+            // plain text would resend different bytes under the same `client_message_id`, which is worse
+            // than the pre-LET-42 behaviour of not surviving the reload at all.
+            const held = holdableSend(
+              { id: clientMessageId, text: display, raw, responseFormat },
+              Date.now(),
+              deliveryForCode(code),
+            );
+            if (held) sendOutbox?.hold(held);
             flushSync();
-          else resendableRef.current.delete(clientMessageId);
+          } else {
+            resendableRef.current.delete(clientMessageId);
+          }
         },
       );
     },
-    [scope, request, flushSync],
+    [scope, request, flushSync, sendOutbox],
   );
 
   /**
@@ -1320,8 +1415,8 @@ export function useConversation(
       );
       flushSync();
 
-      resendableRef.current.set(clientMessageId, { raw, responseFormat });
-      deliverInput(clientMessageId, raw, responseFormat);
+      resendableRef.current.set(clientMessageId, { raw, responseFormat, display });
+      deliverInput(clientMessageId, raw, responseFormat, display);
       return clientMessageId;
     },
     [scope, deliverInput, flushSync],
@@ -1346,11 +1441,14 @@ export function useConversation(
       // No payload means the send is settled or forgotten; no entry means the echo is gone (a reload, a
       // force-send), and there is nothing on screen left to mark.
       if (!resendable || !transcriptRef.current.has(id)) return;
+      // The hold goes now and comes back only if this attempt is unknown too: no stale note, and no
+      // message that could come back from the dead after a send that did land.
+      sendOutbox?.forget(id);
       clearDelivery(transcriptRef.current, id);
       flushSync();
-      deliverInput(id, resendable.raw, resendable.responseFormat);
+      deliverInput(id, resendable.raw, resendable.responseFormat, resendable.display ?? "");
     },
-    [deliverInput, flushSync],
+    [deliverInput, flushSync, sendOutbox],
   );
 
   const sendMessage = useCallback(
