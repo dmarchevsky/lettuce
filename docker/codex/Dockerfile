@@ -1,6 +1,7 @@
 # The app-server image: upstream's letta/letta, unmodified, plus the Codex and
 # Claude Code CLIs that letta-code's external coding workers run, and always the
-# GitHub CLI its `WatchPR` tool shells out to, and the variables that
+# GitHub CLI its `WatchPR` tool shells out to, and ripgrep named on `PATH` for
+# every shell in the container, and the variables that
 # send what agents install to /opt/agent-tools (the end). Build context is this
 # directory only (see compose.yml), so nothing else from the repo — least of
 # all docker/.env — ever reaches the daemon.
@@ -95,6 +96,28 @@ RUN set -eu; \
     v="$(gh --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; \
     test -n "$v"; \
     printf 'gh %s\n' "$v" >> /opt/lettuce/features
+
+# ripgrep on PATH. letta-code resolves ripgrep in a fixed order: its own managed binary, then `rg` on
+# PATH, then the ripgrep it ships as @vscode/ripgrep (src/tools/impl/ripgrep-manager.ts: the PATH probe
+# at :273 always spawns `rg --version`, :208). Only the middle one fails here, but it fails every time,
+# so spawn-diagnostics printed one `ENOENT file=rg` line per probe (the failure is cached for 30 s) —
+# and a shell that does not inherit letta-code's own PATH prefix had no ripgrep at all: a cron job run
+# through agent-env, a coding worker's `bash -lc`, `docker exec`.
+# The binary is already in the base image, so nothing is downloaded here: ask upstream's own resolver
+# where its ripgrep is (the same require() it makes at :108 — arch-aware, and it names no version to
+# keep a pin honest), and put that one on PATH. Refusing the build when the answer is not an executable
+# file is deliberate: if upstream ever moves it, that is a build failure at sync-upstream time, not an
+# image that ships the same silence again.
+# /usr/local/bin, and not either folder that looks obvious: /opt/agent-tools and /root/.letta are both
+# compose bind mounts, so a file baked into either is invisible to the running container. /usr/local/bin
+# also survives the login-shell PATH reset, so `bash -lc` shells and cron find `rg` too.
+RUN set -eu; \
+    rg="$(cd /usr/local/lib/node_modules/@letta-ai/letta-code && node -p 'require("@vscode/ripgrep").rgPath')"; \
+    test -x "$rg"; \
+    ln -s "$rg" /usr/local/bin/rg; \
+    v="$(rg --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; \
+    test -n "$v"; \
+    printf 'ripgrep %s\n' "$v" >> /opt/lettuce/features
 
 # Where the tools agents install go: /opt/agent-tools, the `tools/` bind mount
 # under LETTA_STATE_DIR (see compose.yml), so they survive a recreate. Each
