@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Fixed
+- **`rg` works inside the app-server container**: an agent shell, a cron job or a coding worker finds the ripgrep letta-code already ships, and the container log stops filling with `spawn-diag … ENOENT file=rg`.
+
 ## [v0.62.1-letta_0.34.98] - 2026-12-14
 
 ### Fixed
