@@ -31,6 +31,7 @@ import {
   type BffServerMessage,
   executeCommandViolation,
   FILE_PATH_FIELDS,
+  isBffPingCommand,
   isBffResumeCommand,
   isBffWatchingCommand,
   SEQ_FIELD,
@@ -379,6 +380,14 @@ export class SessionRegistry {
       parsed = JSON.parse(raw);
     } catch {
       this.sendTo(session.socket, { type: "__bff_error", message: "Malformed JSON" });
+      return;
+    }
+
+    // The liveness probe answers here, ahead of the rate limit below: a session whose command budget is
+    // spent still has to be able to ask whether its socket works, and a pong is not work. Neither frame
+    // is forwarded, journalled or sequenced — see `BffPingCommand`.
+    if (isBffPingCommand(parsed)) {
+      this.sendTo(session.socket, { type: "__bff_pong" });
       return;
     }
 
