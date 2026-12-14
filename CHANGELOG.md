@@ -5,6 +5,12 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.62.1-letta_0.34.98] - 2026-12-14
+
+### Fixed
+- **A message that never arrived says so**: it stays on screen with its text and a safe **Send again**, even after a page refresh.
+- **A half-open connection no longer pretends to be live**: the status pill leaves Live within about a minute and reconnects on its own.
+
 ## [v0.62.0-letta_0.34.98] - 2026-12-13
 
 ### Added
