@@ -102,6 +102,25 @@ export const browserSessionStorage: OutboxStorage = {
  * `otid: web-<ts>-<rand>` and no `client_message_id` field at all, so this is the only field that can
  * prove a held message arrived.
  */
+/**
+ * The send worth holding, or null when it is not.
+ *
+ * A hold can only put back what it can carry: the text. A send whose wire payload is content parts
+ * (attachments) or that carries a response format would come back as different bytes under the
+ * `client_message_id` it already went out under, which is worse than not surviving the reload at all.
+ * An empty text is nothing to hold, and a refusal is nobody's hold: the fix there is the person's own
+ * edit, and putting the rejected message back would only invite the same refusal again.
+ */
+export function holdableSend(
+  send: { id: string; text: string; raw: unknown; responseFormat?: unknown },
+  at: number,
+  delivery: "unsent" | "uncertain" | "refused",
+): HeldSend | null {
+  if (delivery === "refused") return null;
+  if (typeof send.raw !== "string" || send.responseFormat || send.text === "") return null;
+  return { id: send.id, text: send.text, at, delivery };
+}
+
 export function deliveredOtids(records: readonly unknown[]): Set<string> {
   const otids = new Set<string>();
   for (const record of records) {

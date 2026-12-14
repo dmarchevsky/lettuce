@@ -105,10 +105,12 @@ throttled, and a false verdict would drop a working link; foregrounding pings at
 does close, `rejectAllPending` answers every pending request `delivery_uncertain` — an unknown is a verdict,
 not silence — while a plain timeout keeps no code, because a slow answer is not a lost one.
 
-**A held message outlives its echo.** `web/src/lib/send-outbox.ts` keeps `unsent` / `uncertain` sends per
-conversation in `sessionStorage` and restores them after a reload, reconciled against loaded history by
+**A held text message outlives its echo.** `web/src/lib/send-outbox.ts` keeps `unsent` / `uncertain` sends
+per conversation in `sessionStorage` and restores them after a reload, reconciled against loaded history by
 `otid` (a web send's record carries our `client_message_id` there — not a `client_message_id` field, which
-the store never writes), pruned at 24 h. `refused` is held by nobody: that note needs the person's own edit.
+the store never writes), pruned at 24 h. `holdableSend` is the gate: only a send whose whole payload is its
+text is held, because restoring an attachment or structured send as plain text would resend different bytes
+under the same `client_message_id`. `refused` is held by nobody: that note needs the person's own edit.
 
 ## Live-only data the BFF keeps
 

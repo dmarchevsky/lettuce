@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { AuthProbe } from "./auth-probe.ts";
 import {
   BffRequestError,
@@ -70,6 +70,9 @@ function showTab(state: "visible" | "hidden") {
   fakeDocument.visibilityState = state;
   for (const fn of [...(docListeners.get("visibilitychange") ?? [])]) fn();
 }
+// A client unregisters on `stop()`, which a failing expectation before it skips. A leaked listener would
+// fire on every later `showTab()` and drive a dead fake socket, so the map is wiped between tests.
+afterEach(() => docListeners.clear());
 afterAll(() => Object.assign(globalThis, saved));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));

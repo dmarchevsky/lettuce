@@ -59,7 +59,12 @@ import {
 } from "../lib/pr-watch.ts";
 import { frameSeq, type RuntimeScope, type SequencedFrame, scopeKey } from "../lib/protocol.ts";
 import { planForceSend, type QueuedItem, readQueue } from "../lib/queue-actions.ts";
-import { browserSessionStorage, createSendOutbox, deliveredOtids } from "../lib/send-outbox.ts";
+import {
+  browserSessionStorage,
+  createSendOutbox,
+  deliveredOtids,
+  holdableSend,
+} from "../lib/send-outbox.ts";
 import { type ResponseFormat, validateResponseFormat } from "../lib/structured-output.ts";
 import type { LiveSubagent, WorkflowCounts } from "../lib/subagents.ts";
 import { readLiveSubagents, readWorkflowProgress } from "../lib/subagents.ts";
@@ -86,13 +91,12 @@ interface Resendable {
   raw: unknown;
   responseFormat?: ResponseFormat | null;
   /**
-   * What the row shows, kept beside the payload rather than derived from it.
-   *
-   * A text send's `raw` is its text; a send with attachments is `buildMessageContent`'s array of parts,
+   * What the row shows, kept beside the payload rather than derived from it. Required, not optional: a
+   * text send's `raw` is its text, but a send with attachments is `buildMessageContent`'s array of parts,
    * and `String(raw)` there reads "[object Object]" — which would then be held, restored and painted as
-   * the message. Never turn `raw` into display text.
+   * the message. Every site that records a payload knows its text, so make each one pass it.
    */
-  display?: string;
+  display: string;
 }
 
 export interface PendingApproval {
@@ -1354,14 +1358,12 @@ export function useConversation(
             // goes as content parts and a structured send carries a response format: restoring either as
             // plain text would resend different bytes under the same `client_message_id`, which is worse
             // than the pre-LET-42 behaviour of not surviving the reload at all.
-            if (typeof raw === "string" && !responseFormat && display !== "") {
-              sendOutbox?.hold({
-                id: clientMessageId,
-                text: display,
-                at: Date.now(),
-                delivery: deliveryForCode(code),
-              });
-            }
+            const held = holdableSend(
+              { id: clientMessageId, text: display, raw, responseFormat },
+              Date.now(),
+              deliveryForCode(code),
+            );
+            if (held) sendOutbox?.hold(held);
             flushSync();
           } else {
             resendableRef.current.delete(clientMessageId);

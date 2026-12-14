@@ -3,6 +3,7 @@ import {
   createSendOutbox,
   deliveredOtids,
   type HeldSend,
+  holdableSend,
   OUTBOX_MAX_ENTRIES,
   OUTBOX_TTL_MS,
   outboxKey,
@@ -43,6 +44,41 @@ function outbox(storage = new FakeStorage()) {
 }
 
 const t0 = 1_800_000_000_000;
+
+describe("holdableSend — what may be held", () => {
+  const send = { id: "web-1", text: "the text", raw: "the text", responseFormat: null };
+
+  test("a plain text send is held as itself", () => {
+    expect(holdableSend(send, 1234, "uncertain")).toEqual({
+      id: "web-1",
+      text: "the text",
+      at: 1234,
+      delivery: "uncertain",
+    });
+  });
+
+  test("an attachment send is not held, because its payload is not its text", () => {
+    // The regression this closes: `String(raw)` of the content parts read "[object Object]", was held,
+    // and came back painted as the message after a reload.
+    const parts = [
+      { type: "text", text: "the text" },
+      { type: "image", source: { data: "AAA" } },
+    ];
+    expect(holdableSend({ ...send, raw: parts }, 1, "uncertain")).toBeNull();
+  });
+
+  test("a structured send is not held, because its format would be lost", () => {
+    expect(holdableSend({ ...send, responseFormat: { name: "x" } }, 1, "unsent")).toBeNull();
+  });
+
+  test("a refusal is not held — the fix there is the person's own edit", () => {
+    expect(holdableSend(send, 1, "refused")).toBeNull();
+  });
+
+  test("an empty text is nothing to hold", () => {
+    expect(holdableSend({ ...send, text: "" }, 1, "unsent")).toBeNull();
+  });
+});
 
 describe("the send outbox", () => {
   test("a held message survives a reload and is restored once", () => {
