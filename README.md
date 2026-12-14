@@ -124,6 +124,7 @@ before exposing anything.
 ### Channels and updates
 - **Telegram**: pair a chat with an agent, which can hand jobs to other agents ([docs](docs/CONFIGURATION.md#telegram)).
 - **Slack**: one Socket Mode app speaking for one agent, gated by member id ([docs](docs/CONFIGURATION.md#slack)).
+- **WhatsApp**: link the server to your own account as a second device, so your own Message Yourself chat drives it ([docs](docs/CONFIGURATION.md#whatsapp)).
 - **Update check** in Settings → About: one look at this repo's releases, at most every six hours; it can be switched off.
 
 ## How it fits together
@@ -165,12 +166,13 @@ criteria, sources and the date each project was checked:
 | Memory with readable history | ✅ git | ◐ files | ◐ files | ◐ list | ◐ list | ◐ list |
 | Scheduled tasks | ✅ | ✅ | ✅ | ✅ | ◐ beta | ◐ single-user |
 | Phone | PWA + push | native apps | chat apps | web | web | Android app |
-| Messaging channels | Telegram | many | many | ? | ? | Telegram |
+| Messaging channels | Telegram, Slack, WhatsApp | many | many | ? | ? | Telegram |
 | Multi-user | ✗ | ✗ | ◐ | ✅ | ✅ | ✅ |
 | Document RAG | ✗ | ? | ✗ | ✅ | ✅ | ✅ |
 
-**Pick something else** if you want the assistant inside WhatsApp, Slack or
-iMessage (OpenClaw, Hermes Agent), if several people will share it (Open WebUI,
+**Pick something else** if you want the assistant inside a channel we do not
+carry yet, such as iMessage or Signal (OpenClaw, Hermes Agent), if several
+people will share it (Open WebUI,
 LibreChat), if you mainly want to chat with a document library (AnythingLLM),
 or if a Letta Cloud account is fine (chat.letta.com). **Pick Lettuce** if you
 want one owner's assistant on your own hardware: memory you can browse and
