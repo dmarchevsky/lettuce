@@ -1354,3 +1354,75 @@ describe("the browser's liveness probe", () => {
     expect(toUpstream).toEqual([]);
   });
 });
+
+/**
+ * Bun drops a `send` to a browser that is not keeping up — the answer comes
+ * back `0` and the frame is gone. The client cannot notice on its own: a
+ * session only receives its own scopes' frames from a global sequence, so a
+ * hole in the middle reads as a healthy stream. The BFF is the one who knows,
+ * so it is the one that must say so — with the one verdict the client already
+ * acts on, asked once per gap, and a log line every time.
+ */
+describe("a dropped send forces a resync", () => {
+  const streamFrame = {
+    type: "update_device_status",
+    runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+    device_status: { is_processing: true },
+  } as never;
+
+  function droppingSetup(dropTypes: Set<string>) {
+    const logs: string[] = [];
+    const registry = new SessionRegistry(fakeUpstream, 100, (line) => logs.push(line));
+    const toBrowser: Record<string, unknown>[] = [];
+    const socket: SessionSocket = {
+      send: (text: string) => {
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        if (dropTypes.has(String(parsed.type))) return 0;
+        toBrowser.push(parsed);
+        return text.length;
+      },
+      close: () => {},
+    };
+    const id = registry.add(socket, { email: "someone@example.com" });
+    toBrowser.length = 0;
+    const notices = () =>
+      toBrowser.filter((f) => f.type === "__bff_resume_result" && f.resync_required === true);
+    return { registry, id, toBrowser, notices, logs };
+  }
+
+  test("a dropped fan-out send tells that session to resync", () => {
+    const { registry, toBrowser, notices, logs } = droppingSetup(new Set(["update_device_status"]));
+    registry.handleUpstreamFrame(streamFrame);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]?.latest_seq).toBeTypeOf("number");
+    expect(logs.some((l) => l.includes("backpressure; told it to resync"))).toBe(true);
+    // A healthy frame afterwards gets no further notice.
+    registry.handleUpstreamFrame({ type: "__bff_noop" } as never);
+    expect(notices()).toHaveLength(1);
+    expect(toBrowser.some((f) => f.type === "__bff_noop")).toBe(true);
+  });
+
+  test("repeated drops tell the session once and arm again after a resume", () => {
+    const { registry, id, toBrowser, notices } = droppingSetup(new Set(["update_device_status"]));
+    registry.handleUpstreamFrame(streamFrame);
+    registry.handleUpstreamFrame(streamFrame);
+    registry.handleUpstreamFrame(streamFrame);
+    expect(notices()).toHaveLength(1);
+
+    // The client's resume acknowledges the gap and re-arms the notice.
+    toBrowser.length = 0;
+    registry.handleSessionMessage(
+      id,
+      JSON.stringify({ type: "__bff_resume", from_seq: null, scopes: [] }),
+    );
+    registry.handleUpstreamFrame(streamFrame);
+    expect(notices()).toHaveLength(1);
+  });
+
+  test("a session whose sends are accepted never hears about backpressure", () => {
+    const { registry, notices } = droppingSetup(new Set());
+    registry.handleUpstreamFrame(streamFrame);
+    registry.handleUpstreamFrame(streamFrame);
+    expect(notices()).toHaveLength(0);
+  });
+});
