@@ -260,3 +260,20 @@ capacity SHALL be reported to the conversation that hit it, naming what is runni
 
 - **WHEN** a cron turn starts background work while a browser conversation is busy with its own
 - **THEN** the cron turn's background command starts normally
+
+### Requirement: A capped subagent run reads as Completed
+
+A subagent that reaches its turn cap ends with partial results: upstream records `success: true,
+partial: true`, writes `subagent_status=partial` into the result header, and still closes the readable
+log with `[Task completed]`. The Tasks pane SHALL list the run with its Completed chip and SHALL open
+its transcript without error. Surfacing `partial` as its own chip is not required here.
+
+#### Scenario: A capped run keeps the list honest
+
+- **WHEN** a subagent's run ends at its turn cap with partial results
+- **THEN** the run appears in the Tasks run list with the Completed chip, and its transcript opens
+
+#### Scenario: The run list loads on the new release
+
+- **WHEN** the operator opens the Tasks tab on the flow's review instance
+- **THEN** the run list loads without error on the pinned release

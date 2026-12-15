@@ -240,3 +240,26 @@ ripgrep, and it SHALL refuse to build when it cannot resolve one.
 
 - **WHEN** the build cannot resolve an executable ripgrep from the installed letta-code
 - **THEN** the image build fails at that step, and no image ships without `rg` on `PATH`
+
+### Requirement: The stack keeps the destructive-command guard on
+
+The app-server SHALL run upstream's destructive-command Bash guard with no opt-out: neither compose nor
+the app-server image SHALL set `LETTA_CODE_DISABLE_DESTRUCTIVE_COMMAND_GUARD`. A Bash call naming a
+critical target — a disk wipe, or a deletion of `/`, a home directory, or a mounted volume root — is
+then denied even in bypass permissions mode. Enabling the opt-out is the operator's own edit, never this
+checkout's.
+
+#### Scenario: The opt-out is absent from the running container
+
+- **WHEN** a shell runs `printenv LETTA_CODE_DISABLE_DESTRUCTIVE_COMMAND_GUARD` in the flow instance's app-server container
+- **THEN** the command exits non-zero — no opt-out is set anywhere below the container's environment
+
+#### Scenario: The guard ships in the image it runs
+
+- **WHEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/letta.js` in the app-server image is grepped for the opt-out name
+- **THEN** the name is found — the guard code arrived with the pinned release
+
+#### Scenario: A critical deletion is denied
+
+- **WHEN** an agent shell asks Bash to delete a critical target, e.g. `rm -rf /`
+- **THEN** the permission checker denies the call with matched rule `destructive-command`, whatever the permission mode (upstream `src/permissions/checker.ts` returns the deny before the mode check; `src/permissions/destructive-command.ts` names the hazards)
