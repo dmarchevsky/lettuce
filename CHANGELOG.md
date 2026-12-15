@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **A turn-capped subagent reads Partial, not Completed.** A worker that stopped at its max-turn limit closed its log like a success, so the run history called it finished and its half report read as the whole answer. The Runs list now marks such a run with an amber **Partial** chip, and its transcript sheet says it stopped at its turn limit — the report may be incomplete.
+
 ## [v0.63.0-letta_0.34.101] - 2026-12-15
 
 ### Changed
