@@ -82,6 +82,7 @@ import {
   deploymentComponents,
   parseCodingMarker,
 } from "./deployment.ts";
+import { registerDreamRoutes } from "./dream/routes.ts";
 import { errorMessage } from "./errors.ts";
 import { contentDisposition } from "./files/content-disposition.ts";
 import { inlineContentType } from "./files/content-type.ts";
@@ -2106,6 +2107,16 @@ registerClaudeRoutes(app, {
 // gate is the session `index.ts` puts in front of `/api/*` and nothing else.
 const taskRuns = createTaskLogStore();
 registerTaskRunRoutes(app, taskRuns);
+
+// ── Dream (memory consolidation) ─────────────────────────────────────────
+// The Memory tab's Run dream / Auto dream surface: the BFF composes the fixed
+// per-agent run script under the task-logs root and answers status from it;
+// execution happens inside the app-server container, carried by a subagent or
+// a cron task the Tasks tab can see. See `dream/`.
+registerDreamRoutes(app, {
+  request: (command) => upstream.request(command) as Promise<Record<string, unknown>>,
+  log,
+});
 
 // ── Remote pi worker ─────────────────────────────────────────────────────
 // Everything here is BFF-local: settings and keys on `bff-data`, runs captured
