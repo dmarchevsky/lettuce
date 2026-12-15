@@ -1419,6 +1419,24 @@ describe("a dropped send forces a resync", () => {
     expect(notices()).toHaveLength(1);
   });
 
+  test("a drop during a replay tells that session too", async () => {
+    const { registry, id, toBrowser, notices, logs } = droppingSetup(
+      new Set(["update_device_status"]),
+    );
+    registry.handleUpstreamFrame(streamFrame); // seq 1: dropped, notified (out of view below)
+    registry.handleUpstreamFrame(streamFrame); // seq 2: deduped, counted
+    toBrowser.length = 0;
+    logs.length = 0;
+    registry.handleSessionMessage(id, JSON.stringify({ type: "__bff_resume", from_seq: 0 }));
+    // The closing gap's deduped drops reach the log when the resume reports them.
+    expect(logs.some((l) => l.includes("lost 1 more frame(s)"))).toBe(true);
+    // The replay loop yields between frames, so let it run.
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
+    expect(toBrowser.some((f) => f.type === "__bff_resume_result" && f.replayed === 2)).toBe(true);
+    // Both replayed sends dropped: a fresh gap, one notice for it.
+    expect(notices()).toHaveLength(1);
+  });
+
   test("a session whose sends are accepted never hears about backpressure", () => {
     const { registry, notices } = droppingSetup(new Set());
     registry.handleUpstreamFrame(streamFrame);

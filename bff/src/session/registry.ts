@@ -135,10 +135,16 @@ interface Session {
   throttled: boolean;
   /**
    * Set once a fan-out or replay send to this session was dropped by Bun
-   * backpressure, so the resync notice is asked at most once per session —
-   * until its next `__bff_resume`, which is the client acknowledging the gap.
+   * backpressure, so the resync notice and its log line are asked at most once
+   * per gap — until its next `__bff_resume`, which is the client acknowledging
+   * the gap. Further drops in the same gap only count, and the count joins the
+   * log when the gap closes: a locked phone under sustained backpressure drops
+   * tens of frames a second, and a line for each would flood a log nothing
+   * rotates.
    */
   dropNoticed: boolean;
+  /** Drops deduped behind the notice of the current gap, named when it closes. */
+  dropsSuppressed: number;
 }
 
 /**
@@ -311,6 +317,7 @@ export class SessionRegistry {
       recentCommands: [],
       throttled: false,
       dropNoticed: false,
+      dropsSuppressed: 0,
     });
     this.log(`Session ${id} opened for ${user.email} (${this.sessions.size} active)`);
 
@@ -1296,8 +1303,16 @@ export class SessionRegistry {
     scopes: { agent_id: string; conversation_id: string }[] | undefined,
   ): Promise<void> {
     // The resume is this session acknowledging the gap: a drop after it is a
-    // fresh one, and the notice may be asked again.
+    // fresh one, and the notice may be asked again. The deduped drops of the
+    // closing gap still get their count on the record here.
+    if (session.dropNoticed && session.dropsSuppressed > 0) {
+      this.log(
+        `Session ${session.id} lost ${session.dropsSuppressed} more frame(s) since the ` +
+          "resync notice before resuming",
+      );
+    }
     session.dropNoticed = false;
+    session.dropsSuppressed = 0;
     if (scopes) {
       session.scopes = new Set(scopes.map((s) => scopeKeyOf(s.agent_id, s.conversation_id)));
     }
@@ -1398,17 +1413,22 @@ export class SessionRegistry {
    * a session only ever receives its own scopes' frames, and a hole in the
    * middle therefore reads as a healthy stream while the socket keeps answering
    * pings. The honest answer is the resync verdict the client already has a
-   * path for, asked at most once per session until its next resume; the drop
-   * itself is always logged, whatever its size — LET-29's rule ends the silent
-   * loss, not just the loud ones.
+   * path for, asked at most once per session until its next resume. The first
+   * drop of a gap is logged whatever its size — LET-29's rule ends the silent
+   * loss, not just the loud ones — and every later drop is counted, so the
+   * resume reports the whole gap: a bounded trace, never a silent one, and
+   * never a line per frame on a stream that drops dozens a second.
    */
   private noteDroppedSend(session: Session, seq: number, bytes: number): void {
+    if (session.dropNoticed) {
+      session.dropsSuppressed += 1;
+      return;
+    }
+    session.dropNoticed = true;
     this.log(
       `Session ${session.id} lost a ${bytes}-byte frame (seq ${seq}) to send ` +
         "backpressure; told it to resync",
     );
-    if (session.dropNoticed) return;
-    session.dropNoticed = true;
     this.sendTo(session.socket, {
       type: "__bff_resume_result",
       from_seq: null,
