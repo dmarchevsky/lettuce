@@ -399,3 +399,48 @@ note instead of keeping a delivered look.
 
 - **WHEN** the app-server answered the request before anything dropped
 - **THEN** the row keeps its ordinary look with no note, and nothing is held back to resend
+
+### Requirement: A dropped send to a browser forces that session to resync
+
+When Bun drops a fan-out or replay write to a browser session (`socket.send()` returns `0`), the BFF
+SHALL tell that session to resync with an unsolicited
+`__bff_resume_result {resync_required: true, latest_seq}`, and SHALL log the drop whatever the frame
+size. It SHALL send the notice at most once per session until that session's next `__bff_resume`.
+Enforced in `bff/src/session/registry.ts`.
+
+#### Scenario: A dropped frame mid-turn
+
+- **WHEN** a streamed frame to a browser session is dropped by send backpressure
+- **THEN** the BFF sends that session `__bff_resume_result {resync_required: true, latest_seq}`
+- **AND** the web client enters `resyncing`, reloads the conversation from history and re-primes live
+  state, so the finished answer appears without a manual reload
+- **AND** the BFF log records the drop
+
+#### Scenario: Many drops instruct once
+
+- **WHEN** consecutive fan-out writes to one session are all dropped
+- **THEN** the BFF sends exactly one resync notice, and no further one until that session sends its
+  next `__bff_resume`
+
+#### Scenario: A healthy session is never instructed
+
+- **WHEN** every fan-out write to a session is accepted by the socket
+- **THEN** the BFF sends that session no unsolicited `__bff_resume_result`
+
+### Requirement: Returning to the foreground reconciles a working conversation
+
+When the web app returns to the foreground while the open conversation still claims to be processing,
+the web client SHALL immediately reload that conversation's history and re-prime its live state,
+rather than waiting for the socket watchdog's verdict. Enforced in `web/src/state/use-conversation.ts`.
+
+#### Scenario: A phone slept through the turn's end
+
+- **WHEN** the phone locks mid-turn, the agent finishes while the app is hidden, and the half-open
+  socket delivers nothing
+- **THEN** foregrounding reloads the transcript and the finished answer is visible within seconds,
+  not after the watchdog's 45 s silence verdict
+
+#### Scenario: Foreground while nothing is processing
+
+- **WHEN** the app is foregrounded and the open conversation does not claim to be processing
+- **THEN** no extra history reload is requested

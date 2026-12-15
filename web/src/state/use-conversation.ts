@@ -1097,6 +1097,24 @@ export function useConversation(
   // A resync means the BFF buffer could not cover the gap while we were away.
   useEffect(() => onResync(() => void loadHistory(true)), [onResync, loadHistory]);
 
+  /**
+   * Foregrounding is where a phone reveals that the transcript was left behind:
+   * a half-open socket delivers nothing, and the watchdog takes up to 45 s to
+   * call it (`web/src/lib/session-client.ts`) — a viewer with a reload button
+   * wins that race. `processing` is optimistic from the send and stale-toward
+   * "working" when frames die, so a conversation that still claims to be
+   * running gets the same reload a resync is given — which is exactly what
+   * this is. Nothing claims to be running, the foreground costs nothing.
+   */
+  useEffect(() => {
+    if (!processing) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadHistory(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [processing, loadHistory]);
+
   // The app-server came back while this conversation sat on a failed load
   // ("App-server is not connected" with nothing retrying it — the BFF socket
   // never dropped). Restart the runtime the restart killed and reload, which
