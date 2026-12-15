@@ -184,6 +184,16 @@ describe("dream run script", () => {
     expect(script).toContain("persona.md");
   });
 
+  test("the commit never stages persona; retention bounds the run dirs", () => {
+    const script = composeRunScript(AGENT);
+    // A concurrent persona edit must not ride the dream commit.
+    expect(script).toContain("git add -A -- . ':(exclude)persona.md'");
+    // Nothing else prunes dream run dirs — the script keeps a week of them.
+    expect(script).toContain("-mtime +7 -exec rm -rf {} +");
+    // Zero-padded pid: run dirs sort in time order lexically.
+    expect(script).toContain("printf '%06d' $$");
+  });
+
   test("publish commits memory files and never touches persona.md", () => {
     const memory = join(completed.memfs, AGENT, "memory");
     expect(readFileSync(join(memory, "persona.md"), "utf8")).toBe("the original persona bytes\n");

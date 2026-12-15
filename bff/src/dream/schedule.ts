@@ -34,6 +34,7 @@ export interface CronTaskRow {
   id: string;
   name?: string;
   cron?: string;
+  prompt?: string;
   conversation_id?: string;
 }
 
@@ -45,6 +46,12 @@ export interface DreamScheduleDeps {
   newRequestId: () => string;
 }
 
+/**
+ * The agent's dream task, however it is currently named. The primary anchor is
+ * the fixed script path inside the task's prompt — a rename of the agent (and
+ * so of the display-name task title) never orphans the schedule. The name still
+ * matches too, for rows a caller lists without their prompt.
+ */
 async function listDreamTasks(
   deps: DreamScheduleDeps,
   agentId: string,
@@ -55,8 +62,13 @@ async function listDreamTasks(
     request_id: `bff-dream-cron-list-${deps.newRequestId()}`,
     agent_id: agentId,
   });
+  const marker = `/dream/${agentId}/run.sh`;
   const tasks = Array.isArray(list.tasks) ? (list.tasks as CronTaskRow[]) : [];
-  return tasks.filter((task) => task && task.name === taskName);
+  return tasks.filter(
+    (task) =>
+      !!task &&
+      (task.name === taskName || (typeof task.prompt === "string" && task.prompt.includes(marker))),
+  );
 }
 
 /** Read which schedule mode an agent's dream task (if any) carries. */

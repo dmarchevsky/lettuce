@@ -77,7 +77,8 @@ CARRIER="\${1:-manual}"
 MAX_SESSIONS="\${DREAM_MAX_SESSIONS:-50}"
 
 DIR="$ROOT/dream/$AGENT_ID"
-RUN="$DIR/runs/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+# The pid is zero-padded so run directories sort in time order lexically.
+RUN="$DIR/runs/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%06d' $$)"
 DREAM_LOG="$RUN/dream.log"
 
 json_clean() { printf '%s' "$1" | tr -d '"\\\\'; }
@@ -113,6 +114,9 @@ fail() {
 mkdir -p "$DIR" "$RUN"
 exec 9>"$DIR/lock" || fail "cannot open the agent lock"
 flock -n 9 || { write_result busy 0 0; echo "RESULT: busy - a dream run is already active for this agent"; exit 0; }
+# Retention: these run dirs are outside the task-log scanner's pattern (not
+# letta-background-*), so nothing else prunes them. A week of evidence is kept.
+find "$DIR/runs" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
 FINISHED=""
 trap 'if [ -z "$FINISHED" ]; then fail "dream run stopped before it finished"; fi' EXIT
 
@@ -163,7 +167,9 @@ DST="$MEMFS/$AGENT_ID/memory"
   || fail "publishing the memory files failed"
 
 cd "$DST" || fail "cannot enter the memory repository"
-git add -A || fail "git add failed in the memory repository"
+# persona.md is never staged, even as a working-tree change: identity is not
+# consolidated memory, and a concurrent persona edit must not ride the dream commit.
+git add -A -- . ':(exclude)persona.md' || fail "git add failed in the memory repository"
 FILES="$(git diff --cached --name-only | grep -c . || true)"
 if [ "\${FILES:-0}" -gt 0 ]; then
   git -c user.name="lettuce-dream" -c user.email="dream@lettuce.local" \\

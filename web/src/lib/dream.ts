@@ -18,6 +18,8 @@ export interface DreamStatus {
     filesCommitted: number;
     at: string | null;
     carrier: "manual" | "auto";
+    /** The script's own failure reason, on a failed run. */
+    error?: string;
   } | null;
   schedule: DreamSchedule;
 }

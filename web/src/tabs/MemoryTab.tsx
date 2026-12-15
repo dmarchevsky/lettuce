@@ -514,8 +514,8 @@ export function MemoryTab({ session, agentId }: Props) {
       ) : dream?.state === "failed" || dream?.state === "stopped" ? (
         <p className="warning small" role="alert">
           <span>
-            Dream {dream.state} — the run stopped before writing memory. Its log is under{" "}
-            {dreamLogWhere}.
+            Dream {dream.state} — {dream.outcome?.error || "the run stopped before writing memory"}.
+            Its log is under {dreamLogWhere}.
           </span>
         </p>
       ) : null}

@@ -195,3 +195,29 @@ test("Auto dream sheet shows and applies the current mode", async () => {
     restore();
   }
 });
+
+test("a failed dream puts its reason on the status line", async () => {
+  const restore = stubFetch((url, init) => {
+    if (url.endsWith("/api/agents/agent-01/dream") && init?.method !== "POST") {
+      return {
+        state: "failed",
+        outcome: {
+          conversations: 0,
+          filesCommitted: 0,
+          at: null,
+          carrier: "manual",
+          error: "letta dream failed: out of context",
+        },
+        schedule: "off",
+      };
+    }
+    return undefined;
+  });
+  try {
+    const handle = await mount(<MemoryTab session={dreamSession({})} agentId="agent-01" />);
+    await settle();
+    expect(handle.el.textContent).toContain("Dream failed — letta dream failed: out of context");
+  } finally {
+    restore();
+  }
+});

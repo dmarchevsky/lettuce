@@ -84,7 +84,7 @@ describe("dream status", () => {
       outcome: {
         conversations: 0,
         filesCommitted: 0,
-        at: "20260102T040000Z-12",
+        at: "2026-01-02T04:00:00Z",
         carrier: "auto",
         error: "letta dream failed: out of context",
       },
@@ -112,5 +112,38 @@ describe("dream status", () => {
       lockProbe: async () => false,
     });
     expect(await fresh.status("agent-A")).toEqual({ state: "idle", schedule: "off" });
+  });
+
+  test("a busy start never masks the finished run's outcome", async () => {
+    // The scheduled firing met the manual run and refused (busy); the manual
+    // run's own record is older by name but is the only finished truth.
+    const root = join(suite, "busy-masks");
+    fixtureRun(root, "agent-A", "20260101T040000Z-000011", {
+      carrier: "manual",
+      status: "completed",
+      conversations: 7,
+      files_committed: 4,
+    });
+    fixtureRun(root, "agent-A", "20260102T040000Z-000012", {
+      carrier: "auto",
+      status: "busy",
+      conversations: 0,
+      files_committed: 0,
+    });
+    const service = createDreamService({
+      root,
+      request: fakeUpstream({ name: "Aria" }),
+      lockProbe: async () => false,
+    });
+    expect(await service.status("agent-A")).toEqual({
+      state: "completed",
+      outcome: {
+        conversations: 7,
+        filesCommitted: 4,
+        at: "2026-01-01T04:00:00Z",
+        carrier: "manual",
+      },
+      schedule: "off",
+    });
   });
 });

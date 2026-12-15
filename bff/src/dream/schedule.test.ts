@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dreamTaskName, setDreamSchedule } from "./schedule.ts";
+import { dreamTaskName, readScheduleMode, setDreamSchedule } from "./schedule.ts";
 
 interface Sent {
   type: string;
@@ -71,5 +71,24 @@ describe("dream schedule", () => {
     const update = again.sent.find((c) => c.type === "cron_update");
     expect(update).toMatchObject({ task_id: "task_7", cron: "0 4 * * *", recurring: true });
     expect(again.sent.some((c) => c.type === "cron_add")).toBe(false);
+  });
+
+  test("a renamed agent's task is still found by the script path in its prompt", async () => {
+    // The display name in the task title is cosmetic; the prompt is the anchor.
+    const up = fakeUpstream([
+      {
+        id: "task_9",
+        name: "Lettuce dream — Old Name",
+        cron: "0 4 * * *",
+        prompt:
+          "With the Bash tool, run exactly `sh /var/lettuce/task-logs/dream/agent-A/run.sh auto`.",
+      },
+    ]);
+    const deps = { request: up.request, newRequestId: () => "1" };
+    expect(await readScheduleMode(deps, "agent-A", "Aria")).toBe("daily");
+
+    await setDreamSchedule(deps, { ...base, mode: "off" });
+    expect(up.sent.find((c) => c.type === "cron_delete")).toMatchObject({ task_id: "task_9" });
+    expect(up.sent.some((c) => c.type === "cron_add")).toBe(false);
   });
 });

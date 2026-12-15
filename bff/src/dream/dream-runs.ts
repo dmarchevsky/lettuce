@@ -30,8 +30,8 @@ export type DreamState = "idle" | "running" | "completed" | "failed" | "stopped"
 export interface DreamOutcome {
   conversations: number;
   filesCommitted: number;
-  /** The run directory's UTC stamp — where `result.json` lives. */
-  at: string;
+  /** The run directory's UTC stamp as ISO 8601; null when the name is unparseable. */
+  at: string | null;
   carrier: string;
   error?: string;
 }
@@ -89,8 +89,18 @@ interface ResultRecord {
   error?: string;
 }
 
+/** The run-directory stamp (`20260102T040000Z-12`) as an ISO date, or null. */
+function runStampIso(runDir: string): string | null {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(runDir);
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null;
+}
+
 /** Newest `runs/<utc>-<pid>/result.json` under the agent's dream dir, if any. */
-async function newestResult(root: string, agentId: string): Promise<ResultRecord | null> {
+async function newestResult(
+  root: string,
+  agentId: string,
+  options: { skipBusy?: boolean } = {},
+): Promise<ResultRecord | null> {
   const runsDir = join(dreamDir(root, agentId), "runs");
   let names: string[];
   try {
@@ -113,6 +123,7 @@ async function newestResult(root: string, agentId: string): Promise<ResultRecord
         error?: unknown;
       };
       if (typeof raw?.status !== "string") continue;
+      if (options.skipBusy && raw.status === "busy") continue;
       return {
         runDir: runName,
         carrier: typeof raw.carrier === "string" ? raw.carrier : "manual",
@@ -179,17 +190,21 @@ export function createDreamService(deps: DreamServiceDeps): DreamService {
 
     async status(agentId) {
       if (!isAgentId(agentId)) throw new Error("Not an agent id");
-      const [held, result] = await Promise.all([
+      const [held, latest] = await Promise.all([
         lockHeld(lockPath(agentId)),
         newestResult(deps.root, agentId),
       ]);
+      // A `busy` record is a refused start, never an outcome: the newest run that
+      // actually finished is the truth the status line reports (spec R5).
+      const result =
+        latest && latest.status !== "busy"
+          ? latest
+          : await newestResult(deps.root, agentId, { skipBusy: true });
       let state: DreamState = "idle";
       if (held) state = "running";
       else if (result) {
         state =
-          result.status === "completed" || result.status === "busy" || result.status === "stopped"
-            ? result.status
-            : "failed";
+          result.status === "completed" || result.status === "failed" ? result.status : "stopped";
       }
       let schedule: DreamScheduleRead = "off";
       try {
@@ -204,7 +219,7 @@ export function createDreamService(deps: DreamServiceDeps): DreamService {
         ? {
             conversations: result.conversations,
             filesCommitted: result.filesCommitted,
-            at: result.runDir,
+            at: runStampIso(result.runDir),
             carrier: result.carrier,
             ...(result.error ? { error: result.error } : {}),
           }
