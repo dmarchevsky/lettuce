@@ -281,3 +281,19 @@ numbers, and a fingertip floor is never a style choice.
 
 - **WHEN** the touch restore block is read, and the phone is measured at 390px
 - **THEN** `--control-h` and `--menu-row-h` restore to 40 and 44 there, and `ui-check`'s existing ≥44px composer assertion still passes
+
+### Requirement: A status tag can warn
+
+The tag vocabulary SHALL carry a warn tone: `.tag.warn` paints text and border from `--warn`,
+beside `.ok-tag` and `.bad`, for a state that is neither success nor failure. The catalog's
+status specimen SHALL show it.
+
+#### Scenario: A state that is neither ok nor bad
+
+- **WHEN** the Runs list shows a partial subagent run
+- **THEN** its chip carries the warn tone — amber, not green and not red
+
+#### Scenario: The catalog shows the tone
+
+- **WHEN** the catalog's "Status: tags and lights" specimen renders
+- **THEN** a warn tag appears beside the ok, running and bad specimens
