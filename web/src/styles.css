@@ -1456,6 +1456,13 @@ nav.rail.rail-collapsed {
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
+/* Neither success nor failure: amber is this app's "unresolved outcome" tone
+   (the delivery note paints with --warn the same way). A turn-capped subagent
+   run reads Partial here — green would lie, red would lie the other way. */
+.tag.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
 /* A live remote-pi run reads blue — the app's doing-something colour — where
    grey used to make `Running` look disabled. */
 .tag.running {

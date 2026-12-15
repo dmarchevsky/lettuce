@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readTaskRunEntries } from "./task-runs.ts";
+import { readTaskRunEntries, TASK_STATUS_LABELS, TASK_STATUS_TONES } from "./task-runs.ts";
 
 /** A record the way the event log writes it: `seq` and `at` first, then the type's fields. */
 const record = (seq: number, fields: Record<string, unknown>) => ({ seq, at: "t", ...fields });
@@ -110,4 +110,12 @@ test("an oversized record says how big it was", () => {
   expect(notice?.kind).toBe("notice");
   expect(notice?.kind === "notice" && notice.text).toContain("3.0 MB");
   expect(notice?.kind === "notice" && notice.text).toContain("tool_result");
+});
+
+test("partial has its own label and tone", () => {
+  // A turn-capped worker closes its log like a success; only the BFF's read of
+  // the result header tells them apart, and the chip must not paper over it.
+  expect(TASK_STATUS_LABELS.partial).toBe("Partial");
+  expect(TASK_STATUS_TONES.partial).toBe(" warn");
+  expect(TASK_STATUS_TONES.partial).not.toBe(TASK_STATUS_TONES.completed);
 });

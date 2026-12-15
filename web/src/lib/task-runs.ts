@@ -13,7 +13,7 @@
 
 import { formatBytes } from "./download.ts";
 
-export type TaskRunStatus = "running" | "completed" | "failed" | "stopped";
+export type TaskRunStatus = "running" | "completed" | "partial" | "failed" | "stopped";
 export type TaskRunKind = "codex" | "claude-code" | "subagent";
 
 export interface TaskRunSummary {
@@ -36,11 +36,14 @@ export interface TaskRunSummary {
  * The status chip's labels, worded for what the file proves. `stopped` is not
  * "completed": a log that merely stopped writing says nothing about how the run
  * ended, and the tone says so (`runs/task-logs.ts` reads upstream's closing line
- * for the two cases that do have evidence).
+ * for the two cases that do have evidence). `partial` is upstream's third ending:
+ * a capped worker closes the log like a success but says `subagent_status=partial`
+ * in its result header, which the BFF reads and mirrors here.
  */
 export const TASK_STATUS_LABELS: Record<TaskRunStatus, string> = {
   running: "Running",
   completed: "Completed",
+  partial: "Partial",
   failed: "Failed",
   stopped: "Stopped",
 };
@@ -48,6 +51,7 @@ export const TASK_STATUS_LABELS: Record<TaskRunStatus, string> = {
 export const TASK_STATUS_TONES: Record<TaskRunStatus, string> = {
   running: "",
   completed: " ok-tag",
+  partial: " warn",
   failed: " bad",
   stopped: " muted",
 };
