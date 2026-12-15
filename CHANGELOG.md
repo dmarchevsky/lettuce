@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.63.0-letta_0.34.101] - 2026-12-15
+
+### Changed
+- **letta-code 0.34.98 → 0.34.101.** A shell command that would wipe a critical place — `/`, a home directory, a mounted volume root — is now denied even with permissions wide open; this guard ships on, and its only opt-out is an operator compose edit. A subagent that reaches its turn cap now reports its partial results instead of failing silently; the Tasks pane still lists the run, and it still reads Completed. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
+
 ## [v0.62.3-letta_0.34.98] - 2026-12-14
 
 ### Fixed
