@@ -212,6 +212,28 @@ test("a result header marked partial makes the run partial", async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+test("a final report past the tail window hides the header", async () => {
+  // The bounded read is a promise, not an optimization: a capped run whose final
+  // report is longer than RESULT_TAIL_BYTES leaves the header off the read, and
+  // the run reads Completed — what the tail cannot reach, this reader does not
+  // claim. A whole-file scan or a widened window would silently change the spec.
+  const root = scratchRoot();
+  const longReport = "x".repeat(70 * 1024);
+  writePair(root, "task_long", {
+    description: "Capped with a long report",
+    subagentType: "explore",
+    raw:
+      startBlock("Capped with a long report", "explore") +
+      "subagent_type=explore subagent_id=sa_1 subagent_status=partial agent_id=agent_1 conversation_id=conv_1\n\n" +
+      longReport +
+      "\n\n" +
+      COMPLETED,
+  });
+  const list = await listTaskRuns(fsTaskLogIo, root, { now: NOW });
+  expect(list.runs[0]?.status).toBe("completed");
+  rmSync(root, { recursive: true, force: true });
+});
+
 test("a quoted partial header without a closing line is not a partial run", async () => {
   const root = scratchRoot();
   // A run whose job is reading task logs can print a whole partial header line
