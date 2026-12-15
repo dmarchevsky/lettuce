@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.62.3-letta_0.34.98] - 2026-12-14
+
+### Fixed
+- **A finished turn reaches an open tab without a manual reload**: a phone that slept or lagged through a long turn catches up on its own — the BFF notices a frame it could not deliver and tells that tab to refetch, and returning to the app while a turn still claims to run re-reads the conversation.
+
 ## [v0.62.2-letta_0.34.98] - 2026-12-14
 
 ### Fixed
