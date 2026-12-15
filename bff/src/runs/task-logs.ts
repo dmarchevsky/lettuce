@@ -84,8 +84,24 @@ const MAX_LINE_BYTES = 2 * 1024 * 1024;
 const OVERSIZED_PREVIEW_BYTES = 4 * 1024;
 /** A file touched this recently is still producing events, so the run is live. */
 const RUNNING_WINDOW_MS = 5 * 60 * 1000;
-/** How much of the readable log's tail carries its closing line, if it has one. */
-const LOG_TAIL_BYTES = 4 * 1024;
+/**
+ * How much of the readable log's tail the status is judged from. It carries two
+ * pieces of evidence: upstream's closing line (any window reaches it), and — for
+ * a run it closed with `[Task completed]` — the result-header line written
+ * before the final report (`writeTaskTranscriptResult` appends header, report,
+ * closing line). The window therefore covers the report: a final report longer
+ * than it hides the header, and the run then reads Completed — what the bounded
+ * tail cannot reach, this reader does not claim.
+ */
+const RESULT_TAIL_BYTES = 64 * 1024;
+/**
+ * Upstream's result-header line for a turn-capped run (`buildTaskResultHeader`,
+ * called with `partial` in `task.ts`). A partial result carries `success: true`
+ * (`subagent-stream.ts`), so the log closes `[Task completed]` and the header
+ * line is the only thing that says the worker stopped mid-task at its turn cap.
+ * Anchored on upstream's exact field order, so a casual mention does not count.
+ */
+const PARTIAL_HEADER_RE = /^subagent_type=\S+ subagent_id=\S+ subagent_status=partial(\s|$)/;
 /** Candidates considered per listing, newest first — the run tree is unbounded. */
 const MAX_CANDIDATES = 500;
 /** Start blocks read per page, on top of `limit`, so one page stays one page. */
@@ -96,9 +112,12 @@ export type TaskRunKind = "codex" | "claude-code" | "subagent";
  * What the file proves about how a run ended. `stopped` is its own answer on
  * purpose: a log that simply stopped writing proves the run stopped, not that it
  * failed, and upstream's own `[Task completed]` / `[Task failed]` closing lines
- * are the only evidence either way.
+ * are the only evidence either way. `partial` is the third ending upstream
+ * distinguishes and the closing line cannot: a turn-capped run ends with
+ * `subagent_status=partial` in its result header while still closing
+ * `[Task completed]`.
  */
-export type TaskRunStatus = "running" | "completed" | "failed" | "stopped";
+export type TaskRunStatus = "running" | "completed" | "partial" | "failed" | "stopped";
 
 /** What the Runs row states: what the file proves, not what the process knew. */
 export interface TaskRunSummary {
@@ -875,9 +894,16 @@ async function summarizeCandidate(
  * still writing is running and a run that stopped writing is **stopped**: calling
  * that "completed" would tell the operator a crashed or killed run succeeded,
  * which is a claim the file never makes.
+ *
+ * A `[Task completed]` ending gets one more look in the same window: the run's
+ * result-header line. A turn-capped subagent ends `success: true,
+ * partial: true`, so its log closes completed and only the header's
+ * `subagent_status=partial` says the worker stopped mid-task. The header
+ * counts only beside the closing line — on its own it proves nothing, since a
+ * run reading task logs can print one.
  */
 async function statusOf(io: TaskLogIo, candidate: Candidate, now: Date): Promise<TaskRunStatus> {
-  const tail = await io.readTail(candidate.logPath, LOG_TAIL_BYTES);
+  const tail = await io.readTail(candidate.logPath, RESULT_TAIL_BYTES);
   if (tail) {
     // Upstream closes a finished run with its own line — `[Task completed]` or
     // `[Task failed]` — as the file's last line. Matched exactly and only there:
@@ -890,7 +916,12 @@ async function statusOf(io: TaskLogIo, candidate: Candidate, now: Date): Promise
       if (raw === undefined) continue;
       const line = raw.trim();
       if (!line) continue;
-      if (line === "[Task completed]") return "completed";
+      if (line === "[Task completed]") {
+        for (const windowLine of lines) {
+          if (PARTIAL_HEADER_RE.test(windowLine)) return "partial";
+        }
+        return "completed";
+      }
       if (line === "[Task failed]") return "failed";
       break;
     }
