@@ -105,6 +105,17 @@ throttled, and a false verdict would drop a working link; foregrounding pings at
 does close, `rejectAllPending` answers every pending request `delivery_uncertain` — an unknown is a verdict,
 not silence — while a plain timeout keeps no code, because a slow answer is not a lost one.
 
+**A dropped delivery is a resync, never a silent hole.** Bun returns `0` from a `send` it discards for a
+browser that is not keeping up, and the client cannot notice: the sequence is global and a session sees
+only its own scopes' frames, so a hole reads as a healthy stream while pings keep answering. The BFF
+treats a `0` from a fan-out or replay write as that session's loss and answers with the one verdict the
+client already acts on — an unsolicited `__bff_resume_result {resync_required: true}` — once per gap,
+re-armed by that session's next `__bff_resume`; the first drop of a gap logs and later ones count, so
+the resume reports the whole gap (a locked phone would else print tens of lines a second). Beside it,
+foregrounding a web app that still claims to be processing reloads the open conversation once
+(`use-conversation.ts`): a half-open socket waits up to 45 s for the watchdog's verdict, and a person
+with a reload button wins that race.
+
 **A held text message outlives its echo.** `web/src/lib/send-outbox.ts` keeps `unsent` / `uncertain` sends
 per conversation in `sessionStorage` and restores them after a reload, reconciled against loaded history by
 `otid` (a web send's record carries our `client_message_id` there — not a `client_message_id` field, which
