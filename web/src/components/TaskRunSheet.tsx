@@ -204,6 +204,12 @@ export function TaskRunSheet({ run, onClose }: Props) {
       status={status}
     >
       <p className="muted small">{facts.join(" · ")}</p>
+      {run.status === "partial" ? (
+        // The transcript opens like any other; this is the one line that says why
+        // the last words may not be the whole answer. Upstream's own receipt to the
+        // parent says the same ("Partial result. Maximum turns reached.").
+        <p className="muted small">Stopped at its turn limit — this report may be incomplete.</p>
+      ) : null}
       <div className="subagent-run">
         {firstAfter > 0 && !error ? (
           <button

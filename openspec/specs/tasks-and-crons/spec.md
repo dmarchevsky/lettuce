@@ -261,19 +261,29 @@ capacity SHALL be reported to the conversation that hit it, naming what is runni
 - **WHEN** a cron turn starts background work while a browser conversation is busy with its own
 - **THEN** the cron turn's background command starts normally
 
-### Requirement: A capped subagent run reads as Completed
+### Requirement: A capped subagent run reads as Partial
 
-A subagent that reaches its turn cap ends with partial results: upstream records `success: true,
-partial: true`, writes `subagent_status=partial` into the result header, and still closes the readable
-log with `[Task completed]`. The Tasks pane SHALL list the run with its Completed chip and SHALL open
-its transcript without error. Surfacing `partial` as its own chip is not required here.
+A subagent that reaches its turn cap ends with partial results: upstream records
+`success: true, partial: true`, writes `subagent_status=partial` into the result header, and
+still closes the readable log with `[Task completed]`. The BFF's file-proved status SHALL report
+`partial` from a bounded tail read of that header, and only when the log closes
+`[Task completed]`. Such a run SHALL read as Partial in the Runs list and its transcript sheet.
 
-#### Scenario: A capped run keeps the list honest
+#### Scenario: A capped run reads as Partial
 
 - **WHEN** a subagent's run ends at its turn cap with partial results
-- **THEN** the run appears in the Tasks run list with the Completed chip, and its transcript opens
+- **THEN** its row in the Runs list carries the Partial chip, its sheet's fact line names the
+  state and says the run stopped at its turn limit, and the transcript opens like any other
 
-#### Scenario: The run list loads on the new release
+#### Scenario: A quoted header is not a capped run
 
-- **WHEN** the operator opens the Tasks tab on the flow's review instance
-- **THEN** the run list loads without error on the pinned release
+- **WHEN** a run prints a `subagent_status=partial` header line inside its own output and its
+  log carries no closing line
+- **THEN** the listing still reads it running or stopped — the header counts only beside
+  upstream's closing line, never on its own
+
+#### Scenario: The header can fall outside the read
+
+- **WHEN** a capped run's final report is longer than the bounded tail read, so the header line
+  is off it
+- **THEN** the run reads Completed — what the tail cannot reach, this reader does not claim

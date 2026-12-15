@@ -181,6 +181,73 @@ test("a run whose log only stopped is stopped, and a failed one is failed", asyn
   rmSync(root, { recursive: true, force: true });
 });
 
+test("a result header marked partial makes the run partial", async () => {
+  const root = scratchRoot();
+  // Upstream ends a turn-capped subagent with `success: true, partial: true`,
+  // so the log closes `[Task completed]` and only the result-header line written
+  // before the report says the worker stopped mid-task (task.ts, task-transcript.ts).
+  writePair(root, "task_partial", {
+    description: "Research day trips",
+    subagentType: "explore",
+    raw:
+      startBlock("Research day trips", "explore") +
+      "searching\n\nsubagent_type=explore subagent_id=sa_1 subagent_status=partial agent_id=agent_1 conversation_id=conv_1\n\ntwo found, third still open\n\n" +
+      COMPLETED,
+  });
+  // The same shape with a plain success header stays Completed: the header line
+  // distinguishes partial from finished, nothing else.
+  writePair(root, "task_success", {
+    description: "Research markets",
+    subagentType: "explore",
+    raw:
+      startBlock("Research markets", "explore") +
+      "searching\n\nsubagent_type=explore subagent_id=sa_2 subagent_status=success agent_id=agent_1 conversation_id=conv_2\n\nall found\n\n" +
+      COMPLETED,
+  });
+
+  const list = await listTaskRuns(fsTaskLogIo, root, { now: NOW });
+  const byTask = Object.fromEntries(list.runs.map((run) => [run.taskId, run.status]));
+  expect(byTask.task_partial).toBe("partial");
+  expect(byTask.task_success).toBe("completed");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a final report past the tail window hides the header", async () => {
+  // The bounded read is a promise, not an optimization: a capped run whose final
+  // report is longer than RESULT_TAIL_BYTES leaves the header off the read, and
+  // the run reads Completed — what the tail cannot reach, this reader does not
+  // claim. A whole-file scan or a widened window would silently change the spec.
+  const root = scratchRoot();
+  const longReport = "x".repeat(70 * 1024);
+  writePair(root, "task_long", {
+    description: "Capped with a long report",
+    subagentType: "explore",
+    raw:
+      startBlock("Capped with a long report", "explore") +
+      "subagent_type=explore subagent_id=sa_1 subagent_status=partial agent_id=agent_1 conversation_id=conv_1\n\n" +
+      longReport +
+      "\n\n" +
+      COMPLETED,
+  });
+  const list = await listTaskRuns(fsTaskLogIo, root, { now: NOW });
+  expect(list.runs[0]?.status).toBe("completed");
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a quoted partial header without a closing line is not a partial run", async () => {
+  const root = scratchRoot();
+  // A run whose job is reading task logs can print a whole partial header line
+  // and then die. The header counts only beside the closing line — on its own
+  // it proves nothing, exactly like a quoted `[Task completed]`.
+  writePair(root, "task_1", {
+    raw: `${startBlock("Read a capped run's log", "general-purpose")}it prints: subagent_type=explore subagent_id=sa_x subagent_status=partial agent_id=a conversation_id=c\ntrailing progress line\n`,
+    mtimeSeconds: (NOW.getTime() - 2 * DAY) / 1000,
+  });
+  const list = await listTaskRuns(fsTaskLogIo, root, { now: NOW });
+  expect(list.runs[0]?.status).toBe("stopped");
+  rmSync(root, { recursive: true, force: true });
+});
+
 test("two same-named runs in two directories are two rows, each with its own transcript", async () => {
   const root = scratchRoot();
   // The collision the per-process directory exists to make impossible: upstream
