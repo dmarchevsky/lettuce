@@ -188,6 +188,8 @@ describe("dream run script", () => {
     const script = composeRunScript(AGENT);
     // A concurrent persona edit must not ride the dream commit.
     expect(script).toContain("git add -A -- . ':(exclude)persona.md'");
+    // The failure reason reaches the pane line, so it is bounded.
+    expect(script).toContain("cut -c1-200");
     // Nothing else prunes dream run dirs — the script keeps a week of them.
     expect(script).toContain("-mtime +7 -exec rm -rf {} +");
     // Zero-padded pid: run dirs sort in time order lexically.
@@ -209,6 +211,21 @@ describe("dream run script", () => {
       conversations: 2,
       files_committed: 3,
     });
+  });
+
+  test("an edited persona.md stays out of the commit and dirty for its owner", async () => {
+    // The behavior proof behind the pathspec: persona dirty when the dream runs.
+    const dirs = freshDirs("dirty-persona");
+    const memory = join(dirs.memfs, AGENT, "memory");
+    writeFileSync(join(memory, "persona.md"), "an edit someone else owns\n");
+    const run = await runScript(dirs);
+    expect(run.stdout).toContain("RESULT: completed");
+    expect(readFileSync(join(memory, "persona.md"), "utf8")).toBe("an edit someone else owns\n");
+    const committed = git(["-C", memory, "show", "--name-only", "--format=", "HEAD"]);
+    expect(committed).toContain("facts.md");
+    expect(committed).not.toContain("persona.md");
+    // Only that edit is left dirty — nothing else rode the dream commit.
+    expect(git(["-C", memory, "status", "--porcelain"]).trimEnd()).toBe(" M persona.md");
   });
 
   test("a second concurrent script run exits busy", async () => {

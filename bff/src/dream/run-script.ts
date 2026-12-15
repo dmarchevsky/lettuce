@@ -103,6 +103,9 @@ fail() {
     last_line="$(tail -n 1 "$DREAM_LOG" | tr -d '\\n')"
     [ -n "$last_line" ] && reason="$reason: $last_line"
   fi
+  # The stream-json log's last line can be a huge JSON event; the pane line
+  # carries a reason, not a blob.
+  reason="$(printf '%s' "$reason" | cut -c1-200)"
   write_result failed 0 0 "$reason"
   echo "RESULT: failed - $reason"
   exit 1
