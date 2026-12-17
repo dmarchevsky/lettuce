@@ -21,8 +21,9 @@ memory, your skills or a conversation with the user — the worker has none of t
 
 ## Launching
 
-Use your **Handoff** tool with `harness: "claude-code"`, `fork_context: false`, a short
-`description`, and a `prompt` that stands alone. Say which directory and files, what "done" means
+Use your **Handoff** tool with `harness: "claude-code"`, `fork_context: false`, a `title` (a short
+label, at most 100 characters — upstream refuses a launch without one), and a `task` that stands alone.
+Say which directory and files, what "done" means
 (e.g. "tests pass"), and what to report back. `fork_context: false` matters: a Handoff defaults to
 inheriting this conversation's context, which is the opposite of a self-contained job and just spends
 the worker's window on your chat. `Handoff` is the tool for any coding CLI; `Agent` is for a local
