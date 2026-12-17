@@ -99,7 +99,7 @@ a licence: answer where you were asked, and start a new conversation only when t
 - **One hand-off per job.** Fanning one question out to several agents multiplies the cost and returns several
   answers. If a job needs two specialists, chain them: wait for the first report, then send the second.
 - The specialist runs with **its** tools and **its** model, not yours. It cannot see this conversation, your
-  memory, or the files you have open — the prompt is all it gets.
+  memory, or the files you have open — the task is all it gets.
 - Your own step limit applies to your turn, not to the specialist's, so a long job is exactly what a hand-off is
   for.
 - If your user asks you to stop it, `TaskStop` the task from the launch receipt and tell them it is stopped.

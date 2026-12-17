@@ -33,7 +33,7 @@ spelling (`Task`/`Agent` with `subagent_type: "claude-code"`) is gone and upstre
 - It always runs in the background; its result arrives later as a task notification.
 - A worker inherits your per-agent MCP list, and in this install that list is empty — the shared
   servers live behind a wrapper script instead. So if it needs web search or another shared MCP
-  server, say so in the prompt and give it the wrapper:
+  server, say so in the task and give it the wrapper:
   `sh /root/.letta/skills/mcp-servers/scripts/mcp.sh` (see the `mcp-servers` skill for its
   commands). It runs in the same container, so it can call it. `Handoff`'s `mcp` argument only opts
   out of, or narrows, what you already inherit; it cannot grant a server you do not have.
