@@ -5,7 +5,10 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.64.0-letta_0.34.103] - 2026-12-17
+
 ### Changed
+- **letta-code 0.34.101 → 0.34.103.** A background worker now says so while it works: a long Codex, Claude or subagent run posts a mid-run progress note into the conversation instead of staying silent until its final notification, and every delegation carries a short job title the chat's work line and the tool row show. A coding-worker command can also be denied by an organization command policy — this install sets none, so nothing changes there. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 - **A turn-capped subagent reads Partial, not Completed.** A worker that stopped at its max-turn limit closed its log like a success, so the run history called it finished and its half report read as the whole answer. The Runs list now marks such a run with an amber **Partial** chip, and its transcript sheet says it stopped at its turn limit — the report may be incomplete.
 
 ## [v0.63.0-letta_0.34.101] - 2026-12-15
