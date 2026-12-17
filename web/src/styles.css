@@ -3652,6 +3652,15 @@ p.warning code,
   border-color: var(--accent);
   color: var(--text);
 }
+/* The Memory bar's verbs and its view switch are one cluster: in a wrapping bar
+   they move to the next row together, never split mid-group, and the cluster's
+   own rhythm is the chips' gap, so the links read as part of the switch row. */
+.pane-bar .bar-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1_5);
+  flex-shrink: 0;
+}
 /* At phone width the Agent tab's five chips must share one row: at the desktop
    padding "Memory" got a row to itself and took 40px off the tallest form in the
    app. Same squeeze `.tabs` already uses for six tab names at 390. */
