@@ -53,6 +53,7 @@ test("a row whose entry carries no size shows no size", async () => {
 
 interface Recorder {
   launch?: Record<string, unknown>;
+  create?: Record<string, unknown>;
 }
 
 function dreamSession(recorder: Recorder): SessionApi {
@@ -74,7 +75,17 @@ function dreamSession(recorder: Recorder): SessionApi {
           memfs_enabled: true,
         };
       }
-      if (type === "conversation_create") return { conversation: { id: "local-conv-9" } };
+      if (type === "conversation_create") {
+        // The app's shape: the id rides inside `body`. Flat, upstream never
+        // answers — the stub refuses it so the launch test stays load-bearing.
+        recorder.create = { ...(payload ?? {}) };
+        const body = (payload as { body?: { agent_id?: string } } | undefined)?.body;
+        return body?.agent_id ? { conversation: { id: "local-conv-9" } } : {};
+      }
+      if (type === "conversation_update") {
+        const body = (payload as { body?: { summary?: string } } | undefined)?.body;
+        return body?.summary ? { success: true } : {};
+      }
       if (type === "launch_subagent") {
         recorder.launch = { ...(payload ?? {}) };
         return { success: true };
@@ -133,6 +144,9 @@ test("offers Run dream when memory is enabled", async () => {
     await settle();
     const launch = recorder.launch as { args?: { description?: string } } | undefined;
     expect(launch?.args?.description).toBe("Lettuce dream — Ada");
+    // The command shape the running app needs: the agent id inside `body`.
+    const create = recorder.create as { body?: { agent_id?: string } } | undefined;
+    expect(create?.body?.agent_id).toBe("agent-01");
     expect(handle.el.textContent).toContain("Dream running");
     // R4 in the UI's own shape: while a run is active the verb is not offered.
     expect(handle.button("Run dream")).toBeNull();

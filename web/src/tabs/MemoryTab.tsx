@@ -188,12 +188,13 @@ export function MemoryTab({ session, agentId }: Props) {
       const prepared = await prepareDreamRun(agentId);
       const created = await session.request<{ conversation?: { id?: string } }>(
         "conversation_create",
-        { agent_id: agentId },
+        // The app's one shape for this command: the id rides inside `body`.
+        // Flat here, upstream never answers and the request times out.
+        { body: { agent_id: agentId } },
       );
       const conversationId = created?.conversation?.id;
       if (!conversationId) throw new Error("could not start the run conversation");
       await session.request("conversation_update", {
-        agent_id: agentId,
         conversation_id: conversationId,
         body: { summary: prepared.description },
       });
@@ -450,38 +451,44 @@ export function MemoryTab({ session, agentId }: Props) {
           </>
         ) : null}
         <span className="spacer" />
-        {memfs === true && !dreamRunning ? (
-          <button
-            type="button"
-            className="link"
-            disabled={dreamBusy}
-            onClick={() => void startDream()}
-          >
-            {dreamBusy ? "Starting…" : "Run dream"}
-          </button>
-        ) : null}
-        {memfs === true ? (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setAutoError(null);
-              setAutoOpen(true);
-            }}
-          >
-            {autoLabel}
-          </button>
-        ) : null}
-        {hasMemory ? (
-          <Segmented
-            label="Memory view"
-            value={view}
-            options={[
-              { value: "tree", label: "Tree" },
-              { value: "graph", label: "Graph" },
-            ]}
-            onChange={switchView}
-          />
+        {memfs === true || hasMemory ? (
+          // The dream verbs and the view switch are one cluster: in a wrapping
+          // bar they move to the next row together, never split mid-group.
+          <span className="bar-cluster">
+            {memfs === true && !dreamRunning ? (
+              <button
+                type="button"
+                className="link"
+                disabled={dreamBusy}
+                onClick={() => void startDream()}
+              >
+                {dreamBusy ? "Starting…" : "Run dream"}
+              </button>
+            ) : null}
+            {memfs === true ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setAutoError(null);
+                  setAutoOpen(true);
+                }}
+              >
+                {autoLabel}
+              </button>
+            ) : null}
+            {hasMemory ? (
+              <Segmented
+                label="Memory view"
+                value={view}
+                options={[
+                  { value: "tree", label: "Tree" },
+                  { value: "graph", label: "Graph" },
+                ]}
+                onChange={switchView}
+              />
+            ) : null}
+          </span>
         ) : null}
         <span className="spacer" />
         <button
