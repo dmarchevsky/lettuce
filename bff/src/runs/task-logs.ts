@@ -52,12 +52,13 @@ export const DEFAULT_RETENTION_DAYS = 14;
 const TASK_ID_RE = /^task_[0-9A-Za-z_-]{1,40}$/;
 /**
  * One process's run directory. `getBackgroundOutputDir()` makes it with
- * `mkdtempSync(os.tmpdir()/"letta-background-")` — six random characters — and
- * nothing else in the tree is a run. This grammar is the whole identity rule:
+ * `mkdtempSync(os.tmpdir()/"letta-background-${process.pid}-")` — the owning
+ * pid, then six random characters (`letta-code src/tools/impl/process_manager.ts`) —
+ * and nothing else in the tree is a run. This grammar is the whole identity rule:
  * a task id is unique only *inside* one of these directories, so nothing outside
  * it is ever listed, read, or deleted.
  */
-const RUN_DIR_RE = /^letta-background-[A-Za-z0-9]{6}$/;
+const RUN_DIR_RE = /^letta-background-[0-9]+-[A-Za-z0-9]{6}$/;
 /** `[Task started: …]` then `[subagent_type: …]` — `writeTaskTranscriptStart`. */
 const START_BLOCK_RE = /^\[Task started: ([\s\S]*?)\]\n\[subagent_type: ([^\]\n]*)\]/;
 
