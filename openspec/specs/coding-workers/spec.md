@@ -246,3 +246,28 @@ that error rather than hang, and the error SHALL NOT carry a secret the worker h
 - **WHEN** a worker's transport drops or its backend reports the turn failed
 - **THEN** the run ends with that error, and the text handed back has any token or key from the worker's
   environment replaced rather than repeated
+
+### Requirement: Delegation skills teach the current launch keys
+
+The shipped delegation skills SHALL show `Agent` and `Handoff` launches with the keys upstream accepts:
+`title` for the short label and `task` for the job. Since 0.34.103 upstream rejects a launch that carries
+no `title`, and it has no compatibility path for the old `description`/`prompt` spelling, so a skill that
+teaches the old keys would send a launch upstream refuses.
+
+#### Scenario: No skill teaches the retired launch keys
+
+- **WHEN** the shipped delegation skill files are grepped for a launch example line
+- **THEN** none passes `description:` or `prompt:` as launch arguments
+- **AND** the Handoff launch guidance names `title` and `task`
+
+### Requirement: The rebuilt image answers the worker preflight
+
+After the 0.34.103 worker-launch refactor, the app-server image SHALL still carry the coding CLIs:
+`codex --version` SHALL exit 0 inside the app-server container. The Codex spawn keeps its argv
+`[...configArgs, "app-server", "--stdio"]`, so the shim's rule — the first non-option argument is the
+subcommand — still holds.
+
+#### Scenario: The preflight passes in the rebuilt image
+
+- **WHEN** the sync deploys its rebuilt app-server image
+- **THEN** `codex --version` exits 0 inside the app-server container

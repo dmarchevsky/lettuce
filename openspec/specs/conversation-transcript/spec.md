@@ -393,3 +393,20 @@ surviving the reload.
 - **WHEN** the same conversation is opened in another tab, where nothing was sent
 - **THEN** that tab shows the conversation as the store holds it, with no restored row and no `Send again`
   of someone else's half-delivered message
+
+### Requirement: A delegation step names its worker and the launch title
+
+A transcript step for an `Agent` or `Handoff` launch SHALL name the worker (Codex, Claude, or a subagent
+label) and show the launch's short job text. Since 0.34.103 upstream names that text `title` (required, at
+most 100 characters) with the job body in `task`; the older `description` and `prompt` keys are gone. The
+working line and the tool-call subtitle SHALL read `title` first and `task` as the fallback.
+
+#### Scenario: A Handoff call labels with its title
+
+- **WHEN** a tool call carries `{"harness":"codex","title":"fix flaky test"}`
+- **THEN** the step reads as a Codex delegation subtitled `fix flaky test`
+
+#### Scenario: A launch with only a task still labels
+
+- **WHEN** a delegation tool call carries `task` but no `description` or `prompt`
+- **THEN** the subtitle falls back to the `task` text
