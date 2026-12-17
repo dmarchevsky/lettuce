@@ -159,16 +159,30 @@ describe("native web tools", () => {
 
 describe("delegating to a child run", () => {
   test("a Handoff subtitles its harness, the older launchers their preset", () => {
-    expect(summarize("Handoff", '{"harness":"codex","description":"fix flaky test"}')).toEqual({
+    expect(summarize("Handoff", '{"harness":"codex","title":"fix flaky test"}')).toEqual({
       headline: "fix flaky test",
       subtitle: "codex",
     });
-    expect(summarize("Agent", '{"subagent_type":"recall","description":"recall"}')).toEqual({
+    expect(summarize("Agent", '{"subagent_type":"recall","title":"recall"}')).toEqual({
       headline: "recall",
       subtitle: "recall",
     });
-    expect(summarize("Task", '{"description":"research flights"}')).toEqual({
+    expect(summarize("Task", '{"title":"research flights"}')).toEqual({
       headline: "research flights",
+    });
+  });
+
+  test("a launch with no title falls back to the task text (0.34.103 keys)", () => {
+    expect(summarize("Handoff", '{"harness":"codex","task":"rebuild the index"}')).toEqual({
+      headline: "rebuild the index",
+      subtitle: "codex",
+    });
+  });
+
+  test("a stored pre-rename launch still renders (retired description key)", () => {
+    expect(summarize("Handoff", '{"harness":"codex","description":"fix flaky test"}')).toEqual({
+      headline: "fix flaky test",
+      subtitle: "codex",
     });
   });
 
@@ -227,9 +241,9 @@ describe("file_paths", () => {
       summarize(
         "Handoff",
         JSON.stringify({
-          description: "fix the totals in the q4 table",
+          title: "fix the totals in the q4 table",
           harness: "codex",
-          prompt: "…",
+          task: "…",
           file_paths: [`${CWD}/attachments/q4-report.csv`, `${CWD}/attachments/error-trace.png`],
         }),
       ),
@@ -253,7 +267,7 @@ describe("file_paths", () => {
   });
 
   test("a launch without file_paths is unchanged", () => {
-    expect(summarize("Handoff", '{"description":"x","harness":"claude-code"}')).toEqual({
+    expect(summarize("Handoff", '{"title":"x","harness":"claude-code"}')).toEqual({
       headline: "x",
       subtitle: "claude-code",
     });

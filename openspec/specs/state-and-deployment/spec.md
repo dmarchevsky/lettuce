@@ -263,3 +263,33 @@ checkout's.
 
 - **WHEN** an agent shell asks Bash to delete a critical target, e.g. `rm -rf /`
 - **THEN** the permission checker denies the call with matched rule `destructive-command`, whatever the permission mode (upstream `src/permissions/checker.ts` returns the deny before the mode check; `src/permissions/destructive-command.ts` names the hazards)
+
+### Requirement: The organization command-policy deny path ships with no policy
+
+Since 0.34.103 upstream denies a Bash call whose command matches an entry in
+`command-policy.json` under the resolved config directory, before the permission-mode check. A malformed
+file throws, and every Bash call then errors. This stack writes that file nowhere, so the policy SHALL stay
+empty: no `command-policy.json` SHALL exist under the app-server's config directory, and the pass SHALL
+deny nothing.
+
+#### Scenario: The policy file is absent in the running image
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** `/root/.letta/command-policy.json` does not exist inside the app-server container
+- **AND** the deny pass sees an empty policy and Bash behaves as before
+
+### Requirement: The review instance and the UI agree with the synced pin
+
+After an upstream sync, the app-server container's own installed `@letta-ai/letta-code` package SHALL
+report the synced release, and Settings → About on the review instance SHALL show it to the operator.
+
+#### Scenario: The container reports the synced release
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` inside the app-server
+  container names the synced release
+
+#### Scenario: About shows it
+
+- **WHEN** the operator opens Settings → About on the review instance
+- **THEN** the letta-code component line reads the synced release

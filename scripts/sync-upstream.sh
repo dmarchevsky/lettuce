@@ -151,6 +151,15 @@ BEHAVIOR_FILES=(
   "src/tools/impl/claude-stream-session.ts"
   "src/tools/toolset.ts"
   "src/tools/script-tool-scope.ts"
+  # Three more this range (0.34.101..103) moved unwatched. subagent-tools.ts is the launch argument
+  # contract itself — it renamed description/prompt to title/task and web/src/lib/working.ts,
+  # tool-summary.ts and the delegating-to-* skills render that spelling. pi-messages.ts is where the
+  # local backend downgrades an audio or video tool-return part to text before the transcript, so a
+  # change there decides whether unknown parts reach web/src/lib/messages.ts. cursor-session.ts is
+  # the sibling worker spawn that took the same launch refactor.
+  "src/tools/impl/subagent-tools.ts"
+  "src/backend/dev/pi-messages.ts"
+  "src/tools/impl/cursor-session.ts"
 )
 
 # The connections serve the catalog bundled in this package: which hosts name

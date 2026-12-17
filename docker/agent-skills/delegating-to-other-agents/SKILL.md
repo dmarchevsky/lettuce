@@ -33,18 +33,19 @@ and if the command is unavailable where you are, ask rather than guessing.
 
 ## Starting a job
 
-Use your **Agent** tool with the target's `agent_id`, a short `description`, and a `prompt` that stands on its
-own. Omit `fork_context`: it cannot be combined with `agent_id`, and a specialist should not inherit this chat
+Use your **Agent** tool with the target's `agent_id`, a `title` (a short label, at most 100 characters —
+upstream refuses a launch without one), and a `task` that stands on its own. Omit `fork_context`: it
+cannot be combined with `agent_id`, and a specialist should not inherit this chat
 anyway.
 
 ```text
 Agent
-  agent_id:    agent-…            (from `letta agents list`)
-  description: "Summarise today's unread mail"
-  prompt:      <self-contained job — see below>
+  agent_id:  agent-…            (from `letta agents list`)
+  title:     "Summarise today's unread mail"
+  task:      <self-contained job — see below>
 ```
 
-The prompt has to carry everything, because that agent starts a **fresh conversation with no memory of yours**:
+The task has to carry everything, because that agent starts a **fresh conversation with no memory of yours**:
 
 - the job, in a sentence or two, and why the user wants it
 - the facts the user did not say out loud — which account, which folder, what today's date is, what to ignore
@@ -98,7 +99,7 @@ a licence: answer where you were asked, and start a new conversation only when t
 - **One hand-off per job.** Fanning one question out to several agents multiplies the cost and returns several
   answers. If a job needs two specialists, chain them: wait for the first report, then send the second.
 - The specialist runs with **its** tools and **its** model, not yours. It cannot see this conversation, your
-  memory, or the files you have open — the prompt is all it gets.
+  memory, or the files you have open — the task is all it gets.
 - Your own step limit applies to your turn, not to the specialist's, so a long job is exactly what a hand-off is
   for.
 - If your user asks you to stop it, `TaskStop` the task from the launch receipt and tell them it is stopped.

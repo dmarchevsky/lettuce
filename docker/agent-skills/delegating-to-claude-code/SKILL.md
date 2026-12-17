@@ -21,8 +21,9 @@ memory, your skills or a conversation with the user — the worker has none of t
 
 ## Launching
 
-Use your **Handoff** tool with `harness: "claude-code"`, `fork_context: false`, a short
-`description`, and a `prompt` that stands alone. Say which directory and files, what "done" means
+Use your **Handoff** tool with `harness: "claude-code"`, `fork_context: false`, a `title` (a short
+label, at most 100 characters — upstream refuses a launch without one), and a `task` that stands alone.
+Say which directory and files, what "done" means
 (e.g. "tests pass"), and what to report back. `fork_context: false` matters: a Handoff defaults to
 inheriting this conversation's context, which is the opposite of a self-contained job and just spends
 the worker's window on your chat. `Handoff` is the tool for any coding CLI; `Agent` is for a local
@@ -32,7 +33,7 @@ spelling (`Task`/`Agent` with `subagent_type: "claude-code"`) is gone and upstre
 - It always runs in the background; its result arrives later as a task notification.
 - A worker inherits your per-agent MCP list, and in this install that list is empty — the shared
   servers live behind a wrapper script instead. So if it needs web search or another shared MCP
-  server, say so in the prompt and give it the wrapper:
+  server, say so in the task and give it the wrapper:
   `sh /root/.letta/skills/mcp-servers/scripts/mcp.sh` (see the `mcp-servers` skill for its
   commands). It runs in the same container, so it can call it. `Handoff`'s `mcp` argument only opts
   out of, or narrows, what you already inherit; it cannot grant a server you do not have.

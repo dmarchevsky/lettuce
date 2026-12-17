@@ -272,14 +272,17 @@ export function summarizeToolCall(
     case "Task":
     case "Agent":
     case "Handoff": {
-      const description = str(args, "description") || str(args, "prompt");
-      if (!description) return null;
+      // 0.34.103 renamed the launch keys to title/task; the retired pair still
+      // draws transcripts stored before the rename.
+      const job =
+        str(args, "title") || str(args, "task") || str(args, "description") || str(args, "prompt");
+      if (!job) return null;
       // A Handoff names its runner with `harness`; the older launchers use subagent_type.
       const subagent = str(args, "harness") || str(args, "subagent_type");
       const carried = carriedFiles(args, cwd);
       const parts = [subagent, carried].filter(Boolean);
       return {
-        headline: description,
+        headline: job,
         ...(parts.length > 0 ? { subtitle: parts.join(" · ") } : {}),
       };
     }
