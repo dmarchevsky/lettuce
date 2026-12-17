@@ -150,6 +150,10 @@ NODE
 )" || fail "no transcripts for this agent"
 [ -n "$N" ] || fail "no transcripts for this agent"
 
+DST="$MEMFS/$AGENT_ID/memory"
+[ -d "$DST/.git" ] || fail "the agent memory repository is missing"
+PRE_REV="$(git -C "$DST" rev-parse HEAD)" || fail "cannot read the memory repository"
+
 # 2. Consolidate with the local dream worker. \`role:subagent\` keeps upstream's
 #    own hidden rule from listing the scratch agent (design.md D3).
 letta dream "$RUN/corpus" --prompt-file "$DIR/prompt.md" --backend local --output-format stream-json --tags role:subagent > "$DREAM_LOG" || fail "letta dream failed"
@@ -159,25 +163,31 @@ INIT_LINE="$(grep -m1 '"subtype"[[:space:]]*:[[:space:]]*"init"' "$DREAM_LOG" ||
 SCRATCH="$(printf '%s' "$INIT_LINE" | sed -n 's/.*"agent_id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p')"
 [ -n "$SCRATCH" ] || fail "the dream run wrote no init event"
 
-# 3. Publish (design.md D3): the dreamed memory files into the agent's own
-#    memfs repo — every file and directory except .git and the root persona.md,
-#    which is identity, not consolidated memory. tar merges over the repo.
+# 3. Publish (design.md D3). Two shapes occur:
+#    - the scratch agent materialized its own memfs: its memory is copied in
+#      (every file except .git and persona.md — identity is not consolidated), or
+#    - the local backend handed the scratch agent this very repo as its memory
+#      and the run committed straight here (no scratch directory exists).
+#    Either way the run's work is the commit range from PRE_REV to HEAD.
 SRC="$MEMFS/$SCRATCH/memory"
-DST="$MEMFS/$AGENT_ID/memory"
-[ -d "$SRC" ] || fail "the scratch memory directory is missing"
-[ -d "$DST/.git" ] || fail "the agent memory repository is missing"
-( cd "$SRC" && tar cf - --exclude=./.git --exclude=./persona.md . ) | ( cd "$DST" && tar xf - ) \\
-  || fail "publishing the memory files failed"
+if [ -d "$SRC" ]; then
+  ( cd "$SRC" && tar cf - --exclude=./.git --exclude=./persona.md . ) | ( cd "$DST" && tar xf - ) \\
+    || fail "publishing the memory files failed"
+fi
 
 cd "$DST" || fail "cannot enter the memory repository"
 # persona.md is never staged, even as a working-tree change: identity is not
 # consolidated memory, and a concurrent persona edit must not ride the dream commit.
 git add -A -- . ':(exclude)persona.md' || fail "git add failed in the memory repository"
-FILES="$(git diff --cached --name-only | grep -c . || true)"
-if [ "\${FILES:-0}" -gt 0 ]; then
+STAGED="$(git diff --cached --name-only | grep -c . || true)"
+if [ "\${STAGED:-0}" -gt 0 ]; then
   git -c user.name="lettuce-dream" -c user.email="dream@lettuce.local" \\
     commit -q -m "dream: consolidate $N conversations" || fail "the memory commit failed"
 fi
+# The count is the whole PRE_REV..HEAD range, so a run that committed under its
+# own name counts too; persona is excluded even if the scratch committed one.
+FILES="$(git diff --name-only "$PRE_REV" HEAD -- . ':(exclude)persona.md' | grep -c . || true)"
+if [ "\${FILES:-0}" -eq 0 ]; then fail "the dream run changed no memory files"; fi
 
 FINISHED=1
 write_result completed "$N" "$FILES"

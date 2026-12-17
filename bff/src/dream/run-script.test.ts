@@ -95,6 +95,16 @@ if [ "$1" = dream ]; then
   for f in "$corpus"/*.json; do [ -f "$f" ] && files=$((files+1)); done
   echo "dream over $files file(s) args: $*"
   echo '{"type":"system","subtype":"init","agent_id":"agent-local-scratch"}'
+  if [ -n "$DREAM_STUB_DIRECT" ]; then
+    # The local-backend shape: the scratch agent's memory IS the target repo,
+    # so the run commits straight there and no scratch directory is made.
+    mem="$DREAM_MEMFS/agent-A/memory"
+    printf 'directly consolidated\n' > "$mem/facts.md"
+    printf 'direct root index\n' > "$mem/MEMORY.md"
+    git -C "$mem" add -A
+    git -C "$mem" -c user.name=Muggy -c user.email=m@lettuce.local commit -qm "memory(dream): direct consolidation"
+    exit 0
+  fi
   mem="$DREAM_MEMFS/agent-local-scratch/memory"
   mkdir -p "$mem/topics"
   git init -q "$mem"
@@ -110,7 +120,10 @@ echo "stub letta: unhandled: $*" >&2
 exit 1
 `;
 
-async function runScript(dirs: { root: string; memfs: string; path: string }): Promise<{
+async function runScript(
+  dirs: { root: string; memfs: string; path: string },
+  extra: Record<string, string> = {},
+): Promise<{
   code: number | null;
   stdout: string;
 }> {
@@ -124,6 +137,7 @@ async function runScript(dirs: { root: string; memfs: string; path: string }): P
       DREAM_MEMFS: dirs.memfs,
       PATH: dirs.path,
       HOME: suite,
+      ...extra,
     },
   });
   const code = await proc.exited;
@@ -226,6 +240,26 @@ describe("dream run script", () => {
     expect(committed).not.toContain("persona.md");
     // Only that edit is left dirty — nothing else rode the dream commit.
     expect(git(["-C", memory, "status", "--porcelain"]).trimEnd()).toBe(" M persona.md");
+  });
+
+  test("a dream that commits straight into the agent repo counts as completed", async () => {
+    // The local-backend shape the operator's run proved: the scratch agent's
+    // memory IS the agent's repo; there is no separate scratch directory.
+    const dirs = freshDirs("direct-commit");
+    const run = await runScript(dirs, { DREAM_STUB_DIRECT: "1" });
+    expect(run.stdout).toContain("RESULT: completed");
+    const memory = join(dirs.memfs, AGENT, "memory");
+    expect(readFileSync(join(memory, "facts.md"), "utf8")).toBe("directly consolidated\n");
+    expect(readFileSync(join(memory, "persona.md"), "utf8")).toBe("the original persona bytes\n");
+    // Exactly the stub's commit above the seed — the script adds no second one.
+    const subjects = git(["-C", memory, "log", "--format=%s"]).trim().split("\n");
+    expect(subjects).toEqual(["memory(dream): direct consolidation", "seed"]);
+    expect(git(["-C", memory, "status", "--porcelain"]).trim()).toBe("");
+    expect(newestResult(dirs.root)).toMatchObject({
+      status: "completed",
+      conversations: 2,
+      files_committed: 2,
+    });
   });
 
   test("a second concurrent script run exits busy", async () => {
