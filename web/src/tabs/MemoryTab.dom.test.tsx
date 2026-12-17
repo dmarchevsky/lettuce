@@ -83,6 +83,8 @@ function dreamSession(recorder: Recorder): SessionApi {
         return body?.agent_id ? { conversation: { id: "local-conv-9" } } : {};
       }
       if (type === "conversation_update") {
+        // Same policing as create: the app's shape carries no top-level agent_id.
+        if ((payload as { agent_id?: string } | undefined)?.agent_id) return { success: false };
         const body = (payload as { body?: { summary?: string } } | undefined)?.body;
         return body?.summary ? { success: true } : {};
       }
