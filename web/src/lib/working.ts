@@ -286,8 +286,11 @@ export function describeTool(
 
   if (isDelegationTool(name) && args) {
     const worker = delegationWorker(args);
-    const description = str(args, "description") || str(args, "prompt");
-    const short = description ? middleEllipsis(description, OBJECT_MAX_CHARS) : "";
+    // 0.34.103 renamed the launch keys to title/task; the retired pair still
+    // draws transcripts stored before the rename.
+    const job =
+      str(args, "title") || str(args, "task") || str(args, "description") || str(args, "prompt");
+    const short = job ? middleEllipsis(job, OBJECT_MAX_CHARS) : "";
     if (worker === "codex") return { icon: "model", verb: "Codex:", object: short || undefined };
     if (worker === "claude-code")
       return { icon: "model", verb: "Claude:", object: short || undefined };

@@ -74,7 +74,7 @@ describe("deriveWorking", () => {
     const task = entry({
       kind: "tool_call",
       toolName: "Task",
-      toolArgs: '{"description":"research flights"}',
+      toolArgs: '{"title":"research flights"}',
       toolCallId: "tc_1",
     });
     const child = (over: Partial<LiveSubagent> = {}): LiveSubagent => ({
@@ -107,7 +107,7 @@ describe("deriveWorking", () => {
           entry({
             kind: "tool_call",
             toolName: "Handoff",
-            toolArgs: '{"harness":"codex","description":"research flights"}',
+            toolArgs: '{"harness":"codex","title":"research flights"}',
             toolCallId: "tc_1",
           }),
         ],
@@ -304,7 +304,7 @@ describe("deriveWorking", () => {
           kind: "tool_call",
           toolName: "Task",
           toolCallId: "c1",
-          toolArgs: JSON.stringify({ subagent_type: "codex", description: "fix flaky test" }),
+          toolArgs: JSON.stringify({ subagent_type: "codex", title: "fix flaky test" }),
         }),
       ],
       queue: [],
@@ -321,7 +321,7 @@ describe("deriveWorking", () => {
           kind: "tool_call",
           toolName: "Handoff",
           toolCallId: "c1",
-          toolArgs: JSON.stringify({ harness: "codex", description: "fix flaky test" }),
+          toolArgs: JSON.stringify({ harness: "codex", title: "fix flaky test" }),
         }),
       ],
       queue: [],
@@ -338,13 +338,47 @@ describe("deriveWorking", () => {
           kind: "tool_call",
           toolName: "Handoff",
           toolCallId: "c1",
-          toolArgs: JSON.stringify({ description: "research flights" }),
+          toolArgs: JSON.stringify({ title: "research flights" }),
         }),
       ],
       queue: [],
     });
     expect(snap?.verb).toBe("Subagent:");
     expect(snap?.object).toBe("research flights");
+  });
+
+  test("a launch with no title falls back to the task text (0.34.103 keys)", () => {
+    const snap = deriveWorking({
+      ...base,
+      entries: [
+        entry({
+          kind: "tool_call",
+          toolName: "Handoff",
+          toolCallId: "c1",
+          toolArgs: JSON.stringify({ harness: "codex", task: "rebuild the index" }),
+        }),
+      ],
+      queue: [],
+    });
+    expect(snap?.verb).toBe("Codex:");
+    expect(snap?.object).toBe("rebuild the index");
+  });
+
+  test("a stored pre-rename launch still renders (retired description key)", () => {
+    const snap = deriveWorking({
+      ...base,
+      entries: [
+        entry({
+          kind: "tool_call",
+          toolName: "Handoff",
+          toolCallId: "c1",
+          toolArgs: JSON.stringify({ harness: "codex", description: "fix flaky test" }),
+        }),
+      ],
+      queue: [],
+    });
+    expect(snap?.verb).toBe("Codex:");
+    expect(snap?.object).toBe("fix flaky test");
   });
 
   test("silence with nothing running is a stall; a running tool never stalls", () => {
