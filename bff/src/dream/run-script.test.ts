@@ -95,12 +95,16 @@ if [ "$1" = dream ]; then
   for f in "$corpus"/*.json; do [ -f "$f" ] && files=$((files+1)); done
   echo "dream over $files file(s) args: $*"
   echo '{"type":"system","subtype":"init","agent_id":"agent-local-scratch"}'
+  if [ -n "$DREAM_STUB_NOOP" ]; then
+    exit 0
+  fi
   if [ -n "$DREAM_STUB_DIRECT" ]; then
     # The local-backend shape: the scratch agent's memory IS the target repo,
     # so the run commits straight there and no scratch directory is made.
     mem="$DREAM_MEMFS/agent-A/memory"
     printf 'directly consolidated\n' > "$mem/facts.md"
     printf 'direct root index\n' > "$mem/MEMORY.md"
+    [ "$DREAM_STUB_PERSONA" = 1 ] && printf 'rewritten identity\n' > "$mem/persona.md"
     git -C "$mem" add -A
     git -C "$mem" -c user.name=Muggy -c user.email=m@lettuce.local commit -qm "memory(dream): direct consolidation"
     exit 0
@@ -259,6 +263,28 @@ describe("dream run script", () => {
       status: "completed",
       conversations: 2,
       files_committed: 2,
+    });
+  });
+
+  test("a run that changes no memory fails instead of completing empty", async () => {
+    const dirs = freshDirs("noop-run");
+    const run = await runScript(dirs, { DREAM_STUB_NOOP: "1" });
+    expect(run.stdout).toContain("RESULT: failed - the dream run changed no memory files");
+    expect(newestResult(dirs.root)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("changed no memory files"),
+    });
+  });
+
+  test("a scratch that rewrites persona.md fails the run", async () => {
+    // Staging can never stage persona; this proves the commit-range check
+    // catches a scratch that commits identity on its own.
+    const dirs = freshDirs("persona-touched");
+    const run = await runScript(dirs, { DREAM_STUB_DIRECT: "1", DREAM_STUB_PERSONA: "1" });
+    expect(run.stdout).toContain("RESULT: failed - the dream run rewrote persona.md");
+    expect(newestResult(dirs.root)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("persona.md"),
     });
   });
 

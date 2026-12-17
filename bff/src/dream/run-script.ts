@@ -187,6 +187,11 @@ fi
 # The count is the whole PRE_REV..HEAD range, so a run that committed under its
 # own name counts too; persona is excluded even if the scratch committed one.
 FILES="$(git diff --name-only "$PRE_REV" HEAD -- . ':(exclude)persona.md' | grep -c . || true)"
+# Staging can never stage persona; a scratch that commits it alone is still
+# caught here — identity changed is never a clean completed run.
+if git diff --name-only "$PRE_REV" HEAD -- persona.md | grep -q .; then
+  fail "the dream run rewrote persona.md — identity is not consolidated memory"
+fi
 if [ "\${FILES:-0}" -eq 0 ]; then fail "the dream run changed no memory files"; fi
 
 FINISHED=1
