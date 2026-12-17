@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Added
+- **Dream the agent's memory from the Memory tab**: `Run dream` consolidates memory from the agent's own past conversations now, or `Auto dream` fires it weekly or daily as a task under Tasks; each run reports its counts, and a file's History undoes it.
+
 ## [v0.64.0-letta_0.34.103] - 2026-12-17
 
 ### Changed
