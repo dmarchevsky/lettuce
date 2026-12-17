@@ -88,6 +88,7 @@ before exposing anything.
 
 ### Memory and agents
 - **Versioned memory** per agent: browse it as a folder tree or a graph of `[[links]]`, with full history.
+- **Dream consolidation**: run it from the Memory tab to rewrite an agent's memory from its own past conversations, on demand or on a weekly/daily schedule.
 - **Automatic reflection** folds what matters from recent chats into memory (by step count, on compaction, or off).
 - **Many agents**, each with its own persona, model, tools, secrets, workspace and avatar.
 - **Per-agent guardrails**: cap model calls per turn, and choose how a full context is compacted.

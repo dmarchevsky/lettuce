@@ -38,9 +38,9 @@ import { registerTaskRunRoutes } from "./task-routes.ts";
  * tests use two.
  */
 
-/** Upstream's `mkdtemp` name: six characters, and that is the whole grammar. */
-const RUN_A = "letta-background-aaaaaa";
-const RUN_B = "letta-background-bbbbbb";
+/** Upstream's `mkdtemp` name: the pid, then six characters — that is the whole grammar. */
+const RUN_A = "letta-background-1052-lTfRtI";
+const RUN_B = "letta-background-7-4ZvT3d";
 
 function scratchRoot(): string {
   return mkdtempSync(join(tmpdir(), "lettuce-task-logs-"));
@@ -461,6 +461,10 @@ test("no id reaches the filesystem that is not a task id, and no link is followe
     "notes",
     "letta-background-aaaaa",
     "letta-background-aaaaaaa",
+    // The pre-pid shape upstream no longer writes (process_manager.ts prefixes
+    // the pid); an old-shaped directory is not a run.
+    "letta-background-aaaaaa",
+    "letta-background-ab-lTfRtI",
   ]) {
     expect(isRunDir(bad)).toBe(false);
     expect(await readTaskRunEvents(fsTaskLogIo, root, "task_1", { runDir: bad })).toBeNull();

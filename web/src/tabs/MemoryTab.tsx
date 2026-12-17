@@ -1,12 +1,20 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FilterField } from "../components/FilterField.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { MemoryGraph } from "../components/MemoryGraph.tsx";
+import { MenuRow } from "../components/MenuRow.tsx";
 import { Segmented } from "../components/Segmented.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { toast } from "../components/Toast.tsx";
 import { shortDate } from "../lib/conversation-groups.ts";
 import { formatBytes, formatChars } from "../lib/download.ts";
+import {
+  type DreamScheduleMode,
+  type DreamStatus,
+  fetchDreamStatus,
+  prepareDreamRun,
+  setDreamSchedule,
+} from "../lib/dream.ts";
 import { errorMessage } from "../lib/errors.ts";
 import { deriveGraph } from "../lib/memory-graph.ts";
 import {
@@ -17,6 +25,7 @@ import {
   memoryTreeDirs,
 } from "../lib/memory-tree.ts";
 import { defaultStorage, readStored } from "../lib/storage.ts";
+import { ago } from "../lib/timestamps.ts";
 import type { SessionApi } from "../state/use-session.ts";
 
 /** Which of the two views the Memory pane opens in, remembered per browser. */
@@ -92,6 +101,23 @@ export function MemoryTab({ session, agentId }: Props) {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<MemoryView>(readView);
   const [showUnlinked, setShowUnlinked] = useState(false);
+  // ── Dream (memory consolidation). Status, the launch, and the schedule picker.
+  const [dream, setDream] = useState<DreamStatus | null>(null);
+  const [dreamBusy, setDreamBusy] = useState(false);
+  const [dreamError, setDreamError] = useState("");
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoError, setAutoError] = useState<string | null>(null);
+  /**
+   * The launch is browser-driven (design.md D1): between the accepted
+   * `launch_subagent` and the script taking its flock there are a few seconds
+   * in which the files still say "idle". This window covers them with an honest
+   * "running"; after it the files are the truth again.
+   */
+  const optimisticRunningUntil = useRef(0);
+  const dreamRunning =
+    dream?.state === "running" ||
+    (dream?.state === "idle" && Date.now() < optimisticRunningUntil.current);
 
   const load = useCallback(async () => {
     if (!agentId) return;
@@ -129,6 +155,102 @@ export function MemoryTab({ session, agentId }: Props) {
       }),
     [session.onFrame, load],
   );
+
+  // ── Dream status (bff/src/dream): read once, polled only while a run lives.
+  const loadDream = useCallback(async () => {
+    if (!agentId) return;
+    const next = await fetchDreamStatus(agentId);
+    if (!next) return;
+    if (next.state === "idle" && Date.now() < optimisticRunningUntil.current) {
+      setDream({ ...next, state: "running" });
+      return;
+    }
+    if (next.state !== "idle") optimisticRunningUntil.current = 0;
+    setDream(next);
+  }, [agentId]);
+
+  useEffect(() => {
+    if (session.ready && agentId) void loadDream();
+  }, [session.ready, agentId, loadDream]);
+
+  useEffect(() => {
+    if (!dreamRunning) return;
+    const timer = setInterval(() => void loadDream(), 5_000);
+    return () => clearInterval(timer);
+  }, [dreamRunning, loadDream]);
+
+  /** Prepare → name a fresh run conversation → launch the subagent (design.md D1). */
+  const startDream = async () => {
+    if (!agentId || dreamBusy) return;
+    setDreamBusy(true);
+    setDreamError("");
+    try {
+      const prepared = await prepareDreamRun(agentId);
+      const created = await session.request<{ conversation?: { id?: string } }>(
+        "conversation_create",
+        // The app's one shape for this command: the id rides inside `body`.
+        // Flat here, upstream never answers and the request times out.
+        { body: { agent_id: agentId } },
+      );
+      const conversationId = created?.conversation?.id;
+      if (!conversationId) throw new Error("could not start the run conversation");
+      await session.request("conversation_update", {
+        conversation_id: conversationId,
+        body: { summary: prepared.description },
+      });
+      const launched = await session.request<{ success?: boolean; error?: string }>(
+        "launch_subagent",
+        {
+          runtime: { agent_id: agentId, conversation_id: conversationId },
+          args: {
+            subagent_type: "general-purpose",
+            description: prepared.description,
+            prompt: prepared.prompt,
+          },
+        },
+      );
+      if (launched?.success === false) {
+        throw new Error(launched.error ?? "could not start the dream run");
+      }
+      toast("Dream started — it rewrites memory files from your conversations.");
+      optimisticRunningUntil.current = Date.now() + 20_000;
+      setDream((current) => ({
+        schedule: current?.schedule ?? "off",
+        state: "running",
+        outcome: current?.outcome ?? null,
+      }));
+      window.setTimeout(() => void loadDream(), 3_000);
+    } catch (cause) {
+      setDreamError(`Could not start the dream: ${errorMessage(cause)}`);
+    } finally {
+      setDreamBusy(false);
+    }
+  };
+
+  const applyDreamSchedule = async (mode: DreamScheduleMode) => {
+    if (!agentId || autoBusy) return;
+    setAutoBusy(true);
+    try {
+      await setDreamSchedule(agentId, mode);
+      setDream((current) => ({ ...(current ?? { state: "idle" as const }), schedule: mode }));
+      setAutoError(null);
+      setAutoOpen(false);
+    } catch (cause) {
+      setAutoError(errorMessage(cause));
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
+  const dreamLogWhere = dream?.outcome?.carrier === "auto" ? "the dream task under Tasks" : "Runs";
+  const autoLabel =
+    dream?.schedule === "weekly"
+      ? "Auto: Weekly"
+      : dream?.schedule === "daily"
+        ? "Auto: Daily"
+        : dream?.schedule === "custom"
+          ? "Auto: Custom"
+          : "Auto dream";
 
   // Upstream sends a flat list of paths; the tree is derived from them. See
   // lib/memory-tree.ts for why no command is needed to get the structure.
@@ -329,16 +451,44 @@ export function MemoryTab({ session, agentId }: Props) {
           </>
         ) : null}
         <span className="spacer" />
-        {hasMemory ? (
-          <Segmented
-            label="Memory view"
-            value={view}
-            options={[
-              { value: "tree", label: "Tree" },
-              { value: "graph", label: "Graph" },
-            ]}
-            onChange={switchView}
-          />
+        {memfs === true || hasMemory ? (
+          // The dream verbs and the view switch are one cluster: in a wrapping
+          // bar they move to the next row together, never split mid-group.
+          <span className="bar-cluster">
+            {memfs === true && !dreamRunning ? (
+              <button
+                type="button"
+                className="link"
+                disabled={dreamBusy}
+                onClick={() => void startDream()}
+              >
+                {dreamBusy ? "Starting…" : "Run dream"}
+              </button>
+            ) : null}
+            {memfs === true ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setAutoError(null);
+                  setAutoOpen(true);
+                }}
+              >
+                {autoLabel}
+              </button>
+            ) : null}
+            {hasMemory ? (
+              <Segmented
+                label="Memory view"
+                value={view}
+                options={[
+                  { value: "tree", label: "Tree" },
+                  { value: "graph", label: "Graph" },
+                ]}
+                onChange={switchView}
+              />
+            ) : null}
+          </span>
         ) : null}
         <span className="spacer" />
         <button
@@ -351,6 +501,31 @@ export function MemoryTab({ session, agentId }: Props) {
           <Icon name="refresh" />
         </button>
       </div>
+
+      {dreamError ? (
+        <p className="warning small" role="alert">
+          <span>{dreamError}</span>
+        </p>
+      ) : dreamRunning ? (
+        <p className="pane-status" role="status">
+          Dream running — memory updates when it finishes; the progress is under {dreamLogWhere}.
+        </p>
+      ) : dream?.state === "completed" && dream.outcome ? (
+        <p className="pane-status" role="status">
+          Last dream completed{dream.outcome.at ? ` ${ago(dream.outcome.at)}` : ""} — read{" "}
+          {dream.outcome.conversations}{" "}
+          {dream.outcome.conversations === 1 ? "conversation" : "conversations"}, rewrote{" "}
+          {dream.outcome.filesCommitted} memory{" "}
+          {dream.outcome.filesCommitted === 1 ? "file" : "files"}. Its log is under {dreamLogWhere}.
+        </p>
+      ) : dream?.state === "failed" || dream?.state === "stopped" ? (
+        <p className="warning small" role="alert">
+          <span>
+            Dream {dream.state} — {dream.outcome?.error || "the run stopped before writing memory"}.
+            Its log is under {dreamLogWhere}.
+          </span>
+        </p>
+      ) : null}
 
       {status ? (
         <p className="warning small" role="alert">
@@ -508,6 +683,42 @@ export function MemoryTab({ session, agentId }: Props) {
               </button>
             </p>
           ) : null}
+        </Sheet>
+      ) : null}
+
+      {autoOpen ? (
+        <Sheet
+          title="Automatic dream"
+          size="compact"
+          onClose={() => setAutoOpen(false)}
+          status={autoError}
+        >
+          <ul className="menu-list">
+            <MenuRow
+              mark="check"
+              title="Off"
+              description="Never consolidate on a schedule"
+              selected={(dream?.schedule ?? "off") === "off"}
+              disabled={autoBusy}
+              onClick={() => void applyDreamSchedule("off")}
+            />
+            <MenuRow
+              mark="check"
+              title="Weekly"
+              description="Mondays 04:00, as a task under Tasks"
+              selected={dream?.schedule === "weekly"}
+              disabled={autoBusy}
+              onClick={() => void applyDreamSchedule("weekly")}
+            />
+            <MenuRow
+              mark="check"
+              title="Daily"
+              description="Every day 04:00, as a task under Tasks"
+              selected={dream?.schedule === "daily"}
+              disabled={autoBusy}
+              onClick={() => void applyDreamSchedule("daily")}
+            />
+          </ul>
         </Sheet>
       ) : null}
     </div>

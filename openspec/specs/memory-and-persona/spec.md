@@ -16,7 +16,8 @@ verifies and never deletes.
 
 - `web/src/tabs/MemoryTab.tsx` — the Memory section of the Agent tab: one `list_memory`
   (`{agent_id, include_references: true}`) listing, the tree view and the graph view, the file sheet with
-  its editor and per-file History, the `MemFS off` tag and the `In context` tag on `is_system` entries.
+  its editor and per-file History, the `MemFS off` tag and the `In context` tag on `is_system` entries, the
+  `Run dream` and `Auto dream` actions in its pane bar and the `.pane-status` line reporting the dream run.
 - `web/src/lib/memory-tree.ts` (`buildMemoryTree`, `filterMemoryPaths`, counts — the tree is derived from
   upstream's flat path list) and `web/src/lib/memory-graph.ts` (the link graph: nodes, edges, the seeded
   one-run-per-change layout).
@@ -24,7 +25,12 @@ verifies and never deletes.
   `lettuce:memory-view`.
 - `bff/src/session/protocol.ts` — the browser command allowlist entries the pane uses: `list_memory`,
   `read_memory_file`, `write_memory_file`, `delete_memory_file`, `memory_history`, `memory_file_at_ref`,
-  `memory_commit_diff`. Memory is reached as protocol commands over the session, not as a BFF route.
+  `memory_commit_diff`. Memory contents are reached as protocol commands over the session; a dream run is
+  BFF-routed because it needs the shared task-logs filesystem, not the socket.
+- `bff/src/dream/` — the dream run: prompt and run-script composition (one fixed script per agent, per-run
+  directories, a per-agent lock), the corpus rule, the schedule module (the per-agent dream cron task), the
+  status read (task-log listing plus each run's `result.json`), and the guards. Routes:
+  `POST /api/agents/:id/dream/run`, `POST /api/agents/:id/dream/schedule`, `GET /api/agents/:id/dream`.
 - `web/src/components/AgentGeneralSection.tsx` — the managed base system prompt field (`agent_update`
   `{body:{name, system}}`), the note that editing marks the agent `custom`, and the pointer at the persona
   file in the Memory tab.
@@ -218,3 +224,116 @@ this is a guard on a frame the client reads untyped, not a fix for a reachable b
 
 - **WHEN** an entry reports a text length or an image's bytes
 - **THEN** the row reads `343 chars`, `1.2k chars` or the byte form, as it does today
+
+### Requirement: The Memory tab can start a dream run
+
+The Memory tab's pane bar SHALL offer `Run dream` for an agent whose memory filesystem is enabled, and
+pressing it SHALL prepare one dream run through `POST /api/agents/:id/dream/run` and launch it as a
+`launch_subagent` run. With memory off, or with no agent selected, the action SHALL not be offered.
+
+#### Scenario: Pressed on an idle agent
+
+- **WHEN** the operator presses `Run dream` and the run starts
+- **THEN** the pane's status line says the dream is running, and the action is not offered again while the
+  run is active
+
+#### Scenario: Memory off
+
+- **WHEN** the agent's memory filesystem is disabled
+- **THEN** the pane bar shows no `Run dream` and the existing `MemFS off` tag stands as the reason
+
+### Requirement: A dream run reads only its agent's own conversations
+
+A dream run SHALL build its corpus from the agent's own exported transcripts only: the run script exports
+`--source letta-code` and keeps only manifest sessions whose recorded id belongs to that agent, newest
+first, up to a fixed cap. Files of any other agent MUST not enter the corpus.
+
+#### Scenario: Two agents both have transcripts
+
+- **WHEN** a dream run for agent A exports and filters the transcripts
+- **THEN** every corpus file comes from a manifest session recorded under A's transcript directory
+
+### Requirement: The dream agent stays hidden
+
+The dream run SHALL create its scratch agent with `--tags role:subagent`, so upstream's own hidden rule
+keeps it out of the agent list; the app SHALL not create, show or edit it.
+
+#### Scenario: After a run finishes
+
+- **WHEN** the operator opens the agent list after a dream run
+- **THEN** no scratch agent appears in it
+
+### Requirement: A dream run republishes the agent's memory files
+
+A dream run SHALL write consolidated memory files into the agent's own memfs repository and commit them
+with a `dream:` message, so per-file History shows and can undo the change. The run MUST not touch the
+agent's persona file, and MUST not write outside the agent's memory repository and its own run directory.
+
+#### Scenario: A completed run
+
+- **WHEN** a dream run finishes and the operator refreshes the Memory tab
+- **THEN** the rewritten files are listed, and the file's History shows the run's single `dream:` commit
+
+#### Scenario: The persona file
+
+- **WHEN** the published commit lands
+- **THEN** `persona.md` is byte-identical to what it was before the run
+
+### Requirement: One dream run at a time per agent
+
+The dream run script SHALL hold a per-agent lock for its whole run, so a second run on either carrier
+(manual or scheduled) exits as busy without writing memory. While a run is active,
+`POST /api/agents/:id/dream/run` SHALL refuse a second run and the Memory tab's status line SHALL say a
+run is already active.
+
+#### Scenario: A second press while running
+
+- **WHEN** a run is active and a launch is attempted again
+- **THEN** the BFF refuses it and no second script starts
+
+#### Scenario: A scheduled firing meets a manual run
+
+- **WHEN** the scheduled task fires while a manual dream run holds the agent's lock
+- **THEN** the scheduled script exits busy, writes no memory, and the agent's memory keeps the manual
+  run's result only
+
+### Requirement: Dreams can run on a schedule
+
+The Memory tab SHALL offer `Auto dream` with the choices Off, Weekly (Monday 04:00) and Daily (04:00,
+server time), for an agent whose memory filesystem is enabled. Choosing a non-Off mode SHALL keep a
+recurring cron task named `Lettuce dream — <agent>` that runs the agent's dream script, in the Tasks tab
+like any other task; choosing Off SHALL delete that task. A scheduled run obeys every other dream rule.
+
+#### Scenario: Weekly chosen
+
+- **WHEN** the operator picks Weekly in the Auto dream sheet
+- **THEN** the Tasks tab lists `Lettuce dream — <agent>` with its weekly schedule, and the Memory tab's
+  status area shows the schedule is on
+
+#### Scenario: Switched back off
+
+- **WHEN** the operator picks Off
+- **THEN** the dream cron task is deleted and nothing fires on a schedule anymore
+
+### Requirement: A dream run answers from the task-log record
+
+`GET /api/agents/:id/dream` SHALL report the latest dream run — manual or scheduled — from the task-log
+record, the per-agent lock, and the run's `result.json`. A manual run's log is the subagent transcript the
+Runs pane already lists. The status line SHALL say what a completed run did and where its log opens — Runs
+for a manual run, the dream task's runs for a scheduled one — and for a failed or stopped run, the reason.
+
+#### Scenario: A finished run reports its outcome
+
+- **WHEN** a dream run completes and the Memory tab refreshes its status
+- **THEN** the line says how many conversations were read and how many memory files were committed, and
+  names where the log opens
+
+#### Scenario: A failed run
+
+- **WHEN** the run script exits with a failure
+- **THEN** the status line says the run failed and where its log is, and starting a new run is offered again
+
+#### Scenario: A scheduled run finished overnight
+
+- **WHEN** the operator opens the Memory tab after a scheduled dream completed
+- **THEN** the status line carries its outcome and says the log is in the dream task's runs

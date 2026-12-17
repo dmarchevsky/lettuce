@@ -1,6 +1,6 @@
 ---
 name: lettuce-memory-and-system-prompt
-description: 'lettuce memory mechanics: `agent.system` is a letta-code-managed preset (editing it opts out of refreshes; no agent tool writes it) while what an agent rewrites is persona.md in its memfs repo (Memory tab, not Agent → General); the memfs location, why no toolset can write memory (only the read-only `Memory` tool), `letta memory` having no write verb, the background memory worker, and the Memory pane''s tree and graph views built from upstream''s `references[]`. Read before answering "it updated its system prompt but the UI shows the old one", touching memory rendering or `web/src/lib/memory-graph.ts`, or memory/persona/frontmatter validation work.'
+description: 'lettuce memory mechanics: `agent.system` is a letta-code-managed preset (editing it opts out of refreshes; no agent tool writes it) while what an agent rewrites is persona.md in its memfs repo (Memory tab, not Agent → General); the memfs location, why no toolset can write memory (only the read-only `Memory` tool), `letta memory` having no write verb, the background memory worker, the Memory pane''s tree and graph views built from upstream''s `references[]`, and the dream run (bff/src/dream/): its fixed per-agent script, the two publish shapes on the local backend, and the persona guarantees. Read before answering "it updated its system prompt but the UI shows the old one", touching memory rendering or `web/src/lib/memory-graph.ts`, memory/persona/frontmatter validation work, or Run dream / Auto dream.'
 ---
 
 # Agent memory and the two system prompts
@@ -32,3 +32,14 @@ description: 'lettuce memory mechanics: `agent.system` is a letta-code-managed p
   parser. References come from the body **after frontmatter is stripped**. Unlinked files are hidden by default
   (the bar counts them); the force layout is ours — seeded, one run per change of file set, with
   `layoutIterations` shrinking as memory grows.
+- **Dream consolidation is ours on top of upstream's `letta dream`.** `Run dream` (or an `Auto dream` cron task,
+  `bff/src/dream/schedule.ts`) runs one fixed per-agent script, `$TASK_LOG_ROOT/dream/<agent-id>/run.sh`, composed
+  by `bff/src/dream/run-script.ts` and rewritten on every prepare. Two carriers, one script, one `flock` on the
+  agent lock: the browser's `launch_subagent` for manual runs, an app-server cron task the Tasks tab can see for
+  scheduled ones. The corpus is `letta trajectories export` filtered to the agent's own sessions, newest first,
+  capped at `DREAM_MAX_SESSIONS` (default 50). The publish step handles **two shapes**: the scratch agent's own
+  memfs when it materializes one (copied in, `persona.md` excluded), or the local backend having handed the scratch
+  the agent's own repo — then the run's own commits are the work and the `PRE_REV..HEAD` range is counted; a scratch
+  that rewrote `persona.md` anyway fails the run. Each run writes `result.json`; the pane's status line reads it via
+  `GET /api/agents/:id/dream`, and the launch transcript shows under Runs (`letta-background-<pid>-<rand6>` —
+  `bff/src/runs/task-logs.ts` mirrors upstream's `process_manager.ts` naming exactly).
