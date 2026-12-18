@@ -282,6 +282,7 @@ deny nothing.
 
 After an upstream sync, the app-server container's own installed `@letta-ai/letta-code` package SHALL
 report the synced release, and Settings → About on the review instance SHALL show it to the operator.
+The release the container reports SHALL be the release every tracked version site names.
 
 #### Scenario: The container reports the synced release
 
@@ -293,3 +294,19 @@ report the synced release, and Settings → About on the review instance SHALL s
 
 - **WHEN** the operator opens Settings → About on the review instance
 - **THEN** the letta-code component line reads the synced release
+
+### Requirement: The stack ships upstream's new guard and sandbox machinery unconfigured
+
+Since 0.34.105 upstream carries new sandbox backends, a read-only shell command policy, a sandbox read-only-memory env gate (`LETTA_SANDBOX_READONLY_MEMORY`), and a write guard for org command-policy artifacts. This stack configures none of them: the app-server container SHALL set no variable named `LETTA_SANDBOX*`, no `command-policy.json` SHALL exist under its config directory, and Bash and the memory paths SHALL behave as on 0.34.103.
+
+#### Scenario: The app-server container sees no sandbox environment
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** no environment variable starting with `LETTA_SANDBOX` is set in the app-server container
+- **AND** a Bash tool call runs through the ordinary unsandboxed path
+
+#### Scenario: The command-policy path stays empty
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** `/root/.letta/command-policy.json` does not exist inside the app-server container
+- **AND** the pre-mode deny pass denies nothing

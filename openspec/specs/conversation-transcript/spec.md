@@ -410,3 +410,26 @@ working line and the tool-call subtitle SHALL read `title` first and `task` as t
 
 - **WHEN** a delegation tool call carries `task` but no `description` or `prompt`
 - **THEN** the subtitle falls back to the `task` text
+
+### Requirement: Memory-tool output arrives as ordinary transcript text
+
+The read-only Memory tool appends a staleness reminder after `</memory_content>` in its result since 0.34.104. The transcript SHALL render a Memory-tool result exactly as it is returned, with no special handling for the reminder, and the shipped app-server build SHALL carry the reminder text.
+
+#### Scenario: The shipped build carries the staleness reminder
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** the app-server's installed `@letta-ai/letta-code` bundle contains the staleness reminder text
+
+#### Scenario: A Memory result renders with the reminder
+
+- **WHEN** an agent turn calls the Memory tool in a review-instance conversation
+- **THEN** the tool step shows the note and the appended reminder as ordinary text
+
+### Requirement: Write-flagged read-only commands ask through the ordinary card
+
+A Bash call whose command is otherwise read-only but carries a write flag (`sed -i`, `sort -o`, `tree -o`, `xxd -r`, `yq -i`) no longer runs silently since 0.34.105: it SHALL produce an ordinary approval request, and the transcript SHALL render that request with the standard approval card.
+
+#### Scenario: A sed -i call opens the standard approval card
+
+- **WHEN** an agent Bash call carries `sed -i` in a conversation with approvals on
+- **THEN** the conversation shows an ordinary approval card naming the command, and approving it runs the command
