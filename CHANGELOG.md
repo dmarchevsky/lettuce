@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **letta-code 0.34.103 → 0.34.105.** Persona text may now contain `$&`-style sequences: a memory note or persona that held one used to corrupt the system prompt compiled from it. A memory note now arrives with a standing reminder to verify its claims before acting on them. And a shell command that puts a write flag on an otherwise read-only command (`sed -i`, `sort -o`, `tree -o`, `xxd -r`, `yq -i`) asks for approval instead of running silently. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
+
 ## [v0.64.1-letta_0.34.103] - 2026-12-17
 
 ### Added
