@@ -160,6 +160,16 @@ BEHAVIOR_FILES=(
   "src/tools/impl/subagent-tools.ts"
   "src/backend/dev/pi-messages.ts"
   "src/tools/impl/cursor-session.ts"
+  # Three more this range (0.34.103..105) moved unwatched. system-prompt-compilation.ts is
+  # where persona text is substituted into the compiled system prompt — #6353 fixed a `$&`
+  # corruption there, and the Memory tab's persona claim breaks silently if it regresses.
+  # tools/impl/memory.ts is the read-only Memory tool whose result the transcript renders
+  # verbatim; the #6357 staleness reminder landed in it. subagent-model.ts decides which
+  # model a delegation launch runs when it names none — #6362 made it inherit the parent's,
+  # invisible to typecheck and visible only in a live worker turn.
+  "src/backend/local/system-prompt-compilation.ts"
+  "src/tools/impl/memory.ts"
+  "src/agent/subagents/subagent-model.ts"
 )
 
 # The connections serve the catalog bundled in this package: which hosts name
