@@ -337,3 +337,17 @@ for a manual run, the dream task's runs for a scheduled one — and for a failed
 
 - **WHEN** the operator opens the Memory tab after a scheduled dream completed
 - **THEN** the status line carries its outcome and says the log is in the dream task's runs
+
+### Requirement: Persona text reaches the compiled system prompt intact
+
+Persona text SHALL reach the compiled system prompt verbatim. Since 0.34.104 upstream substitutes `CORE_MEMORY_VARIABLE` with a function replacer, so a `$&`-style sequence written in persona.md no longer corrupts the prompt. The app-server build the flow ships SHALL carry that substitution shape, and a persona containing `$&` SHALL compile unchanged.
+
+#### Scenario: The shipped build substitutes through a function replacer
+
+- **WHEN** the flow's review-instance app-server container is up
+- **THEN** its installed `@letta-ai/letta-code` bundle contains the `CORE_MEMORY_VARIABLE` function-replacer substitution
+
+#### Scenario: A persona with a literal dollar sequence compiles
+
+- **WHEN** an agent's persona.md contains `$&` and a conversation compiles its system prompt
+- **THEN** the compiled prompt shows the literal `$&` instead of substituted text

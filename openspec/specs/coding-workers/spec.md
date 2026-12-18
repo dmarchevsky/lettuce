@@ -262,7 +262,7 @@ teaches the old keys would send a launch upstream refuses.
 
 ### Requirement: The rebuilt image answers the worker preflight
 
-After the 0.34.103 worker-launch refactor, the app-server image SHALL still carry the coding CLIs:
+After each upstream sync rebuilds the app-server image, the image SHALL still carry the coding CLIs:
 `codex --version` SHALL exit 0 inside the app-server container. The Codex spawn keeps its argv
 `[...configArgs, "app-server", "--stdio"]`, so the shim's rule — the first non-option argument is the
 subcommand — still holds.
