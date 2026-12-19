@@ -187,11 +187,13 @@ function oldestFirst(a: AutoArchiveConversation, b: AutoArchiveConversation): nu
  * Which conversation ids to archive under one agent's rule. Pure on purpose:
  * the list rows, the rule, the busy set and the clock go in, ids come out.
  *
- * The age rule archives every open conversation past its age. The keep-open
- * rule trims the eligible set — the past-age ones when the age rule is also
- * set, otherwise every open one — oldest-first until the open count is at most
- * keepOpen. A conversation with a turn in progress (`busyIds`) is never
- * archived, but it stays open and so still counts toward the keep-open floor.
+ * The archive candidates are the open conversations; the age rule narrows them
+ * to the ones past its age. With a keep-open rule the sweep archives candidates
+ * oldest-first until the open count is at most keep-open — so with both rules
+ * the age limit only ever prunes the excess above the floor, and recent work is
+ * untouchable. Without one, every candidate is archived. A conversation with a
+ * turn in progress (`busyIds`) is never archived, but it stays open and so
+ * still counts toward the keep-open floor.
  */
 export function selectAutoArchiveArchivals(
   conversations: readonly AutoArchiveConversation[],
@@ -206,29 +208,22 @@ export function selectAutoArchiveArchivals(
   // floor honest.
   const candidates = open.filter((c) => !busyIds.has(c.id));
   const ageCutoff = cfg.days === undefined ? null : now - cfg.days * DAY_MS;
-  const pastAge = (c: AutoArchiveConversation): boolean => {
+  const eligible = candidates.filter((c) => {
     if (ageCutoff === null) return true;
     const time = stalenessMs(c);
     return time === null || time < ageCutoff;
-  };
-
-  const picked = new Set<string>();
-  if (ageCutoff !== null) {
-    for (const c of candidates) if (pastAge(c)) picked.add(c.id);
+  });
+  if (cfg.keepOpen === undefined) return eligible.map((c) => c.id);
+  let over = open.length - cfg.keepOpen;
+  if (over <= 0) return [];
+  eligible.sort(oldestFirst);
+  const picked: string[] = [];
+  for (const c of eligible) {
+    if (over <= 0) break;
+    picked.push(c.id);
+    over -= 1;
   }
-  if (cfg.keepOpen !== undefined) {
-    let over = open.length - cfg.keepOpen - picked.size;
-    if (over > 0) {
-      const eligible = candidates.filter((c) => !picked.has(c.id) && pastAge(c));
-      eligible.sort(oldestFirst);
-      for (const c of eligible) {
-        if (over <= 0) break;
-        picked.add(c.id);
-        over -= 1;
-      }
-    }
-  }
-  return [...picked];
+  return picked;
 }
 
 /** The list page size and page cap: at most 10 pages of 500 are walked per agent. */
