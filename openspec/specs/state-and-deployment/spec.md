@@ -267,7 +267,8 @@ deny nothing.
 
 After an upstream sync, the app-server container's own installed `@letta-ai/letta-code` package SHALL
 report the synced release, and Settings → About on the review instance SHALL show it to the operator.
-The release the container reports SHALL be the release every tracked version site names.
+The release the container reports SHALL be the release every tracked version site names, and the sites
+SHALL name the synced release itself, not merely agree with one another.
 
 #### Scenario: The container reports the synced release
 
@@ -279,6 +280,11 @@ The release the container reports SHALL be the release every tracked version sit
 
 - **WHEN** the operator opens Settings → About on the review instance
 - **THEN** the letta-code component line reads the synced release
+
+#### Scenario: The sites name the synced release
+
+- **WHEN** the worktree's checks run after the sync
+- **THEN** `bun run check-version-pin` exits 0, and the compose build arg and the root package dependency line read the synced release
 
 ### Requirement: The stack ships upstream's new guard and sandbox machinery unconfigured
 
@@ -295,6 +301,29 @@ Since 0.34.105 upstream carries new sandbox backends, a read-only shell command 
 - **WHEN** the flow's review instance is deployed after the sync
 - **THEN** `/root/.letta/command-policy.json` does not exist inside the app-server container
 - **AND** the pre-mode deny pass denies nothing
+
+### Requirement: Shell deny rules gate shell wrappers and terminal input
+
+Shell deny rules SHALL stop every command a shell call can run: compound lines are expanded and
+matched, and since 0.34.106 so are `exec_command`'s shell argument and `write_stdin`'s typed input,
+with deeper unwrapping of `eval`, `nice`, `timeout` or `env -S`. While any shell deny rule exists — per-agent tool access or Strict mode — interactive terminal input SHALL NOT run
+silently. The guard's policy input is those deny rules only: this stack writes no
+`command-policy.json`.
+
+#### Scenario: The guard ships with the synced release
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** the app-server container's `letta.js` contains the deny reason "Terminal input can run commands that shell rules block" and the shell-rule helper `extraShellRuleCommands`
+
+#### Scenario: The guard's policy input stays deny rules only
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** `/root/.letta/command-policy.json` still does not exist inside the app-server container, so the guard matches only deny rules and blocked commands
+
+#### Scenario: A denied command cannot slip through typed input or a wrapper
+
+- **WHEN** an agent whose tool access denies a shell command types it into a running terminal, or runs it inside a wrapper such as `eval`
+- **THEN** the typed input is asked about instead of running silently, and the wrapped command is denied
 
 ### Requirement: Every component pin agrees in every site that names it
 

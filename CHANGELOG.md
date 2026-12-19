@@ -5,13 +5,18 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
-## [v0.64.2-letta_0.34.105] - 2026-12-19
+## [v0.65.1-letta_0.34.108] - 2026-12-19
 
 ### Fixed
 - **Codex 0.174.0 → 0.179.0** — five upstream releases for the coding worker an agent delegates a task to. The protocol field our shim rewrites was measured unchanged on both versions, so a worker run is the thing to re-check after the deploy. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
 - **Claude Code 2.1.337 → 2.1.352** — fifteen releases for the coding worker an agent delegates a task to. The two things our worker depends on were checked on both versions rather than assumed: the sign-in preflight answers identically, and the streaming interface it runs over is unchanged, including the line that acknowledges a task was taken. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
 - **GitHub CLI 2.106.1 → 2.108.0** — the CLI a `WatchPR` watch shells out to for every `gh api` call. The download is checked against the release's own checksums list at build time, and the rebuilt image reports 2.108.0. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
 - cloudflared 2026.12.0 → 2026.12.2 — two releases for the tunnel container. The tunnel container only. Recreating it drops the tunnel for a few seconds, so the app is briefly unreachable while everything else keeps running.
+
+## [v0.65.0-letta_0.34.108] - 2026-12-19
+
+### Changed
+- **letta-code 0.34.105 → 0.34.108.** Denying a shell command is harder to slip past: the agent's deny rules now also match commands wrapped in `eval`, `nice` or `timeout`, and typing into a running terminal asks instead of running silently while any shell rule denies commands. A turn whose model endpoint keeps timing out fails with the ordinary timeout card after one retry instead of sitting through the full retry budget. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 - **letta-code 0.34.103 → 0.34.105.** Persona text may now contain `$&`-style sequences: a memory note or persona that held one used to corrupt the system prompt compiled from it. A memory note now arrives with a standing reminder to verify its claims before acting on them. And a shell command that puts a write flag on an otherwise read-only command (`sed -i`, `sort -o`, `tree -o`, `xxd -r`, `yq -i`) asks for approval instead of running silently. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 
 ## [v0.64.1-letta_0.34.103] - 2026-12-17
