@@ -18,14 +18,17 @@ import { fullSizeSources } from "../lib/generated-images.ts";
 import {
   groupTranscript,
   isNarration,
+  pendingCompactStartedAt,
   type TranscriptEntry,
   type TranscriptFile,
   type TranscriptItem,
 } from "../lib/messages.ts";
+import type { QueuedItem } from "../lib/queue-actions.ts";
 import { resolveLiveWorkerRun, workerKindOf } from "../lib/run-link.ts";
 import type { LiveSubagent } from "../lib/subagents.ts";
 import { formatEntryTime, formatEntryTimeFull } from "../lib/timestamps.ts";
 import { parseToolArgs, summarizeToolCall } from "../lib/tool-summary.ts";
+import type { TurnUsage } from "../lib/usage.ts";
 import { formatElapsed, isDelegationTool } from "../lib/working.ts";
 import { type FileLinks, useFileLinks } from "../state/use-file-links.ts";
 import type { SessionApi } from "../state/use-session.ts";
@@ -34,6 +37,7 @@ import { ClaudeRunSheet } from "./ClaudeRunSheet.tsx";
 import { CodexRunSheet } from "./CodexRunSheet.tsx";
 import { Icon } from "./Icon.tsx";
 import { ImageStrip } from "./ImageStrip.tsx";
+import { LiveActivityLine } from "./LiveActivityLine.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { PiRunCard } from "./PiRunCard.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
@@ -77,6 +81,24 @@ interface Props {
   onOpenPiRun: (runId: string, session: string | null) => void;
   /** Label entries with their time; toggled in the filter sheet. */
   showTimestamps: boolean;
+  /**
+   * Compact (the default): a live run stays folded to its single activity
+   * line; off, it streams one step per row as before. The Filter sheet's one
+   * Display switch.
+   */
+  compactSteps: boolean;
+  /** A stop was accepted but the turn has not ended yet. */
+  stopping: boolean;
+  /** --- The live line's clocks and metrics; see `LiveActivityLine.tsx`. --- */
+  turnStartedAt: number | null;
+  lastActivityAt: number | null;
+  usage: TurnUsage | null;
+  /** The turn's patient witness; see `modelCallActive` in `lib/working.ts`. */
+  modelCallActive: boolean;
+  /** The queued items the line's `queue +N` echo counts. */
+  queue: readonly QueuedItem[];
+  /** Stop the live turn — the amber stall's one affordance. */
+  onAbort: () => void;
   /** "Edit" on your last message: put its text back in the composer. Stable. */
   onEditMessage: (text: string) => void;
   /**
@@ -197,6 +219,14 @@ export function MessageList({
   onOpenFile,
   onOpenPiRun,
   showTimestamps,
+  compactSteps,
+  stopping,
+  turnStartedAt,
+  lastActivityAt,
+  usage,
+  modelCallActive,
+  queue,
+  onAbort,
   onEditMessage,
   onResendMessage,
   onAnswerQuestion,
@@ -373,6 +403,48 @@ export function MessageList({
   const toggleSteps = (id: string, open: boolean) =>
     setOpenSteps((current) => new Map(current).set(id, !open));
 
+  // The newest live run carries the activity line in compact mode: the fold
+  // exists by then, so the line rides its head rather than repeating as a row.
+  const liveStepsHost = useMemo(() => {
+    let id: string | null = null;
+    for (const item of items) {
+      if (item.kind === "steps" && liveStepsIds.has(item.id)) id = item.id;
+    }
+    return id;
+  }, [items, liveStepsIds]);
+
+  /**
+   * When a `/compact` began, or null when none is running. This is also the
+   * only thing that can notice a compaction that never reported back: a
+   * compaction renders no frames to an idle transcript, so the clock ticks
+   * while a marker is held and the line unwinds itself once
+   * `pendingCompactStartedAt` refuses an expired one.
+   */
+  const compactStartedAt = pendingCompactStartedAt(entries);
+  const [, tickCompacting] = useState(0);
+  useEffect(() => {
+    if (compactStartedAt === null || processing) return;
+    const timer = setInterval(() => tickCompacting((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [compactStartedAt, processing]);
+
+  const liveLine =
+    processing || compactStartedAt !== null ? (
+      <LiveActivityLine
+        entries={entries}
+        queue={queue}
+        cwd={cwd}
+        stopping={stopping}
+        turnStartedAt={turnStartedAt}
+        lastActivityAt={lastActivityAt}
+        compactStartedAt={compactStartedAt}
+        usage={usage}
+        modelCallActive={modelCallActive}
+        liveSubagents={liveSubagents ?? {}}
+        onAbort={onAbort}
+      />
+    ) : null;
+
   // Only your latest message offers Edit: it is the one a resend replaces in
   // spirit, and an Edit on something older would read as rewriting history.
   const lastUserId = useMemo(() => {
@@ -472,7 +544,12 @@ export function MessageList({
 
         {items.map((item) => {
           if (item.kind !== "steps") return renderEntry(item.entry);
-          const open = openSteps.get(item.id) ?? liveStepsIds.has(item.id);
+          const isLive = liveStepsIds.has(item.id);
+          // Compact, the live run stays closed — its head *is* the activity
+          // line, and the step rows stay hidden until you tap. Extended, it
+          // streams open, one step per row, as it always did.
+          const open = openSteps.get(item.id) ?? (isLive && !compactSteps);
+          const isHost = isLive && compactSteps && item.id === liveStepsHost;
           return (
             <StepsGroup
               key={`steps:${item.id}`}
@@ -480,14 +557,23 @@ export function MessageList({
               open={open}
               onToggle={() => toggleSteps(item.id, open)}
               showTimestamps={showTimestamps}
+              live={isHost}
+              head={isHost ? liveLine : undefined}
             >
               {open ? item.entries.map((entry) => renderEntry(entry, true)) : null}
             </StepsGroup>
           );
         })}
 
-        {/* No working dots here: the composer's "Agent is working" line is the
-            one indicator, and unlike these it does not scroll away. */}
+        {/* The turn runs but has produced no steps fold yet — just after a
+            send, or a `/compact`, the one thing the harness does with no turn
+            in flight: the line is its own tail row until a fold appears to
+            carry it. */}
+        {liveLine && liveStepsHost === null ? (
+          <div className="steps live solo">
+            <div className="steps-head">{liveLine}</div>
+          </div>
+        ) : null}
       </div>
 
       {!stuck ? (
@@ -1022,18 +1108,26 @@ function EntryTime({ date }: { date: string }) {
 /**
  * A run of the agent's work between two messages, folded to one line:
  * "▸ 11 steps · Thinking ×6 · Bash ×5". Open, it shows every step as before.
+ *
+ * `live` marks the run carrying the activity line as its head: the counts give
+ * way to it, and the chevron does too — the pulsing dots already say that more
+ * is coming.
  */
 function StepsGroup({
   item,
   open,
   onToggle,
   showTimestamps,
+  live = false,
+  head,
   children,
 }: {
   item: Extract<TranscriptItem, { kind: "steps" }>;
   open: boolean;
   onToggle: () => void;
   showTimestamps: boolean;
+  live?: boolean;
+  head?: ReactNode;
   children: ReactNode;
 }) {
   const total = item.steps;
@@ -1050,17 +1144,23 @@ function StepsGroup({
   );
   const headline = item.headline ? plainLine(item.headline) : "";
   return (
-    <div className={`steps${open ? " open" : ""}${headline ? " headed" : ""}`}>
+    <div
+      className={`steps${open ? " open" : ""}${headline ? " headed" : ""}${live ? " live" : ""}`}
+    >
       <button type="button" className="steps-head" aria-expanded={open} onClick={onToggle}>
-        <Icon name={open ? "chevron-down" : "chevron-right"} className="chevron" />
-        {headline ? (
-          // The turn's latest narration names the run; the counts go under it.
-          <span className="steps-stack">
-            <span className="steps-headline">{headline}</span>
-            <span className="steps-line">{counts}</span>
-          </span>
-        ) : (
-          counts
+        {head ?? (
+          <>
+            <Icon name={open ? "chevron-down" : "chevron-right"} className="chevron" />
+            {headline ? (
+              // The turn's latest narration names the run; the counts go under it.
+              <span className="steps-stack">
+                <span className="steps-headline">{headline}</span>
+                <span className="steps-line">{counts}</span>
+              </span>
+            ) : (
+              counts
+            )}
+          </>
         )}
         {showTimestamps ? <EntryTime date={item.date} /> : null}
       </button>

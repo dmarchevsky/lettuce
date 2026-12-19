@@ -8,7 +8,7 @@
  */
 import { expect, test } from "bun:test";
 import { mount } from "../test/harness.tsx";
-import { WorkingLine } from "./WorkingLine.tsx";
+import { LiveActivityLine } from "./LiveActivityLine.tsx";
 
 const TURN = Date.now() - 400_000; // the turn has been running a long time
 const SHORT_SILENCE = Date.now() - 90_000; // ... and silent for a minute and a half
@@ -16,7 +16,7 @@ const LONG_SILENCE = Date.now() - 330_000; // ... silent past the five-minute wa
 
 function line(modelCallActive: boolean, lastActivityAt: number) {
   return mount(
-    <WorkingLine
+    <LiveActivityLine
       entries={[]}
       queue={[]}
       cwd="/work/a"

@@ -72,15 +72,22 @@ function useIsNarrow(): boolean {
 }
 
 /**
- * The one grammar for every phase is `lib/working.ts`; this only renders the
+ * The transcript's live activity line: what the agent is doing, how long it has
+ * been at it, and how fast it is going. One grammar for every phase —
+ * `lib/working.ts` derives the state and words it; this only renders the
  * slots and ticks the clock once a second so the elapsed moves even when no
  * frame arrives.
+ *
+ * It is the head of the live steps fold (see `MessageList.tsx`), or a
+ * standalone row at the transcript's end when the turn has produced no fold
+ * yet — and `/compact` always takes that path, the one thing the harness does
+ * with no turn in flight.
  *
  * The right-hand cluster rides the right edge at every width; a metric is
  * dropped narrow→wide in a fixed order (step count and the queue echo are
  * desktop-only) so the phone line stays `activity · tok/s · elapsed`.
  */
-export function WorkingLine({
+export function LiveActivityLine({
   entries,
   queue,
   cwd,

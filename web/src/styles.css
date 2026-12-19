@@ -1342,6 +1342,24 @@ nav.rail.rail-collapsed {
   color: var(--muted);
   font-weight: 400;
 }
+/* The live run: its head is the activity line (see `LiveActivityLine.tsx`),
+   so the counts and the chevron gave way to it — the pulsing dots already
+   say that more is coming. Same fold geometry as a folded run, one shade
+   brighter: this run is not finished, and the line moves. */
+.steps.live > .steps-head > .working-line {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+/* No live fold to carry the line yet — just after a send, or a `/compact`
+   with no turn in flight. Same rail, but it opens onto nothing until the
+   first step arrives, so it borrows no pointer. */
+.steps.live.solo > .steps-head {
+  cursor: default;
+}
+.steps.live.solo > .steps-head > .working-line {
+  padding: 0;
+}
 /* The agent's narration inside an open run: its own words, on the agent's
    rail colour, without the panel an answer gets. */
 .entry.narration {
@@ -1767,8 +1785,8 @@ nav.rail.rail-collapsed {
   }
 }
 
-/* The transcript's own working dots are gone — the composer's "Agent is
-   working" line is the single indicator — but its pulse lives on here. */
+/* The pulse outliving its original owner: the transcript used to have its own
+   working dots before the live activity line became the single indicator. */
 @keyframes pulse {
   0%,
   60%,
@@ -1799,10 +1817,10 @@ nav.rail.rail-collapsed {
 
 /* ── Queue + composer ────────────────────────────────────────────────────── */
 
-/* What the agent is doing, and why the button under it is red: three
-   agent-green dots, a fixed icon slot, a bright activity phrase, and
-   right-aligned stats — elapsed last so its digits sit still at any width.
-   Segments and drop order are specified in `lib/working.ts`. */
+/* What the agent is doing, how long, and how fast: three agent-green dots, a
+   fixed icon slot, a bright activity phrase, and right-aligned stats — elapsed
+   last so its digits sit still at any width. It rides the live fold's head (or
+   stands alone); segments and drop order are specified in `lib/working.ts`. */
 .working-line {
   display: flex;
   align-items: center;

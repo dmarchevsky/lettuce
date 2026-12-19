@@ -55,6 +55,7 @@ import {
   writeLastSection,
 } from "./lib/settings-sections.ts";
 import type { Access, Signin } from "./lib/signin.ts";
+import { readStepsCompact, writeStepsCompact } from "./lib/steps-view.ts";
 import {
   readStructuredOutput,
   type StructuredOutputPreference,
@@ -619,12 +620,17 @@ function Workspace({ status }: { status: Status }) {
    */
   const [filters, setFilters] = useState<Filters>(() => readFilters());
   const [showTimestamps, setShowTimestamps] = useState(() => readShowTimestamps());
+  const [stepsCompact, setStepsCompact] = useState(() => readStepsCompact());
   /** Text an "Edit" put on its way to the composer; cleared once it lands. */
   const [prefill, setPrefill] = useState<string | null>(null);
   const clearPrefill = useCallback(() => setPrefill(null), []);
   const onShowTimestamps = useCallback((show: boolean) => {
     writeShowTimestamps(show);
     setShowTimestamps(show);
+  }, []);
+  const onStepsCompact = useCallback((compact: boolean) => {
+    writeStepsCompact(compact);
+    setStepsCompact(compact);
   }, []);
   /** A workspace file the agent linked in chat, open in the file viewer. */
   const [openFile, setOpenFile] = useState<string | null>(null);
@@ -991,6 +997,14 @@ function Workspace({ status }: { status: Status }) {
               onOpenFile={setOpenFile}
               onOpenPiRun={openPiRun}
               showTimestamps={showTimestamps}
+              compactSteps={stepsCompact}
+              stopping={conversation.stopping}
+              turnStartedAt={conversation.turnStartedAt}
+              lastActivityAt={conversation.lastActivityAt}
+              usage={conversation.turnUsage}
+              modelCallActive={conversation.modelCallActive}
+              queue={conversation.queueShown}
+              onAbort={() => void conversation.abort()}
               onEditMessage={setPrefill}
               onResendMessage={conversation.resendMessage}
               onAnswerQuestion={conversation.answerQuestions}
@@ -1097,16 +1111,7 @@ function Workspace({ status }: { status: Status }) {
               }}
               onAbort={() => void conversation.abort()}
               stopping={conversation.stopping}
-              turn={{
-                entries: conversation.entries,
-                queue: conversation.queueShown,
-                cwd: conversation.cwd,
-                turnStartedAt: conversation.turnStartedAt,
-                lastActivityAt: conversation.lastActivityAt,
-                usage: conversation.turnUsage,
-                modelCallActive: conversation.modelCallActive,
-                liveSubagents: conversation.liveSubagents,
-              }}
+              cwd={conversation.cwd}
               filters={filters.groups}
               hiddenDetails={filters.hidden}
               onToggleFilter={toggleFilter}
@@ -1114,6 +1119,8 @@ function Workspace({ status }: { status: Status }) {
               onClearFilters={() => setFilters({ groups: new Set(), hidden: new Set() })}
               showTimestamps={showTimestamps}
               onShowTimestamps={onShowTimestamps}
+              compactSteps={stepsCompact}
+              onCompactSteps={onStepsCompact}
               permissionMode={conversation.permissionMode}
               onPermissionMode={conversation.setPermissionMode}
               commands={conversation.commands}

@@ -1,4 +1,4 @@
-import { parseScopeKey, type ActivityScope } from "./protocol.ts";
+import { type ActivityScope, parseScopeKey } from "./protocol.ts";
 import type { NamedConversation } from "./tasks.ts";
 
 /**

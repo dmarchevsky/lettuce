@@ -460,11 +460,7 @@ export function streamingChars(entries: readonly TranscriptEntry[]): number {
   return chars;
 }
 
-export function sampleSpeed(
-  store: SpeedStore,
-  chars: number,
-  generating: boolean,
-): number | null {
+export function sampleSpeed(store: SpeedStore, chars: number, generating: boolean): number | null {
   if (!generating) {
     store.samples = [];
     store.lastChars = -1;

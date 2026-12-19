@@ -19,7 +19,12 @@ function finished(runtime: unknown = scope): WsProtocolMessage {
 /** A tracker whose clock the test advances by hand, so start times are exact. */
 function trackerAt(start: number): { tracker: ActivityTracker; advance: (ms: number) => void } {
   let t = start;
-  return { tracker: new ActivityTracker(() => t), advance: (ms) => void (t += ms) };
+  return {
+    tracker: new ActivityTracker(() => t),
+    advance: (ms: number) => {
+      t += ms;
+    },
+  };
 }
 
 describe("ActivityTracker", () => {

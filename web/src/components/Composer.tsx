@@ -26,18 +26,9 @@ import {
   historyUp,
 } from "../lib/input-history.ts";
 import { enterSends } from "../lib/input-mode.ts";
-import {
-  activeFilterCount,
-  type FilterDetail,
-  type FilterGroup,
-  pendingCompactStartedAt,
-  type TranscriptEntry,
-} from "../lib/messages.ts";
-import type { QueuedItem } from "../lib/queue-actions.ts";
+import { activeFilterCount, type FilterDetail, type FilterGroup } from "../lib/messages.ts";
 import { parseResponseFormat, type ResponseFormat } from "../lib/structured-output.ts";
-import type { LiveSubagent } from "../lib/subagents.ts";
 import { uploadWorkspaceFile } from "../lib/upload.ts";
-import type { TurnUsage } from "../lib/usage.ts";
 import {
   clearsToNewConversation,
   matchSlashCommands,
@@ -48,22 +39,6 @@ import {
 } from "../lib/workspace.ts";
 import { FilterSheet, PermissionSheet, StructuredOutputSheet } from "./ComposerSheets.tsx";
 import { Icon } from "./Icon.tsx";
-import { WorkingLine } from "./WorkingLine.tsx";
-
-/** Everything the working line reads; see `lib/working.ts`. */
-export interface TurnSnapshot {
-  entries: readonly TranscriptEntry[];
-  queue: readonly QueuedItem[];
-  cwd: string | null;
-  turnStartedAt: number | null;
-  lastActivityAt: number | null;
-  usage: TurnUsage | null;
-  /** The working line's patient witness: the loop said this turn is inside a
-   * model call; see `modelCallActive` in `lib/working.ts`. */
-  modelCallActive: boolean;
-  /** Live subagent snapshots; the working line shows a delegated child's activity from these. */
-  liveSubagents: Record<string, LiveSubagent>;
-}
 
 /** The tray's one count line: `2 images · 1 file`, whichever kinds are there. */
 function countLine(images: number, files: number): string {
@@ -130,8 +105,8 @@ interface Props {
   onAbort: () => void;
   /** A stop was accepted but the turn has not ended yet. */
   stopping: boolean;
-  /** Live turn state behind the working line; see `WorkingLine.tsx`. */
-  turn: TurnSnapshot;
+  /** The conversation's workspace; attachments are written into it. */
+  cwd: string | null;
   filters: ReadonlySet<FilterGroup>;
   /** The detail switches, as the list of what is OFF (empty = all shown). */
   hiddenDetails: ReadonlySet<FilterDetail>;
@@ -141,6 +116,9 @@ interface Props {
   /** Transcript timestamps; the toggle lives in the filter sheet. */
   showTimestamps: boolean;
   onShowTimestamps: (show: boolean) => void;
+  /** Live steps fold compact (default); the filter sheet's Display switch. */
+  compactSteps: boolean;
+  onCompactSteps: (compact: boolean) => void;
   permissionMode: PermissionMode | null;
   onPermissionMode: (mode: PermissionMode) => void;
   commands: SlashCommand[];
@@ -217,7 +195,7 @@ export function Composer({
   onSend,
   onAbort,
   stopping,
-  turn,
+  cwd,
   filters,
   hiddenDetails,
   onToggleFilter,
@@ -225,6 +203,8 @@ export function Composer({
   onClearFilters,
   showTimestamps,
   onShowTimestamps,
+  compactSteps,
+  onCompactSteps,
   permissionMode,
   onPermissionMode,
   commands,
@@ -340,7 +320,6 @@ export function Composer({
     const countedFiles = (list: readonly PreparedFile[]) => list.filter((file) => !file.image);
     /** Write one file into the workspace and stage it, or say why it could not. */
     const stageFile = async (file: File, asImage: boolean, owner?: string) => {
-      const cwd = turn.cwd;
       if (!cwd) return;
       uploadIdRef.current += 1;
       const id = uploadIdRef.current;
@@ -425,7 +404,7 @@ export function Composer({
     }
 
     if (documents.length > 0) {
-      if (!turn.cwd) {
+      if (!cwd) {
         errors.push("Open a conversation to attach a file — it goes into that agent's workspace.");
       } else {
         const selection = selectFiles(documents, countedFiles(filesRef.current), inFlight());
@@ -617,21 +596,6 @@ export function Composer({
   };
 
   /**
-   * When a `/compact` began, or null when none is running. This is also the only
-   * thing that can notice a compaction that never reported back: an idle composer
-   * gets no other render, so the clock ticks while a marker is held and the
-   * working line unwinds itself once `pendingCompactStartedAt` refuses an expired
-   * one.
-   */
-  const compactStartedAt = pendingCompactStartedAt(turn.entries);
-  const [, tickCompacting] = useState(0);
-  useEffect(() => {
-    if (compactStartedAt === null) return;
-    const timer = setInterval(() => tickCompacting((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, [compactStartedAt]);
-
-  /**
    * Send what is in the box — or run it, when it names a command.
    *
    * The app-server's message path never inspects a leading slash: that parsing
@@ -820,27 +784,6 @@ export function Composer({
               </li>
             ))}
           </ul>
-        ) : null}
-
-        {processing || compactStartedAt !== null ? (
-          // Above the box, not in the transcript: the transcript's own dots
-          // scroll away, this one says what the agent is doing, how long, and
-          // how fast — and why the button under it is red. It also shows while a
-          // `/compact` runs, the one thing the harness does with no turn in
-          // flight, which would otherwise look like an idle composer.
-          <WorkingLine
-            entries={turn.entries}
-            queue={turn.queue}
-            cwd={turn.cwd}
-            stopping={stopping}
-            turnStartedAt={turn.turnStartedAt}
-            lastActivityAt={turn.lastActivityAt}
-            compactStartedAt={compactStartedAt}
-            usage={turn.usage}
-            modelCallActive={turn.modelCallActive}
-            liveSubagents={turn.liveSubagents}
-            onAbort={onAbort}
-          />
         ) : null}
 
         <div className="composer-box">
@@ -1107,10 +1050,10 @@ export function Composer({
             <button
               type="button"
               className="icon-button flat"
-              disabled={disabled || trayFull(trayImages, trayFiles, Boolean(turn.cwd))}
+              disabled={disabled || trayFull(trayImages, trayFiles, Boolean(cwd))}
               onClick={() => fileInputRef.current?.click()}
-              title={attachTitle(trayImages, trayFiles, Boolean(turn.cwd))}
-              aria-label={attachTitle(trayImages, trayFiles, Boolean(turn.cwd))}
+              title={attachTitle(trayImages, trayFiles, Boolean(cwd))}
+              aria-label={attachTitle(trayImages, trayFiles, Boolean(cwd))}
             >
               <Icon name="attach" />
             </button>
@@ -1181,6 +1124,8 @@ export function Composer({
           onClear={onClearFilters}
           showTimestamps={showTimestamps}
           onShowTimestamps={onShowTimestamps}
+          compactSteps={compactSteps}
+          onCompactSteps={onCompactSteps}
           onClose={() => setSheet(null)}
         />
       ) : null}
