@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.65.2-letta_0.34.108] - 2026-12-19
+
+### Fixed
+- **The composer now offers `/recompile`.** Typing `/rec` lists it; running it recompiles the conversation and a toast reports the result.
+
 ## [v0.65.1-letta_0.34.108] - 2026-12-19
 
 ### Fixed
