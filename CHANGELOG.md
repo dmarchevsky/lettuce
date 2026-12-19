@@ -5,6 +5,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.65.0-letta_0.34.108] - 2026-12-19
+
 ### Changed
 - **letta-code 0.34.105 → 0.34.108.** Denying a shell command is harder to slip past: the agent's deny rules now also match commands wrapped in `eval`, `nice` or `timeout`, and typing into a running terminal asks instead of running silently while any shell rule denies commands. A turn whose model endpoint keeps timing out fails with the ordinary timeout card after one retry instead of sitting through the full retry budget. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 - **letta-code 0.34.103 → 0.34.105.** Persona text may now contain `$&`-style sequences: a memory note or persona that held one used to corrupt the system prompt compiled from it. A memory note now arrives with a standing reminder to verify its claims before acting on them. And a shell command that puts a write flag on an otherwise read-only command (`sed -i`, `sort -o`, `tree -o`, `xxd -r`, `yq -i`) asks for approval instead of running silently. Built into the app-server image, so the deploy recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
