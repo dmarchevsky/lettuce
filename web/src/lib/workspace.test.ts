@@ -4,6 +4,7 @@ import {
   matchSlashCommands,
   parseSlashCommand,
   readCommands,
+  recompileVerdict,
   type SlashCommand,
 } from "./workspace.ts";
 
@@ -109,6 +110,20 @@ describe("matchSlashCommands", () => {
 
 // The app-server removed the remote `clear` in 0.34.15, so these words are not commands here — the
 // composer answers them with a new conversation instead of sending the word to the agent.
+// The native run path maps the app-server's answer to a verdict here, so the
+// failure toast has a proven mapping without needing a failing backend.
+describe("recompileVerdict", () => {
+  test("a successful answer means recompiled", () => {
+    expect(recompileVerdict({ success: true })).toBeNull();
+    expect(recompileVerdict({})).toBeNull();
+  });
+
+  test("a failed answer names its error, or a default when it has none", () => {
+    expect(recompileVerdict({ success: false, error: "Backend refused" })).toBe("Backend refused");
+    expect(recompileVerdict({ success: false })).toContain("recompile");
+  });
+});
+
 describe("clearsToNewConversation", () => {
   test("only the bare habit words", () => {
     expect(clearsToNewConversation("/clear")).toBe(true);

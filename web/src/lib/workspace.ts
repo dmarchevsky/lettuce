@@ -106,6 +106,18 @@ const COMMAND_DESCRIPTIONS: Record<string, string> = {
  */
 const NATIVE_COMMANDS = ["recompile"] as const;
 
+/**
+ * The verdict of a `conversation_recompile` answer: null means recompiled,
+ * anything else is the line to show the operator. Split out so the failure
+ * mapping is a testable surface — the failure toast otherwise needs a failing
+ * backend to exercise.
+ */
+export function recompileVerdict(response: { success?: boolean; error?: string }): string | null {
+  return response.success === false
+    ? (response.error ?? "Could not recompile the conversation.")
+    : null;
+}
+
 /** Build the palette from what device status advertises, built-ins then mods. */
 export function readCommands(supported: unknown, mods: unknown): SlashCommand[] {
   const builtins = (Array.isArray(supported) ? supported : [])

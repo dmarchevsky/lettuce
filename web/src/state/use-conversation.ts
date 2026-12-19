@@ -75,6 +75,7 @@ import {
   isPermissionMode,
   type PermissionMode,
   readCommands,
+  recompileVerdict,
   type SlashCommand,
 } from "../lib/workspace.ts";
 import type { SessionApi } from "./use-session.ts";
@@ -1831,9 +1832,7 @@ export function useConversation(
         "conversation_recompile",
         { conversation_id: scope.conversation_id },
       );
-      return response.success === false
-        ? (response.error ?? "Could not recompile the conversation.")
-        : null;
+      return recompileVerdict(response);
     } catch (cause) {
       return errorMessage(cause);
     }
