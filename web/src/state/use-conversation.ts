@@ -245,6 +245,12 @@ export interface ConversationApi {
   resumeQueue: () => void;
   runCommand: (commandId: string, args?: string) => void;
   /**
+   * Recompile the open conversation through the native `conversation_recompile`
+   * command. Resolves null on success, the error text otherwise; the caller
+   * decides how loud the outcome is (App toasts it).
+   */
+  recompile: () => Promise<string | null>;
+  /**
    * Bumped on every `skills_updated` frame, so Settings → Skills re-reads its
    * list — including after an agent's own shell enabled or disabled one.
    */
@@ -1811,6 +1817,28 @@ export function useConversation(
     [scope, send],
   );
 
+  /**
+   * The one slash command that does not ride `runCommand`: upstream has no
+   * `execute_command` case for `recompile`, so the slash entry reaches the
+   * app-server as the native `conversation_recompile` command instead — the
+   * one the BFF already allows (`bff/src/session/protocol.ts`). The response
+   * carries the request id, so unlike `runCommand` this call learns the verdict.
+   */
+  const recompile = useCallback(async (): Promise<string | null> => {
+    if (!scope) return "Open a conversation first.";
+    try {
+      const response = await request<{ success?: boolean; error?: string }>(
+        "conversation_recompile",
+        { conversation_id: scope.conversation_id },
+      );
+      return response.success === false
+        ? (response.error ?? "Could not recompile the conversation.")
+        : null;
+    } catch (cause) {
+      return errorMessage(cause);
+    }
+  }, [request, scope]);
+
   return {
     entries,
     processing,
@@ -1838,6 +1866,7 @@ export function useConversation(
     forceSend,
     resumeQueue,
     runCommand,
+    recompile,
     skillsVersion,
     permissionMode,
     setPermissionMode,

@@ -1117,7 +1117,18 @@ function Workspace({ status }: { status: Status }) {
               permissionMode={conversation.permissionMode}
               onPermissionMode={conversation.setPermissionMode}
               commands={conversation.commands}
-              onRunCommand={(id, args) => conversation.runCommand(id, args)}
+              onRunCommand={(id, args) => {
+                // The one command id the app answers itself: upstream runs
+                // recompile as a native conversation command, and the answer
+                // is worth a line on screen either way.
+                if (id === "recompile") {
+                  void conversation.recompile().then((failure) => {
+                    toast(failure ?? "Recompiled this conversation", failure ? "bad" : "ok");
+                  });
+                  return;
+                }
+                conversation.runCommand(id, args);
+              }}
               onNewConversation={() => void agents.createConversation()}
               onOpenModels={() => setShowModels(true)}
               modelsDisabled={!scope}
