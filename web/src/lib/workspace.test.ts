@@ -4,6 +4,7 @@ import {
   matchSlashCommands,
   parseSlashCommand,
   readCommands,
+  recompileVerdict,
   type SlashCommand,
 } from "./workspace.ts";
 
@@ -19,7 +20,21 @@ describe("readCommands", () => {
       ["compact", "secret", "toolset", "channels", "upgrade-letta-code"],
       [],
     );
-    expect(commands.map((command) => command.id)).toEqual(["compact"]);
+    expect(commands.map((command) => command.id)).toEqual(["compact", "recompile"]);
+  });
+
+  test("offers /recompile although the app-server never advertises it", () => {
+    // Upstream's advertised list (listener-constants.ts) has no `recompile`;
+    // the palette carries it as a native command (see NATIVE_COMMANDS).
+    const commands = readCommands(["compact"], []);
+    const entry = commands.find((command) => command.id === "recompile");
+    expect(entry?.description).toContain("prompt cache");
+  });
+
+  test("keeps one /recompile when upstream also advertises it", () => {
+    // A future upstream that advertises the id must not double the entry.
+    const commands = readCommands(["recompile", "compact"], []);
+    expect(commands.filter((command) => command.id === "recompile")).toHaveLength(1);
   });
 
   test("mod commands keep their description and args hint", () => {
@@ -27,13 +42,22 @@ describe("readCommands", () => {
       [],
       [{ id: "resume", description: "Build a CV", args: "<role>" }],
     );
-    expect(commands).toEqual([{ id: "resume", description: "Build a CV", args: "<role>" }]);
+    expect(commands.map((command) => command.id)).toEqual(["recompile", "resume"]);
+    expect(commands[1]).toEqual({ id: "resume", description: "Build a CV", args: "<role>" });
   });
 });
 
 describe("parseSlashCommand", () => {
   test("a bare advertised command is recognised", () => {
     expect(parseSlashCommand("/compact", COMMANDS)).toEqual({ id: "compact" });
+  });
+
+  test("the native /recompile entry parses as a command", () => {
+    // Exact-match parsing is generic; this proves it holds for the entry the
+    // palette gained without an advertisement.
+    expect(parseSlashCommand("/recompile", readCommands(["compact"], []))).toEqual({
+      id: "recompile",
+    });
   });
 
   test("everything after the name becomes args", () => {
@@ -86,6 +110,20 @@ describe("matchSlashCommands", () => {
 
 // The app-server removed the remote `clear` in 0.34.15, so these words are not commands here — the
 // composer answers them with a new conversation instead of sending the word to the agent.
+// The native run path maps the app-server's answer to a verdict here, so the
+// failure toast has a proven mapping without needing a failing backend.
+describe("recompileVerdict", () => {
+  test("a successful answer means recompiled", () => {
+    expect(recompileVerdict({ success: true })).toBeNull();
+    expect(recompileVerdict({})).toBeNull();
+  });
+
+  test("a failed answer names its error, or a default when it has none", () => {
+    expect(recompileVerdict({ success: false, error: "Backend refused" })).toBe("Backend refused");
+    expect(recompileVerdict({ success: false })).toContain("recompile");
+  });
+});
+
 describe("clearsToNewConversation", () => {
   test("only the bare habit words", () => {
     expect(clearsToNewConversation("/clear")).toBe(true);

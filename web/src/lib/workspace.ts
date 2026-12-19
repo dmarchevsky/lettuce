@@ -92,14 +92,45 @@ const COMMAND_DESCRIPTIONS: Record<string, string> = {
   "context-limit": "Show the current context window usage",
   doctor: "Run environment diagnostics",
   init: "Explore the working directory and write a project guide",
+  recompile: "Recompile agent + conversation (rebuilds the prompt cache)",
   reload: "Reload settings, local mods and agent secrets",
 };
+
+/**
+ * Ids the app-server can run but never advertises — the mirror of
+ * `UNDISPATCHABLE`. `recompile` has no `execute_command` case upstream
+ * (`websocket/listener/commands.ts` switches without it); it is the native
+ * `conversation_recompile` command, which the BFF already allows for browser
+ * sessions. The app runs it on that path — see `recompile` in
+ * `web/src/state/use-conversation.ts`, where the run routes by id.
+ */
+const NATIVE_COMMANDS = ["recompile"] as const;
+
+/**
+ * The verdict of a `conversation_recompile` answer: null means recompiled,
+ * anything else is the line to show the operator. Split out so the failure
+ * mapping is a testable surface — the failure toast otherwise needs a failing
+ * backend to exercise.
+ */
+export function recompileVerdict(response: { success?: boolean; error?: string }): string | null {
+  return response.success === false
+    ? (response.error ?? "Could not recompile the conversation.")
+    : null;
+}
 
 /** Build the palette from what device status advertises, built-ins then mods. */
 export function readCommands(supported: unknown, mods: unknown): SlashCommand[] {
   const builtins = (Array.isArray(supported) ? supported : [])
     .filter((id): id is string => typeof id === "string" && !UNDISPATCHABLE.has(id))
     .map((id) => ({ id, description: COMMAND_DESCRIPTIONS[id] ?? "" }));
+
+  // An id upstream later starts advertising keeps its advertised entry; the
+  // native pass adds only what the advertisement missed.
+  const advertised = new Set(builtins.map((command) => command.id));
+  const native = NATIVE_COMMANDS.filter((id) => !advertised.has(id)).map((id) => ({
+    id,
+    description: COMMAND_DESCRIPTIONS[id] ?? "",
+  }));
 
   const modCommands = (Array.isArray(mods) ? mods : []).flatMap((raw) => {
     if (!raw || typeof raw !== "object") return [];
@@ -114,7 +145,7 @@ export function readCommands(supported: unknown, mods: unknown): SlashCommand[] 
     ];
   });
 
-  return [...builtins, ...modCommands];
+  return [...builtins, ...native, ...modCommands];
 }
 
 /**
