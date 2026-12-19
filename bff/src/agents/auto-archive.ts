@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { errorMessage } from "../errors.ts";
 import { isAgentId } from "./id-list.ts";
 
 /**
@@ -227,4 +229,153 @@ export function selectAutoArchiveArchivals(
     }
   }
   return [...picked];
+}
+
+/** The list page size and page cap: at most 10 pages of 500 are walked per agent. */
+const LIST_LIMIT = 500;
+const MAX_PAGES = 10;
+
+/** The seam `runAutoArchiveSweep` needs from the BFF's one upstream connection. */
+export interface AutoArchiveSweepUpstream {
+  isReady(): boolean;
+  request(
+    command: Record<string, unknown> & { type: string; request_id: string },
+    timeoutMs?: number,
+  ): Promise<unknown>;
+}
+
+export interface AutoArchiveSweepDeps {
+  upstream: AutoArchiveSweepUpstream;
+  /** The agents with a rule — `AgentAutoArchiveStore.all()`. */
+  rules: () => readonly { agentId: string; rule: AutoArchiveRule }[];
+  /** The ids with a turn in progress for this agent, from the registry's activity snapshot. */
+  busyConversationIds: (agentId: string) => ReadonlySet<string>;
+  /** Once per conversation this pass archived: the browser nudge (`session/protocol.ts`). */
+  onArchived: (conversationId: string) => void;
+  log: (message: string) => void;
+}
+
+/** What one pass reports: agents swept, conversations archived, and the per-agent split. */
+export interface AutoArchiveSweepSummary {
+  swept: number;
+  archived: number;
+  perAgent: { agentId: string; days?: number; keepOpen?: number; archived: number }[];
+}
+
+interface ConversationListRow {
+  id?: unknown;
+  archived?: boolean | null;
+  last_message_at?: string | null;
+  updated_at?: string | null;
+  created_at?: string | null;
+}
+
+/**
+ * Every conversation row of one agent, walked with the list's own `after`
+ * cursor up to `MAX_PAGES` pages. The local backend answers `conversation_list`
+ * newest-stale-first and knows no `archive_status` filter, so every row —
+ * archived included — comes here and the decision drops it. Null when the
+ * first page failed: nothing is known about this agent then.
+ */
+async function listAgentConversations(
+  upstream: AutoArchiveSweepUpstream,
+  agentId: string,
+  log: (message: string) => void,
+): Promise<AutoArchiveConversation[] | null> {
+  const rows: AutoArchiveConversation[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    let conversations: ConversationListRow[];
+    try {
+      const response = (await upstream.request({
+        type: "conversation_list",
+        request_id: `bff-auto-archive-list-${agentId}-${page}-${randomUUID()}`,
+        query: { agent_id: agentId, limit: LIST_LIMIT, ...(after ? { after } : {}) },
+      })) as { success: boolean; conversations?: ConversationListRow[]; error?: string };
+      if (!response.success) {
+        log(`Auto-archive: conversation_list refused for ${agentId}: ${response.error}`);
+        break;
+      }
+      conversations = response.conversations ?? [];
+    } catch (error) {
+      log(`Auto-archive: conversation_list failed for ${agentId}: ${errorMessage(error)}`);
+      // A failed first page means nothing is known; a later page failing
+      // still leaves the pages already walked worth deciding over.
+      return page === 0 ? null : rows;
+    }
+    for (const row of conversations) {
+      if (typeof row?.id === "string") {
+        rows.push({
+          id: row.id,
+          archived: row.archived,
+          last_message_at: row.last_message_at,
+          updated_at: row.updated_at,
+          created_at: row.created_at,
+        });
+      }
+    }
+    if (conversations.length < LIST_LIMIT) return rows;
+    after = String(conversations[conversations.length - 1]?.id ?? "");
+    if (!after) return rows;
+  }
+  return rows.length > 0 ? rows : null;
+}
+
+/**
+ * One sweep over every configured agent: page its list, drop archived and
+ * busy rows, apply the rule, and archive each hit with
+ * `conversation_update {body:{archived:true}}` — the same verb the Archive
+ * menu item uses. The busy set is read when the agent's pass starts; a turn
+ * that begins mid-window loses at most a list row one menu click from back.
+ */
+export async function runAutoArchiveSweep(
+  deps: AutoArchiveSweepDeps,
+): Promise<AutoArchiveSweepSummary> {
+  const summary: AutoArchiveSweepSummary = { swept: 0, archived: 0, perAgent: [] };
+  const entries = deps
+    .rules()
+    .filter(({ rule }) => rule.days !== undefined || rule.keepOpen !== undefined);
+  if (entries.length === 0) return summary;
+  const now = Date.now();
+  for (const { agentId, rule } of entries) {
+    if (!deps.upstream.isReady()) break; // the socket fell mid-pass; the next pass finishes the job
+    const conversations = await listAgentConversations(deps.upstream, agentId, deps.log);
+    if (conversations === null) continue;
+    const picks = selectAutoArchiveArchivals(
+      conversations,
+      rule,
+      deps.busyConversationIds(agentId),
+      now,
+    );
+    let archived = 0;
+    for (const conversationId of picks) {
+      try {
+        const response = (await deps.upstream.request({
+          type: "conversation_update",
+          request_id: `bff-auto-archive-${randomUUID()}`,
+          conversation_id: conversationId,
+          body: { archived: true },
+        })) as { success: boolean; error?: string };
+        if (response.success) {
+          archived += 1;
+          deps.onArchived(conversationId);
+        } else {
+          deps.log(
+            `Auto-archive: ${agentId}/${conversationId} refused: ${response.error ?? "unknown"}`,
+          );
+        }
+      } catch (error) {
+        deps.log(`Auto-archive: ${agentId}/${conversationId} failed: ${errorMessage(error)}`);
+      }
+    }
+    summary.swept += 1;
+    summary.archived += archived;
+    summary.perAgent.push({
+      agentId,
+      ...(rule.days !== undefined ? { days: rule.days } : {}),
+      ...(rule.keepOpen !== undefined ? { keepOpen: rule.keepOpen } : {}),
+      archived,
+    });
+  }
+  return summary;
 }

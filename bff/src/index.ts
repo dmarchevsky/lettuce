@@ -24,7 +24,12 @@ import {
   skillsForAgentAppBlock,
 } from "./agent-skills.ts";
 import { AgentAncestry } from "./agents/ancestry.ts";
-import { AgentAutoArchiveStore, parseAutoArchiveSetting } from "./agents/auto-archive.ts";
+import {
+  AgentAutoArchiveStore,
+  type AutoArchiveSweepDeps,
+  parseAutoArchiveSetting,
+  runAutoArchiveSweep,
+} from "./agents/auto-archive.ts";
 import {
   AvatarImageLibrary,
   AvatarRecentGlyphs,
@@ -122,7 +127,7 @@ import { IMAGES_MOD_PATH, renderImagesMod } from "./images/mod.ts";
 import { registerImagesRoutes } from "./images/routes.ts";
 import { generateImageTool, ImagesSettingsStore, imageModelsTool } from "./images/service.ts";
 import { imagesConfigured } from "./images/settings.ts";
-import { handleInternalTools } from "./internal-tools/http.ts";
+import { handleInternalTools, isLoopback } from "./internal-tools/http.ts";
 import { type ModsIo, type RenderedMod, syncMods } from "./internal-tools/install.ts";
 import { readRenamed } from "./internal-tools/legacy.ts";
 import { MODS_DIR, renderToolsMod } from "./internal-tools/mod.ts";
@@ -465,6 +470,8 @@ const upstream = new UpstreamConnection({
       void checkCodingMarker().catch((error) =>
         log(`Coding CLIs: could not read the install marker: ${errorMessage(error)}`),
       );
+      // Arm the auto-archive schedule (idempotent: a reconnect never stacks timers).
+      armAutoArchiveSweeper();
       // Last of the connect passes: it reads the agents as they now are and
       // writes each one's context window. Off the critical path on purpose — the
       // caps it works from come from this process's own store, not from the mod,
@@ -520,6 +527,58 @@ stepLimitWatchdog = new StepLimitWatchdog({
   upstream,
   log,
 });
+
+// Auto-archive (`agents/auto-archive.ts`): archive each configured agent's
+// past-age / over-cap open conversations. The BFF runs it because it owns the
+// one always-up upstream socket the list and the archive verb ride on; the
+// busy skip reuses the registry's activity snapshot, the same one the
+// deletion guard reads.
+const autoArchiveSweep: AutoArchiveSweepDeps = {
+  upstream: {
+    isReady: () => upstream.isReady(),
+    request: (command, timeoutMs) => upstream.request(command, timeoutMs),
+  },
+  rules: () => agentAutoArchive.all(),
+  busyConversationIds: (agentId) =>
+    new Set(
+      registry
+        .activeScopes()
+        .filter((scope) => scope.agent_id === agentId)
+        .map((scope) => scope.conversation_id),
+    ),
+  onArchived: (conversationId) => registry.broadcastConversationArchived(conversationId),
+  log,
+};
+
+async function runAutoArchivePass(why: string): Promise<void> {
+  try {
+    const summary = await runAutoArchiveSweep(autoArchiveSweep);
+    if (summary.swept > 0 || summary.archived > 0) {
+      log(
+        `Auto-archive (${why}): swept ${summary.swept} agent(s), ` +
+          `archived ${summary.archived} conversation(s)`,
+      );
+    }
+  } catch (error) {
+    log(`Auto-archive (${why}): ${errorMessage(error)}`);
+  }
+}
+
+/**
+ * One timer pair, created once: a reconnect must not stack intervals on the
+ * one schedule. The first pass waits 30 s after the connection is first ready
+ * — long enough that the connect-time passes above have settled — and the
+ * hourly one rides the same arm.
+ */
+let autoArchiveArmed = false;
+function armAutoArchiveSweeper(): void {
+  if (autoArchiveArmed) return;
+  autoArchiveArmed = true;
+  setTimeout(() => {
+    void runAutoArchivePass("first pass after connect");
+    setInterval(() => void runAutoArchivePass("hourly"), 60 * 60 * 1000);
+  }, 30_000);
+}
 
 // Context sizes the operator typed, and the window they imply for letta-code.
 // Everything the Context sheet shows about compaction comes from this pair —
@@ -2604,6 +2663,23 @@ const server = Bun.serve<SocketData>({
       });
       if (upgraded) return undefined;
       return hardenedResponse(hardened, "WebSocket upgrade failed", {}, 400);
+    }
+
+    // The auto-archive sweep's ops handle: the same loopback rule as the mods
+    // surface (`internal-tools/http.ts`) — browsers never arrive on loopback,
+    // and a same-host proxy forward carries `Origin`.
+    if (url.pathname === "/internal/auto-archive/sweep") {
+      if (
+        request.method !== "POST" ||
+        !isLoopback(bunServer.requestIP(request)?.address) ||
+        request.headers.get("origin")
+      ) {
+        return new Response("Not found", { status: 404 });
+      }
+      const summary = await runAutoArchiveSweep(autoArchiveSweep);
+      return new Response(JSON.stringify(summary), {
+        headers: { "content-type": "application/json" },
+      });
     }
 
     // The web-tools mod's calls: loopback only, before Hono's session layer.
