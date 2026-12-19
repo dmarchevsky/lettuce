@@ -59,10 +59,14 @@ const fakeDocument = {
     docListeners.get(type)?.delete(fn);
   },
 };
+// The suite's happy-dom `window` stays where it is when one exists: react-dom reads real window
+// classes on every commit, and a bare stub here once crashed a late commit from an earlier render
+// test and poisoned every render test after it. A bare run (no preload) still gets the client's
+// two `window` listeners (`online`, `focus`) dropped safely.
 Object.assign(globalThis, {
   WebSocket: FakeSocket,
   document: fakeDocument,
-  window: { addEventListener: noop, removeEventListener: noop },
+  window: globalThis.window ?? { addEventListener: noop, removeEventListener: noop },
 });
 
 /** Put the tab in `state` and fire `visibilitychange`, which is what the client reacts to. */

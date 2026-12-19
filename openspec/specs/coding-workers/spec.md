@@ -263,11 +263,52 @@ teaches the old keys would send a launch upstream refuses.
 ### Requirement: The rebuilt image answers the worker preflight
 
 After each upstream sync rebuilds the app-server image, the image SHALL still carry the coding CLIs:
-`codex --version` SHALL exit 0 inside the app-server container. The Codex spawn keeps its argv
-`[...configArgs, "app-server", "--stdio"]`, so the shim's rule — the first non-option argument is the
-subcommand — still holds.
+`codex --version` SHALL exit 0 inside the app-server container, and `claude auth status --json` SHALL
+answer `loggedIn: true` through its shim with a temporary enabled worker setting in place. The Codex
+spawn argv SHALL stay `[...configArgs, "app-server", "--stdio"]`, unchanged by #6365, and a real worker
+launch SHALL still finish a turn.
 
 #### Scenario: The preflight passes in the rebuilt image
 
 - **WHEN** the sync deploys its rebuilt app-server image
 - **THEN** `codex --version` exits 0 inside the app-server container
+
+#### Scenario: The Claude preflight answers with a temporary setting
+
+- **WHEN** a temporary enabled worker setting is written in the flow instance's container and `claude auth status --json` runs through the shim
+- **THEN** it answers `loggedIn: true`, and the temporary setting is removed again
+
+#### Scenario: A real worker still runs a turn
+
+- **WHEN** the operator launches a Codex worker on their own endpoint after the release redeploy
+- **THEN** it starts through the shim and returns its final message
+
+### Requirement: A worker launch with no model inherits the parent agent's model
+
+Since 0.34.105 a delegated launch that names no model inherits the parent agent's model; since 0.34.107
+upstream first loads the model catalog before resolving an inherited or explicit model. A launch with no
+model SHALL still run on the parent agent's model on the synced release.
+
+#### Scenario: A live launch inherits the parent's model
+
+- **WHEN** the operator launches a delegated worker that names no model
+- **THEN** the run answers on the parent agent's own model
+
+### Requirement: A bumped worker CLI answers its preflight from the built image
+
+After a `CODEX_VERSION` or `CLAUDE_CODE_VERSION` bump, the app-server image SHALL answer both worker
+preflights through the shims — `codex --version` prints the pinned version, and
+`claude auth status --json` answers `loggedIn: true` when the settings the shim reads enable workers —
+and the `/opt/lettuce/features` marker SHALL list the pinned `codex`, `claude` and `gh` versions.
+
+#### Scenario: The preflights answer in the flow's own instance
+
+- **WHEN** the flow's review instance is deployed after a coding-CLI bump
+- **THEN** `codex --version` prints the pinned version through the shim
+- **AND** `claude auth status --json` answers `loggedIn: true` with a temporary enabled stub in place
+- **AND** `/opt/lettuce/features` lists the pinned `codex`, `claude` and `gh` versions
+
+#### Scenario: A real worker still runs a turn
+
+- **WHEN** the operator launches a Codex and a Claude Code worker on their own endpoint
+- **THEN** each run starts and returns its final message
