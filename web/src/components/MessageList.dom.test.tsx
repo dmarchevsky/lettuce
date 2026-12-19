@@ -202,8 +202,14 @@ test("editing a file-bearing message prefills the text that was typed", async ()
 /** Mount a live turn: processing, a run of steps after the last user message. */
 function live(
   entries: TranscriptEntry[],
-  extra: { compactSteps?: boolean; processing?: boolean } = {},
+  extra: {
+    compactSteps?: boolean;
+    processing?: boolean;
+    stale?: boolean;
+    onAbort?: () => void;
+  } = {},
 ) {
+  const clock = extra.stale ? Date.now() - 310_000 : Date.now();
   return mount(
     <MessageList
       entries={entries}
@@ -215,12 +221,12 @@ function live(
       showTimestamps={false}
       compactSteps={extra.compactSteps ?? true}
       stopping={false}
-      turnStartedAt={Date.now() - 30_000}
-      lastActivityAt={Date.now()}
+      turnStartedAt={clock}
+      lastActivityAt={clock}
       usage={null}
       modelCallActive={false}
       queue={[]}
-      onAbort={() => {}}
+      onAbort={extra.onAbort ?? (() => {})}
       onEditMessage={() => {}}
       onResendMessage={() => {}}
       onAnswerQuestion={() => {}}
@@ -262,13 +268,50 @@ test("a compact live run shows one activity line and no step rows", async () => 
 
 test("tapping the live line expands the steps", async () => {
   const handle = await live(LIVE_RUN);
-  const head = handle.find(".steps.live .steps-head");
-  expect(head).not.toBeNull();
-  expect((head as HTMLElement).getAttribute("aria-expanded")).toBe("false");
-  await click(head as HTMLElement);
+  // The row's click reaches the stretched toggle behind the line.
+  const fold = handle.find(".steps.live .steps-fold");
+  expect(fold).not.toBeNull();
+  expect((fold as HTMLElement).getAttribute("aria-expanded")).toBe("false");
+  await click(fold as HTMLElement);
   // The step rows stream in under the line, which stays the head.
   expect(handle.all(".steps.live .entry.tool").length).toBeGreaterThan(0);
   expect(handle.find(".steps.live .working-line")).not.toBeNull();
+  handle.unmount();
+});
+
+test("a stalled live fold keeps its Stop outside the toggle", async () => {
+  // The amber face rides the fold head with a Stop of its own — a button may
+  // not nest a button, and a tap on Stop must not also expand the fold. The
+  // mount itself is half the claim: the harness fails a React DOM-nesting
+  // warning, so a nested-button tree could not even render here.
+  let stopped = 0;
+  // The stall shape: a finished step (so a fold exists) and nothing running —
+  // then silence past the full unconfirmed wait, with no witness.
+  const handle = await live(
+    [
+      entry({ id: "u1", kind: "user", text: "go" }),
+      entry({
+        id: "t1",
+        kind: "tool_call",
+        toolName: "Bash",
+        toolCallId: "toolu_1",
+        toolArgs: JSON.stringify({ command: "bun test" }),
+      }),
+      entry({ id: "t1r", kind: "tool_return", toolCallId: "toolu_1", text: "ok" }),
+    ],
+    { stale: true, onAbort: () => stopped++ },
+  );
+  const line = handle.find(".steps.live .working-line");
+  expect(line?.className).toContain("state-stall");
+  const stop = handle.find(".steps.live .wl-stop");
+  expect(stop).not.toBeNull();
+  await click(stop as HTMLElement);
+  expect(stopped).toBe(1);
+  // Stop stopped; the fold stayed closed.
+  expect(
+    (handle.find(".steps.live .steps-fold") as HTMLElement).getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(handle.find(".steps.live .entry")).toBeNull();
   handle.unmount();
 });
 

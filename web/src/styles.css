@@ -1344,12 +1344,33 @@ nav.rail.rail-collapsed {
 }
 /* The live run: its head is the activity line (see `LiveActivityLine.tsx`),
    so the counts and the chevron gave way to it — the pulsing dots already
-   say that more is coming. Same fold geometry as a folded run, one shade
-   brighter: this run is not finished, and the line moves. */
+   say that more is coming. The head cannot be the toggle button: the amber
+   face carries a Stop of its own, and a button may not nest one. So a
+   stretched toggle sits behind the line: the row's clicks reach it through
+   the line (which takes no pointer events itself), and the Stop alone
+   re-enables them. */
+.steps.live > .steps-head {
+  position: relative;
+  width: 100%;
+}
+.steps.live > .steps-head > .steps-fold {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.steps.live > .steps-head > :not(.steps-fold) {
+  pointer-events: none;
+}
 .steps.live > .steps-head > .working-line {
   flex: 1;
   min-width: 0;
   padding: 0;
+}
+.steps.live > .steps-head .wl-stop {
+  pointer-events: auto;
 }
 /* No live fold to carry the line yet — just after a send, or a `/compact`
    with no turn in flight. Same rail, but it opens onto nothing until the

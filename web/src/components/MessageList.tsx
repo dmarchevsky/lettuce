@@ -1111,7 +1111,10 @@ function EntryTime({ date }: { date: string }) {
  *
  * `live` marks the run carrying the activity line as its head: the counts give
  * way to it, and the chevron does too — the pulsing dots already say that more
- * is coming.
+ * is coming. That head cannot itself be the toggle: the amber face carries a
+ * Stop of its own, and a button may not nest one. So the live head is a plain
+ * row with a stretched toggle button behind the line (CSS makes the click
+ * reach it through the line and re-enables the Stop alone).
  */
 function StepsGroup({
   item,
@@ -1143,27 +1146,41 @@ function StepsGroup({
     </>
   );
   const headline = item.headline ? plainLine(item.headline) : "";
+  const headRow = head ? (
+    // The live head: a row, not a button — see the component's note.
+    <div className="steps-head">
+      <button
+        type="button"
+        className="steps-fold"
+        aria-expanded={open}
+        aria-label={open ? "Hide this run's steps" : "Show this run's steps"}
+        onClick={onToggle}
+      />
+      {head}
+      {showTimestamps ? <EntryTime date={item.date} /> : null}
+    </div>
+  ) : (
+    <button type="button" className="steps-head" aria-expanded={open} onClick={onToggle}>
+      <>
+        <Icon name={open ? "chevron-down" : "chevron-right"} className="chevron" />
+        {headline ? (
+          // The turn's latest narration names the run; the counts go under it.
+          <span className="steps-stack">
+            <span className="steps-headline">{headline}</span>
+            <span className="steps-line">{counts}</span>
+          </span>
+        ) : (
+          counts
+        )}
+      </>
+      {showTimestamps ? <EntryTime date={item.date} /> : null}
+    </button>
+  );
   return (
     <div
       className={`steps${open ? " open" : ""}${headline ? " headed" : ""}${live ? " live" : ""}`}
     >
-      <button type="button" className="steps-head" aria-expanded={open} onClick={onToggle}>
-        {head ?? (
-          <>
-            <Icon name={open ? "chevron-down" : "chevron-right"} className="chevron" />
-            {headline ? (
-              // The turn's latest narration names the run; the counts go under it.
-              <span className="steps-stack">
-                <span className="steps-headline">{headline}</span>
-                <span className="steps-line">{counts}</span>
-              </span>
-            ) : (
-              counts
-            )}
-          </>
-        )}
-        {showTimestamps ? <EntryTime date={item.date} /> : null}
-      </button>
+      {headRow}
       {children}
     </div>
   );

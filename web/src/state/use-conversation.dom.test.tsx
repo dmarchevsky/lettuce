@@ -16,6 +16,10 @@ import type { SessionApi } from "./use-session.ts";
 
 /** The next history load rejects once with this message, then answers empty. */
 let failNext: string | null = null;
+/** What the fake socket reports as this scope's remembered turn start. */
+let turnStartsOverride: ReadonlyMap<string, number> = new Map();
+/** The frame handler the hook subscribed with — a test's way in. */
+let pushFrame: (frame: Record<string, unknown>) => void = () => {};
 const request = async (type: string): Promise<unknown> => {
   if (type === "conversation_messages_list" && failNext) {
     const message = failNext;
@@ -25,13 +29,15 @@ const request = async (type: string): Promise<unknown> => {
   return { messages: [], has_more: false, next_before: null };
 };
 
-const view: { api: ConversationApi | null; setLink: (l: LinkState) => void } = {
-  api: null,
-  setLink: () => {},
-};
+const view: {
+  api: ConversationApi | null;
+  setLink: (l: LinkState) => void;
+  setTurnStarts: (m: ReadonlyMap<string, number>) => void;
+} = { api: null, setLink: () => {}, setTurnStarts: () => {} };
 
 function Probe() {
   const [link, setLink] = useState<LinkState>("connecting");
+  const [starts, setStarts] = useState<ReadonlyMap<string, number>>(turnStartsOverride);
   const session: SessionApi = useMemo(
     () => ({
       link,
@@ -43,20 +49,24 @@ function Probe() {
       setScopes: () => {},
       setPiWatch: () => {},
       markResynced: () => {},
-      onFrame: () => () => {},
+      onFrame: (handler) => {
+        pushFrame = handler as (frame: Record<string, unknown>) => void;
+        return () => {};
+      },
       onResync: () => () => {},
       lastError: null,
       clearError: () => {},
       activeScopes: new Set<string>(),
-      turnStarts: new Map<string, number>(),
+      turnStarts: starts,
       activeAgentIds: new Set<string>(),
       deletionPulse: 0,
     }),
-    [link],
+    [link, starts],
   );
   const api = useConversation(session, "agent-1", "conv-1");
   view.api = api;
   view.setLink = useCallback((next: LinkState) => setLink(next), []);
+  view.setTurnStarts = useCallback((m: ReadonlyMap<string, number>) => setStarts(m), []);
   return null;
 }
 
@@ -86,5 +96,41 @@ test("a server-worded error survives the link returning", async () => {
   // Only the client's own word clears itself; the refusal stands until it is
   // answered or dismissed.
   expect(view.api?.error).toBe("Workspace quota exceeded for this agent");
+  handle.unmount();
+});
+
+test("the BFF's earlier turn start seeds the timer, and only when earlier", async () => {
+  // A reload mid-turn (or a second device) must continue the elapsed timer, not
+  // restart it: the BFF's remembered start wins over the tab's own clock —
+  // but only when it is earlier, so a re-healed activity entry (a BFF restart
+  // mid-turn heals its start late) cannot push a running timer backwards.
+  const remembered = Date.now() - 60_000;
+  failNext = null;
+  turnStartsOverride = new Map([["agent-1::conv-1", remembered]]);
+  const handle = await mount(<Probe />);
+  await settle(() => view.setLink("live"));
+  // The app-server says this scope is processing; the tab's own first tick
+  // would have started the clock now, and the remembered one must win.
+  await settle(() =>
+    pushFrame({
+      type: "update_device_status",
+      runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+      device_status: { is_processing: true },
+    }),
+  );
+  expect(view.api?.processing).toBe(true);
+  expect(view.api?.turnStartedAt).toBe(remembered);
+  // A later remembered start arriving next must not move it: within a live
+  // session the send that started the turn owns the clock once seeded.
+  await settle(() => view.setTurnStarts(new Map([["agent-1::conv-1", Date.now() + 60_000]])));
+  await settle(() =>
+    pushFrame({
+      type: "update_device_status",
+      runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
+      device_status: { is_processing: true },
+    }),
+  );
+  expect(view.api?.turnStartedAt).toBe(remembered);
+  await settle(() => view.setTurnStarts(new Map()));
   handle.unmount();
 });
