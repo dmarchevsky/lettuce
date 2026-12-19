@@ -574,3 +574,20 @@ claim a model is unserved.
 
 - **WHEN** the sheet opens while the model list is still loading, or it came back empty
 - **THEN** nothing is claimed about the handle in force: an empty list excludes nothing
+
+### Requirement: A provider timeout ends the turn after one retry
+
+Since 0.34.107 a provider-timeout failure — including the sanitized `llm_timeout` error the local
+backend raises — is capped at one automatic retry instead of the general LLM-error retry budget. A turn
+whose endpoint keeps timing out SHALL end as a failed turn after that retry; the error shapes the BFF
+and the transcript already parse are unchanged.
+
+#### Scenario: The cap ships with the synced release
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** the app-server container's `letta.js` contains the retry-limit helper `getProviderRetryLimit`
+
+#### Scenario: A timing-out endpoint fails the turn after one retry
+
+- **WHEN** a turn's provider request times out twice
+- **THEN** the turn ends with the ordinary timeout error the transcript already renders, without burning the full LLM-error retry budget

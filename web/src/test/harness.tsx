@@ -219,6 +219,11 @@ export async function pick(el: HTMLElement, value: string): Promise<void> {
 
 /** Every mount of the current test, so one cannot leak into the next. */
 const mounted: RenderHandle[] = [];
-afterEach(() => {
+afterEach(async () => {
+  // A component's own timer can tick between the last `settle` and this teardown; that update
+  // commits OUTSIDE any act window, and on a loaded runner the scheduler then lands the commit
+  // in the NEXT test file's event loop. Flushing once here keeps the render inside act.
+  await settle();
   while (mounted.length > 0) mounted.pop()?.unmount();
+  await settle();
 });
