@@ -271,3 +271,22 @@ subcommand — still holds.
 
 - **WHEN** the sync deploys its rebuilt app-server image
 - **THEN** `codex --version` exits 0 inside the app-server container
+
+### Requirement: A bumped worker CLI answers its preflight from the built image
+
+After a `CODEX_VERSION` or `CLAUDE_CODE_VERSION` bump, the app-server image SHALL answer both worker
+preflights through the shims — `codex --version` prints the pinned version, and
+`claude auth status --json` answers `loggedIn: true` when the settings the shim reads enable workers —
+and the `/opt/lettuce/features` marker SHALL list the pinned `codex`, `claude` and `gh` versions.
+
+#### Scenario: The preflights answer in the flow's own instance
+
+- **WHEN** the flow's review instance is deployed after a coding-CLI bump
+- **THEN** `codex --version` prints the pinned version through the shim
+- **AND** `claude auth status --json` answers `loggedIn: true` with a temporary enabled stub in place
+- **AND** `/opt/lettuce/features` lists the pinned `codex`, `claude` and `gh` versions
+
+#### Scenario: A real worker still runs a turn
+
+- **WHEN** the operator launches a Codex and a Claude Code worker on their own endpoint
+- **THEN** each run starts and returns its final message
