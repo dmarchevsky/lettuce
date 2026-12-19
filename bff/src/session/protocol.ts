@@ -87,6 +87,17 @@ export interface BffConversationDeletedMessage {
   conversation_id: string;
 }
 
+/**
+ * The automatic sweep (`agents/auto-archive.ts`) archived a conversation, so every
+ * browser drops it from the open lists it is holding — now, not at its next fetch. A nudge,
+ * not the data: the archived conversation itself stays readable through the existing
+ * archived view, which the refetch this frame triggers shows.
+ */
+export interface BffConversationArchivedMessage {
+  type: "__bff_conversation_archived";
+  conversation_id: string;
+}
+
 export interface BffErrorMessage {
   type: "__bff_error";
   message: string;
@@ -138,6 +149,7 @@ export type BffServerMessage =
   | BffUpstreamStateMessage
   | BffActivityMessage
   | BffConversationDeletedMessage
+  | BffConversationArchivedMessage
   | BffPiProgressMessage
   | BffPongMessage
   | BffErrorMessage;

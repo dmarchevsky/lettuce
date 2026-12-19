@@ -27,6 +27,7 @@ import {
 import { classify, type InFlightEntry, InFlightJournal } from "./inflight.ts";
 import {
   ALLOWED_SESSION_COMMANDS,
+  type BffConversationArchivedMessage,
   type BffConversationDeletedMessage,
   type BffServerMessage,
   executeCommandViolation,
@@ -1223,6 +1224,19 @@ export class SessionRegistry {
       type: "__bff_conversation_deleted",
       conversation_id: conversationId,
     } satisfies BffConversationDeletedMessage);
+    for (const session of this.sessions.values()) this.sendText(session.socket, text);
+  }
+
+  /**
+   * Tell every browser the auto-archive sweep archived a conversation, so open lists
+   * drop it without a reload (`agents/auto-archive.ts`). The same shape as the delete
+   * nudge: it says "look again", and the refetch is the truth.
+   */
+  broadcastConversationArchived(conversationId: string): void {
+    const text = JSON.stringify({
+      type: "__bff_conversation_archived",
+      conversation_id: conversationId,
+    } satisfies BffConversationArchivedMessage);
     for (const session of this.sessions.values()) this.sendText(session.socket, text);
   }
 
