@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  autoArchiveInputHint,
+  fetchAgentAutoArchive,
+  parseAutoArchiveInput,
+  saveAgentAutoArchive,
+} from "../lib/agent-auto-archive.ts";
+import {
   fetchAgentStepLimit,
   parseStepLimitInput,
   saveAgentStepLimit,
@@ -20,6 +26,7 @@ import { useModels } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ModelField } from "./AgentEditor.tsx";
+import { ToggleRow } from "./MenuRow.tsx";
 import { AvatarSheet } from "./AvatarSheet.tsx";
 import { DeleteAgentSheet } from "./DeleteAgentSheet.tsx";
 import { toast } from "./Toast.tsx";
@@ -80,6 +87,15 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
   const [stepLimitSaved, setStepLimitSaved] = useState("");
   /** Why the model call limit could not be read; its field is disabled until a reload. */
   const [stepLimitError, setStepLimitError] = useState<string | null>(null);
+  /** The auto-archive rule, staged like the step limit: a toggle plus two text fields. */
+  const [autoOn, setAutoOn] = useState(false);
+  const [autoOnSaved, setAutoOnSaved] = useState(false);
+  const [autoDays, setAutoDays] = useState("");
+  const [autoDaysSaved, setAutoDaysSaved] = useState("");
+  const [autoKeepOpen, setAutoKeepOpen] = useState("");
+  const [autoKeepOpenSaved, setAutoKeepOpenSaved] = useState("");
+  /** Why the auto-archive rule could not be read; its group is disabled until a reload. */
+  const [autoArchiveError, setAutoArchiveError] = useState<string | null>(null);
   /** The compaction mode and drop percentage, staged like every other field: Save commits them. */
   const [compactionMode, setCompactionMode] = useState<CompactionMode>(DEFAULT_COMPACTION_MODE);
   const [compactionModeSaved, setCompactionModeSaved] =
@@ -115,9 +131,19 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
         (limit) => ({ limit, error: null }),
         (cause: unknown) => ({ limit: null, error: errorMessage(cause) }),
       );
+      // Auto-archive is a separate BFF setting too; its failing to load disables
+      // its own group, never the rest of the form.
+      const autoRequest = fetchAgentAutoArchive(agentId).then(
+        (rule) => ({ rule, error: null }),
+        (cause: unknown) => ({
+          rule: { days: null, keepOpen: null } as const,
+          error: errorMessage(cause),
+        }),
+      );
       try {
         const detail = await retrieveAgent(agentId);
         const { limit, error } = await limitRequest;
+        const { rule, error: autoError } = await autoRequest;
         if (cancelled) return;
         const loaded = {
           name: detail.name,
@@ -134,6 +160,17 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
         setStepLimit(limitText);
         setStepLimitSaved(limitText);
         setStepLimitError(error);
+        // Either side non-null is "on": the toggle only opens while a rule exists.
+        const autoOnLoaded = rule.days !== null || rule.keepOpen !== null;
+        const autoDaysText = rule.days === null ? "" : String(rule.days);
+        const autoKeepOpenText = rule.keepOpen === null ? "" : String(rule.keepOpen);
+        setAutoOn(autoOnLoaded);
+        setAutoOnSaved(autoOnLoaded);
+        setAutoDays(autoDaysText);
+        setAutoDaysSaved(autoDaysText);
+        setAutoKeepOpen(autoKeepOpenText);
+        setAutoKeepOpenSaved(autoKeepOpenText);
+        setAutoArchiveError(autoError);
         setCompactionMode(detail.compaction.mode);
         setCompactionModeSaved(detail.compaction.mode);
         setCompactionSource(detail.compaction.source);
@@ -164,11 +201,21 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
     (avatar.image ?? null) !== (avatarSaved.image ?? null);
   const stepLimitValue = parseStepLimitInput(stepLimit);
   const stepLimitDirty = stepLimit.trim() !== stepLimitSaved;
+  const autoDaysValue = parseAutoArchiveInput(autoDays, "days");
+  const autoKeepOpenValue = parseAutoArchiveInput(autoKeepOpen, "keepOpen");
+  const autoArchiveDirty =
+    autoOn !== autoOnSaved ||
+    autoDays.trim() !== autoDaysSaved ||
+    autoKeepOpen.trim() !== autoKeepOpenSaved;
+  /** On with no number is no rule at all: Save waits for a number or the toggle off. */
+  const autoArchiveEmpty =
+    autoOn && autoDaysValue === null && autoKeepOpenValue === null && autoArchiveError === null;
   const showDropPercent = isSlidingWindowMode(compactionMode);
   const dropPercentValue = parseSlidingWindowPercent(dropPercent);
   const compactionDirty =
     compactionMode !== compactionModeSaved || dropPercent !== dropPercentSaved;
-  const dirty = agentFieldsDirty || avatarDirty || stepLimitDirty || compactionDirty;
+  const dirty =
+    agentFieldsDirty || avatarDirty || stepLimitDirty || compactionDirty || autoArchiveDirty;
 
   /** The model sheet stages a pick instead of applying it, so say that out loud. */
   const modelHint =
@@ -211,6 +258,30 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
         const limitText = savedLimit === null ? "" : String(savedLimit);
         setStepLimit(limitText);
         setStepLimitSaved(limitText);
+      }
+      // Auto-archive is the BFF's too; its sweep reads the record hourly.
+      // Toggle off clears the record whatever the hidden fields hold.
+      if (
+        autoArchiveDirty &&
+        autoDaysValue !== undefined &&
+        autoKeepOpenValue !== undefined &&
+        !autoArchiveEmpty
+      ) {
+        const savedRule = await saveAgentAutoArchive(
+          agentId,
+          autoOn
+            ? { days: autoDaysValue, keepOpen: autoKeepOpenValue }
+            : { days: null, keepOpen: null },
+        );
+        const on = savedRule.days !== null || savedRule.keepOpen !== null;
+        const daysText = savedRule.days === null ? "" : String(savedRule.days);
+        const keepOpenText = savedRule.keepOpen === null ? "" : String(savedRule.keepOpen);
+        setAutoOn(on);
+        setAutoOnSaved(on);
+        setAutoDays(daysText);
+        setAutoDaysSaved(daysText);
+        setAutoKeepOpen(keepOpenText);
+        setAutoKeepOpenSaved(keepOpenText);
       }
       // Its own write, whenever this part is dirty: upstream stores the record in
       // place of the old one, so it is rebuilt from the record as loaded (foreign
@@ -290,6 +361,61 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
               : "Stops a turn after this many model calls (each tool round-trip is one), in chats, crons and Telegram alike. Empty means no limit."}
         </span>
       </label>
+
+      {/* Auto-archive: each filled number is a rule of its own (the sweep is
+          `bff/src/agents/auto-archive.ts`); the fields show only while the
+          staged toggle is on, and the toggle-off save clears the record. */}
+      <ToggleRow
+        title="Auto-archive old conversations"
+        description="Archive the oldest when more conversations are open than the limit"
+        checked={autoOn}
+        disabled={autoArchiveError !== null}
+        onChange={setAutoOn}
+      />
+      {autoOn ? (
+        <>
+          <label className="field">
+            Older than (days)
+            {/* Text, not `type="number"`, for the reason the call-limit field gives. */}
+            <input
+              type="text"
+              inputMode="numeric"
+              value={autoDays}
+              placeholder="empty — this rule is off"
+              disabled={autoArchiveError !== null}
+              onChange={(event) => setAutoDays(event.target.value)}
+            />
+            <span className="small">
+              {autoArchiveError !== null
+                ? `Could not load the auto-archive rule: ${autoArchiveError}`
+                : autoDaysValue === undefined
+                  ? autoArchiveInputHint("days")
+                  : "A conversation is old when its last message is older than this. Whole number 1–365; empty means this rule is off."}
+            </span>
+          </label>
+          <label className="field">
+            Keep open (at most)
+            <input
+              type="text"
+              inputMode="numeric"
+              value={autoKeepOpen}
+              placeholder="empty — this rule is off"
+              disabled={autoArchiveError !== null}
+              onChange={(event) => setAutoKeepOpen(event.target.value)}
+            />
+            <span className="small">
+              {autoArchiveError !== null
+                ? `Could not load the auto-archive rule: ${autoArchiveError}`
+                : autoKeepOpenValue === undefined
+                  ? autoArchiveInputHint("keepOpen")
+                  : "Past this many open conversations, the oldest old ones are archived first, down to this many. Whole number 1–999; empty means this rule is off."}
+            </span>
+          </label>
+          {autoArchiveEmpty ? (
+            <p className="muted small">Give one rule a number, or turn Auto-archive off.</p>
+          ) : null}
+        </>
+      ) : null}
 
       <label className="field">
         Compaction
@@ -390,6 +516,9 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
             busy ||
             !draft.name.trim() ||
             stepLimitValue === undefined ||
+            autoDaysValue === undefined ||
+            autoKeepOpenValue === undefined ||
+            autoArchiveEmpty ||
             // Only a *dirty* unparseable % blocks Save: a loaded fraction above 80
             // (upstream's own self-configuration skill can store one) must not brick
             // the whole form — nothing about it is being written.
