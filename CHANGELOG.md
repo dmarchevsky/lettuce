@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.65.1-letta_0.34.108] - 2026-12-19
+
+### Fixed
+- **Codex 0.174.0 → 0.179.0** — five upstream releases for the coding worker an agent delegates a task to. The protocol field our shim rewrites was measured unchanged on both versions, so a worker run is the thing to re-check after the deploy. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
+- **Claude Code 2.1.337 → 2.1.352** — fifteen releases for the coding worker an agent delegates a task to. The two things our worker depends on were checked on both versions rather than assumed: the sign-in preflight answers identically, and the streaming interface it runs over is unchanged, including the line that acknowledges a task was taken. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
+- **GitHub CLI 2.106.1 → 2.108.0** — the CLI a `WatchPR` watch shells out to for every `gh api` call. The download is checked against the release's own checksums list at build time, and the rebuilt image reports 2.108.0. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
+- cloudflared 2026.12.0 → 2026.12.2 — two releases for the tunnel container. The tunnel container only. Recreating it drops the tunnel for a few seconds, so the app is briefly unreachable while everything else keeps running.
+
 ## [v0.65.0-letta_0.34.108] - 2026-12-19
 
 ### Changed
