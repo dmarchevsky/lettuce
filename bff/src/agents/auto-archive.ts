@@ -272,14 +272,20 @@ interface ConversationListRow {
  * archived included — comes here and the decision drops it. Null when the
  * first page failed: nothing is known about this agent then.
  */
-async function listAgentConversations(
+export async function listAgentConversations(
   upstream: AutoArchiveSweepUpstream,
   agentId: string,
   log: (message: string) => void,
 ): Promise<AutoArchiveConversation[] | null> {
   const rows: AutoArchiveConversation[] = [];
+  // The `after` cursor is a position in a list upstream re-sorts on every call:
+  // a conversation that gets a message mid-walk moves toward the front and the
+  // next page repeats it. Duplicate ids would count twice against the
+  // keep-open floor and archive below it, so each row is taken once.
+  const seen = new Set<string>();
   let after: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
+    const seenBefore = seen.size;
     let conversations: ConversationListRow[];
     try {
       const response = (await upstream.request({
@@ -299,7 +305,8 @@ async function listAgentConversations(
       return page === 0 ? null : rows;
     }
     for (const row of conversations) {
-      if (typeof row?.id === "string") {
+      if (typeof row?.id === "string" && !seen.has(row.id)) {
+        seen.add(row.id);
         rows.push({
           id: row.id,
           archived: row.archived,
@@ -309,7 +316,9 @@ async function listAgentConversations(
         });
       }
     }
-    if (conversations.length < LIST_LIMIT) return rows;
+    // A page that repeated everything already seen is a stuck cursor, not news;
+    // walking it again would only spend the page budget.
+    if (conversations.length < LIST_LIMIT || seen.size === seenBefore) return rows;
     after = String(conversations[conversations.length - 1]?.id ?? "");
     if (!after) return rows;
   }

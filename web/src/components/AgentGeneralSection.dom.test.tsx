@@ -318,3 +318,39 @@ test("a stored rule comes back staged: the toggle on with its numbers", async ()
   expect(f.save()).toBeNull();
   f.handle.unmount();
 });
+
+test("a bad number blocks Save and names the shape while it shows", async () => {
+  const f = await setup({ autoArchive: { days: 10, keepOpen: null } });
+  const days = f.field("Older than (days)").querySelector("input") as HTMLInputElement;
+
+  // "0" is not a rule: Save waits instead of writing it as "off".
+  await type(days, "0");
+  expect((f.save() as HTMLButtonElement).disabled).toBe(true);
+  expect(f.field("Older than (days)").textContent ?? "").toContain(
+    "A whole number 1–365, or empty to turn this rule off.",
+  );
+  f.handle.unmount();
+});
+
+test("junk left in the hidden fields does not block the clearing save", async () => {
+  // The review's invisible-Save-blocker case: junk typed while the toggle was
+  // on, then the toggle off. The fields are gone; the only visible truth must
+  // be that Save is offered and sends the clear, not the junk.
+  const f = await setup({ autoArchive: { days: 10, keepOpen: null } });
+  const days = f.field("Older than (days)").querySelector("input") as HTMLInputElement;
+  await type(days, "abc");
+  expect((f.save() as HTMLButtonElement).disabled).toBe(true);
+
+  await click(f.toggleRow());
+  await settle();
+  expect(f.hasField("Older than (days)")).toBe(false);
+  const save = f.save();
+  expect(save).not.toBeNull();
+  expect((save as HTMLButtonElement).disabled).toBe(false);
+
+  await click(save!);
+  await settle();
+  expect(f.calls.autoArchiveWrites).toEqual([{ days: null, keepOpen: null }]);
+  expect(f.toast()).toBe("Saved");
+  f.handle.unmount();
+});

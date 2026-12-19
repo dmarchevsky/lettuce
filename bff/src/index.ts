@@ -550,7 +550,15 @@ const autoArchiveSweep: AutoArchiveSweepDeps = {
   log,
 };
 
+let autoArchivePassRunning = false;
 async function runAutoArchivePass(why: string): Promise<void> {
+  // A slow pass plus a route hit must not run two sweeps at once: the counts
+  // would double and every nudge would fire twice.
+  if (autoArchivePassRunning) {
+    log(`Auto-archive (${why}): a pass is already running — skipped`);
+    return;
+  }
+  autoArchivePassRunning = true;
   try {
     const summary = await runAutoArchiveSweep(autoArchiveSweep);
     if (summary.swept > 0 || summary.archived > 0) {
@@ -561,6 +569,8 @@ async function runAutoArchivePass(why: string): Promise<void> {
     }
   } catch (error) {
     log(`Auto-archive (${why}): ${errorMessage(error)}`);
+  } finally {
+    autoArchivePassRunning = false;
   }
 }
 

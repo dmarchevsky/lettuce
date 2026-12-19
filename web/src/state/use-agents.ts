@@ -409,17 +409,25 @@ export function useAgents(session: SessionApi): AgentsApi {
   }, [session.deletionPulse, refreshConversations]);
 
   // The auto-archive sweep archived one of this agent's conversations: refetch
-  // quietly (refreshConversations touches no spinner and keeps the selection) so
-  // the row leaves the open list without a reload. An archive of another agent's
-  // conversation is not news here — the frame names only a conversation id, so
-  // the current list is what says whether it was ours.
+  // through the same path the deletion nudge uses — it flashes the list's own
+  // loading state for a moment but keeps the selection — so the row leaves the
+  // open list without a reload. An archive of another agent's conversation is
+  // not news here — the frame names only a conversation id, so the current
+  // list is what says whether it was ours.
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   useEffect(() => {
     const notice = session.archivalNotice;
     if (!notice || !agentIdRef.current) return;
     if (!conversationsRef.current.some((c) => c.id === notice.conversationId)) return;
-    void refreshConversations(agentIdRef.current).catch(() => undefined);
+    // One sweep nudges once per archived conversation; the debounce makes the
+    // whole sweep one refetch instead of one per row, on every browser holding
+    // the list.
+    const agentIdAtNotice = agentIdRef.current;
+    const timer = setTimeout(() => {
+      void refreshConversations(agentIdAtNotice).catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(timer);
   }, [session.archivalNotice, refreshConversations]);
 
   const setPinned = useCallback(

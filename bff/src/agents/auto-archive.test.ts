@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   AgentAutoArchiveStore,
   type AutoArchiveConversation,
+  listAgentConversations,
   parseAutoArchiveSetting,
   selectAutoArchiveArchivals,
 } from "./auto-archive.ts";
@@ -172,5 +173,62 @@ describe("selectAutoArchiveArchivals", () => {
     ];
     expect(selectAutoArchiveArchivals(open, { days: 10 }, NO_BUSY, NOW)).toEqual(["no-time"]);
     expect(selectAutoArchiveArchivals(open, { keepOpen: 1 }, NO_BUSY, NOW)).toEqual(["no-time"]);
+  });
+});
+
+describe("listAgentConversations", () => {
+  /** A fake upstream answering `conversation_list` with fixed pages, counting calls. */
+  const fakePages = (pages: unknown[][]) => {
+    const calls: { after?: string }[] = [];
+    const upstream = {
+      isReady: () => true,
+      request: async (command: Record<string, unknown>) => {
+        const query = command.query as { after?: string };
+        calls.push({ after: query.after });
+        const page = pages[calls.length - 1] ?? [];
+        return { success: true, conversations: page };
+      },
+    };
+    return { upstream, calls };
+  };
+  // A full first page (the module's LIST_LIMIT = 500 rows) forces a second
+  // request; anything shorter ends the walk.
+  const fullPage = (prefix: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${i}` }));
+
+  test("walks pages with the after cursor and keeps every row", async () => {
+    const { upstream, calls } = fakePages([fullPage("a", 500), fullPage("b", 5)]);
+    const rows = await listAgentConversations(upstream, "agent-x", () => {});
+    expect(rows?.length).toBe(505);
+    expect(calls.map((c) => c.after)).toEqual([undefined, "a-499"]);
+  });
+
+  test("takes a row once when a mid-walk message moves the cursor", async () => {
+    // Upstream re-sorts on every call: the cursor conversation got a message
+    // and its row repeats on the next page. A duplicate counted twice would
+    // let the sweep archive below the keep-open floor.
+    const { upstream } = fakePages([
+      fullPage("a", 500),
+      [...fullPage("a", 500).slice(499), ...fullPage("b", 3)],
+    ]);
+    const rows = await listAgentConversations(upstream, "agent-x", () => {});
+    expect(rows?.length).toBe(503);
+    expect(new Set(rows?.map((r) => r.id)).size).toBe(503);
+  });
+
+  test("stops when a page repeats everything already seen", async () => {
+    // A stuck cursor must not spend the page budget on the same rows.
+    const { upstream, calls } = fakePages([fullPage("a", 500), fullPage("a", 500)]);
+    const rows = await listAgentConversations(upstream, "agent-x", () => {});
+    expect(rows?.length).toBe(500);
+    expect(calls.length).toBe(2);
+  });
+
+  test("a refused first page means nothing is known", async () => {
+    const upstream = {
+      isReady: () => true,
+      request: async () => ({ success: false, error: "no" }),
+    };
+    expect(await listAgentConversations(upstream, "agent-x", () => {})).toBeNull();
   });
 });

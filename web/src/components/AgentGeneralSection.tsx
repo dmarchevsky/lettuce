@@ -210,6 +210,14 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
   /** On with no number is no rule at all: Save waits for a number or the toggle off. */
   const autoArchiveEmpty =
     autoOn && autoDaysValue === null && autoKeepOpenValue === null && autoArchiveError === null;
+  /**
+   * The auto-archive rules only bind Save while the toggle is on: with it off the
+   * fields are hidden and Save clears the record, so junk left in a field the
+   * operator can no longer see must not grey out Save with no reason on screen —
+   * the same reason the compaction percent is judged only while it shows.
+   */
+  const autoArchiveInvalidShown =
+    autoOn && (autoDaysValue === undefined || autoKeepOpenValue === undefined);
   const showDropPercent = isSlidingWindowMode(compactionMode);
   const dropPercentValue = parseSlidingWindowPercent(dropPercent);
   const compactionDirty =
@@ -260,17 +268,13 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
         setStepLimitSaved(limitText);
       }
       // Auto-archive is the BFF's too; its sweep reads the record hourly.
-      // Toggle off clears the record whatever the hidden fields hold.
-      if (
-        autoArchiveDirty &&
-        autoDaysValue !== undefined &&
-        autoKeepOpenValue !== undefined &&
-        !autoArchiveEmpty
-      ) {
+      // Toggle off clears the record whatever the hidden fields hold, so the
+      // on-state is the only one whose numbers must parse.
+      if (autoArchiveDirty && (!autoOn || (!autoArchiveInvalidShown && !autoArchiveEmpty))) {
         const savedRule = await saveAgentAutoArchive(
           agentId,
           autoOn
-            ? { days: autoDaysValue, keepOpen: autoKeepOpenValue }
+            ? { days: autoDaysValue ?? null, keepOpen: autoKeepOpenValue ?? null }
             : { days: null, keepOpen: null },
         );
         const on = savedRule.days !== null || savedRule.keepOpen !== null;
@@ -516,8 +520,7 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
             busy ||
             !draft.name.trim() ||
             stepLimitValue === undefined ||
-            autoDaysValue === undefined ||
-            autoKeepOpenValue === undefined ||
+            autoArchiveInvalidShown ||
             autoArchiveEmpty ||
             // Only a *dirty* unparseable % blocks Save: a loaded fraction above 80
             // (upstream's own self-configuration skill can store one) must not brick
