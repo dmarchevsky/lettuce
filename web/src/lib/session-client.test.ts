@@ -233,7 +233,7 @@ describe("SessionClient request failures", () => {
       onActivity: noop,
       onPiProgress: noop,
       onConversationDeleted: noop,
-    onConversationArchived: noop,
+      onConversationArchived: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -270,7 +270,7 @@ describe("SessionClient upstream-state frames", () => {
       onActivity: noop,
       onPiProgress: noop,
       onConversationDeleted: noop,
-    onConversationArchived: noop,
+      onConversationArchived: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -357,7 +357,10 @@ describe("the archive nudge", () => {
     socket.onopen?.();
     // A control frame like the deletion's: no `__seq`, nothing to do with the buffer.
     socket.onmessage?.({
-      data: JSON.stringify({ type: "__bff_conversation_archived", conversation_id: "local-conv-9" }),
+      data: JSON.stringify({
+        type: "__bff_conversation_archived",
+        conversation_id: "local-conv-9",
+      }),
     });
     await tick();
     expect(archived).toEqual(["local-conv-9"]);

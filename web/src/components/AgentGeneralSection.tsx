@@ -26,9 +26,9 @@ import { useModels } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ModelField } from "./AgentEditor.tsx";
-import { ToggleRow } from "./MenuRow.tsx";
 import { AvatarSheet } from "./AvatarSheet.tsx";
 import { DeleteAgentSheet } from "./DeleteAgentSheet.tsx";
+import { ToggleRow } from "./MenuRow.tsx";
 import { toast } from "./Toast.tsx";
 
 const COMPACTION_OPTIONS: Array<{ mode: CompactionMode; label: string; caption: string }> = [

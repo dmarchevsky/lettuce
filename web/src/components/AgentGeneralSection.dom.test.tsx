@@ -151,7 +151,9 @@ async function setup(
     toggleRow: () =>
       handle
         .all("button.menu-row")
-        .find((el) => (el.textContent ?? "").includes("Auto-archive old conversations")) as HTMLButtonElement,
+        .find((el) =>
+          (el.textContent ?? "").includes("Auto-archive old conversations"),
+        ) as HTMLButtonElement,
     hasField: (label) =>
       handle.all("label.field, div.field").some((el) => (el.textContent ?? "").startsWith(label)),
   };
