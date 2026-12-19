@@ -433,3 +433,33 @@ A Bash call whose command is otherwise read-only but carries a write flag (`sed 
 
 - **WHEN** an agent Bash call carries `sed -i` in a conversation with approvals on
 - **THEN** the conversation shows an ordinary approval card naming the command, and approving it runs the command
+
+### Requirement: Composer offers /recompile
+
+The composer's slash palette SHALL list `/recompile` with a one-line description that names its cost:
+recompiling rebuilds the conversation's prompt cache. The app-server never advertises the id in
+`supported_commands`, so the web client adds the entry itself and renders it exactly like an advertised
+command. If a future app-server advertises the id, the palette SHALL show one `/recompile` entry, not
+two.
+
+#### Scenario: The prefix lists it
+
+- **WHEN** the operator types `/re` in the composer of an open conversation
+- **THEN** the palette lists `/recompile` beside its description
+
+### Requirement: Running /recompile recompiles the conversation
+
+Running `/recompile` — from the palette or by typing the name — SHALL send the app-server's native
+`conversation_recompile` command for the open conversation. It SHALL NOT send an `execute_command`
+frame: upstream has no execute case for this id. The outcome SHALL be visible: a success toast after a
+successful recompile, a toast naming the error otherwise. No confirmation step is inserted.
+
+#### Scenario: Success
+
+- **WHEN** the operator runs `/recompile` and the app-server answers with success
+- **THEN** a toast confirms the recompile
+
+#### Scenario: Failure
+
+- **WHEN** the app-server answers with failure or the request times out
+- **THEN** a toast names the failure and the conversation stays usable
