@@ -2,6 +2,7 @@ import type { WsProtocolMessage } from "@letta-ai/letta-code/app-server-protocol
 import { type AuthProbe, probeAuth } from "./auth-probe.ts";
 import type { PiRunFacts } from "./pi.ts";
 import {
+  type ActivityScope,
   type AppServerInfo,
   type BffError,
   type BffHello,
@@ -34,7 +35,7 @@ export interface SessionClientEvents {
   onAppServerInfo: (info: AppServerInfo | null) => void;
   onError: (error: BffError) => void;
   /** Every conversation with a response in progress, app-server wide — hello, then each change. */
-  onActivity: (active: RuntimeScope[]) => void;
+  onActivity: (active: ActivityScope[]) => void;
   /** A conversation was deleted, here or on another device; the record is re-read, not assumed. */
   onConversationDeleted: (conversationId: string) => void;
   /** One remote-pi run's pushed facts — feeds `web/src/lib/pi-live.ts`. */

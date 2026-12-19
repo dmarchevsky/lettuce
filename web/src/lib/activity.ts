@@ -1,4 +1,4 @@
-import { parseScopeKey } from "./protocol.ts";
+import { parseScopeKey, type ActivityScope } from "./protocol.ts";
 import type { NamedConversation } from "./tasks.ts";
 
 /**
@@ -15,6 +15,22 @@ import type { NamedConversation } from "./tasks.ts";
  * - An archived conversation is in the list but hidden unless asked for.
  */
 export const DEFAULT_CONVERSATION = "default";
+
+/**
+ * Turn start times per active scope, keyed by `scopeKey`, from an activity
+ * frame. A scope whose `started_at` is missing or not a usable number is left
+ * out of the map — the scope itself stays active and usable, it just has no
+ * remembered start; the client falls back to its own clock.
+ */
+export function turnStartTimes(active: readonly ActivityScope[]): Map<string, number> {
+  const starts = new Map<string, number>();
+  for (const scope of active) {
+    if (typeof scope.started_at !== "number" || !Number.isFinite(scope.started_at)) continue;
+    if (scope.started_at <= 0) continue;
+    starts.set(`${scope.agent_id}::${scope.conversation_id}`, scope.started_at);
+  }
+  return starts;
+}
 
 export interface AgentActivity {
   /** Conversation ids of this agent with a response in progress. */

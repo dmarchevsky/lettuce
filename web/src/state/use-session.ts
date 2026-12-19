@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { claimAutoReload } from "../lib/auth-probe.ts";
+import { turnStartTimes } from "../lib/activity.ts";
 import { applyPiProgressFrame } from "../lib/pi-live.ts";
 import {
+  type ActivityScope,
   type AppServerInfo,
   type ConnectionState,
   type RuntimeScope,
@@ -39,6 +41,12 @@ export interface SessionApi {
    * every conversation (`bff/src/session/activity.ts`).
    */
   activeScopes: ReadonlySet<string>;
+  /**
+   * Turn start times (epoch ms) per active scope key, as the BFF remembers them.
+   * The open conversation seeds its elapsed timer from here, so a reload
+   * continues the timer instead of restarting it (`bff/src/session/activity.ts`).
+   */
+  turnStarts: ReadonlyMap<string, number>;
   /** Agents with at least one conversation in `activeScopes`. */
   activeAgentIds: ReadonlySet<string>;
   /**
@@ -56,7 +64,7 @@ export function useSession(enabled: boolean): SessionApi {
   const [upstream, setUpstream] = useState<ConnectionState>("connecting");
   const [appServerInfo, setAppServerInfo] = useState<AppServerInfo | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
-  const [active, setActive] = useState<RuntimeScope[]>([]);
+  const [active, setActive] = useState<ActivityScope[]>([]);
   /**
    * A count of the deletions the BFF has announced, here or on another device — counter-shaped
    * rather than the id alone so two deletes in a row each count as news, and a nudge rather than
@@ -158,6 +166,7 @@ export function useSession(enabled: boolean): SessionApi {
     () => (active.length === 0 ? NONE : new Set(active.map((scope) => scope.agent_id))),
     [active],
   );
+  const turnStarts = useMemo(() => turnStartTimes(active), [active]);
 
   // Must be memoized. Every consumer derives useCallback/useEffect deps from
   // this object, so returning a fresh literal each render makes those effects
@@ -180,6 +189,7 @@ export function useSession(enabled: boolean): SessionApi {
       clearError,
       activeScopes,
       activeAgentIds,
+      turnStarts,
       deletionPulse,
     }),
     [
@@ -197,6 +207,7 @@ export function useSession(enabled: boolean): SessionApi {
       clearError,
       activeScopes,
       activeAgentIds,
+      turnStarts,
       deletionPulse,
     ],
   );

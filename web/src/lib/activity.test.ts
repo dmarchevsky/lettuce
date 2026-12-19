@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activityRows, agentActivity } from "./activity.ts";
+import { activityRows, agentActivity, turnStartTimes } from "./activity.ts";
 
 const active = new Set(["a1::c1", "a1::default", "a1::c-new", "a2::c9"]);
 
@@ -84,5 +84,30 @@ describe("activityRows", () => {
     const rows = activityRows(new Set(["a2::c8", "a1::c2"]), roster, null, null, titles);
     expect(rows.map((r) => r.title)).toEqual(["Second", "Eight"]);
     expect(rows.map((r) => r.kind)).toEqual(["conversation", "conversation"]);
+  });
+});
+
+describe("turnStartTimes", () => {
+  test("a scope's started_at lands under its scope key", () => {
+    const starts = turnStartTimes([
+      { agent_id: "a1", conversation_id: "c1", started_at: 1_700_000_000_000 },
+    ]);
+    expect(starts.get("a1::c1")).toBe(1_700_000_000_000);
+  });
+
+  test("started_at parses and a malformed one leaves the scope usable", () => {
+    const active = [
+      { agent_id: "a1", conversation_id: "c1", started_at: "soon" as unknown as number },
+      { agent_id: "a2", conversation_id: "c2", started_at: Number.NaN },
+      { agent_id: "a3", conversation_id: "c3" },
+      { agent_id: "a4", conversation_id: "c4", started_at: 5 },
+    ];
+    const starts = turnStartTimes(active);
+    // No scope is dropped for its start: only the number is remembered or not.
+    expect(starts.size).toBe(1);
+    expect(starts.get("a4::c4")).toBe(5);
+    expect(starts.has("a1::c1")).toBe(false);
+    expect(starts.has("a2::c2")).toBe(false);
+    expect(starts.has("a3::c3")).toBe(false);
   });
 });

@@ -483,7 +483,8 @@ export function useConversation(
 ): ConversationApi {
   // Individually stable; depending on the whole session object would re-fire
   // these effects on every link-state change.
-  const { request, send, setScopes, onFrame, onResync, ready, markResynced } = session;
+  const { request, send, setScopes, onFrame, onResync, ready, markResynced, turnStarts } =
+    session;
 
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -675,6 +676,19 @@ export function useConversation(
       setTurnStartedAt(null);
     }
   }, [processing]);
+
+  // The BFF's remembered turn start beats this tab's clock: a reload mid-turn —
+  // or a second device opening the conversation — continues the elapsed timer
+  // instead of restarting it. Only an earlier time wins: within one live session
+  // the send that started this turn owns the clock, and a re-healed activity
+  // entry (a BFF restart mid-turn heals its start later than the truth) must not
+  // push a running timer backwards.
+  useEffect(() => {
+    if (!processing || !scope) return;
+    const started = turnStarts.get(scopeKey(scope));
+    if (started === undefined) return;
+    setTurnStartedAt((prev) => (prev === null || started < prev ? started : prev));
+  }, [processing, scope, turnStarts]);
 
   // Do not leave a frame scheduled against an unmounted conversation.
   useEffect(
