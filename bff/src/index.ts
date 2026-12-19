@@ -27,6 +27,7 @@ import { AgentAncestry } from "./agents/ancestry.ts";
 import {
   AgentAutoArchiveStore,
   type AutoArchiveSweepDeps,
+  type AutoArchiveSweepSummary,
   parseAutoArchiveSetting,
   runAutoArchiveSweep,
 } from "./agents/auto-archive.ts";
@@ -551,12 +552,13 @@ const autoArchiveSweep: AutoArchiveSweepDeps = {
 };
 
 let autoArchivePassRunning = false;
-async function runAutoArchivePass(why: string): Promise<void> {
+async function runAutoArchivePass(why: string): Promise<AutoArchiveSweepSummary | null> {
   // A slow pass plus a route hit must not run two sweeps at once: the counts
-  // would double and every nudge would fire twice.
+  // would double and every nudge would fire twice. The flag guards the one
+  // door every caller enters — the timers and the loopback route alike.
   if (autoArchivePassRunning) {
     log(`Auto-archive (${why}): a pass is already running — skipped`);
-    return;
+    return null;
   }
   autoArchivePassRunning = true;
   try {
@@ -567,8 +569,10 @@ async function runAutoArchivePass(why: string): Promise<void> {
           `archived ${summary.archived} conversation(s)`,
       );
     }
+    return summary;
   } catch (error) {
     log(`Auto-archive (${why}): ${errorMessage(error)}`);
+    return null;
   } finally {
     autoArchivePassRunning = false;
   }
@@ -2686,10 +2690,16 @@ const server = Bun.serve<SocketData>({
       ) {
         return new Response("Not found", { status: 404 });
       }
-      const summary = await runAutoArchiveSweep(autoArchiveSweep);
-      return new Response(JSON.stringify(summary), {
-        headers: { "content-type": "application/json" },
-      });
+      // One door with the timers: the flag inside `runAutoArchivePass` is what
+      // keeps a route hit off the back of a slow scheduled pass. A skipped
+      // pass answers with zeroes and the flag's reason, not a fake swept count.
+      const summary = await runAutoArchivePass("manual");
+      return new Response(
+        JSON.stringify(summary ?? { swept: 0, archived: 0, perAgent: [], skipped: true }),
+        {
+          headers: { "content-type": "application/json" },
+        },
+      );
     }
 
     // The web-tools mod's calls: loopback only, before Hono's session layer.

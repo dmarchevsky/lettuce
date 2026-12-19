@@ -416,19 +416,32 @@ export function useAgents(session: SessionApi): AgentsApi {
   // list is what says whether it was ours.
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
+  const autoRefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const notice = session.archivalNotice;
     if (!notice || !agentIdRef.current) return;
     if (!conversationsRef.current.some((c) => c.id === notice.conversationId)) return;
     // One sweep nudges once per archived conversation; the debounce makes the
     // whole sweep one refetch instead of one per row, on every browser holding
-    // the list.
+    // the list. The timer lives in a ref, not in this effect's cleanup: a later
+    // nudge for another agent fails the filter above and must not cancel the
+    // refetch this agent already armed. Fire-time, the agent may have been
+    // switched — refreshing for the old one would race the switch's own refetch.
     const agentIdAtNotice = agentIdRef.current;
-    const timer = setTimeout(() => {
-      void refreshConversations(agentIdAtNotice).catch(() => undefined);
+    if (autoRefetchTimer.current) clearTimeout(autoRefetchTimer.current);
+    autoRefetchTimer.current = setTimeout(() => {
+      autoRefetchTimer.current = null;
+      if (agentIdRef.current === agentIdAtNotice) {
+        void refreshConversations(agentIdAtNotice).catch(() => undefined);
+      }
     }, 500);
-    return () => clearTimeout(timer);
   }, [session.archivalNotice, refreshConversations]);
+  useEffect(
+    () => () => {
+      if (autoRefetchTimer.current) clearTimeout(autoRefetchTimer.current);
+    },
+    [],
+  );
 
   const setPinned = useCallback(
     async (target: string, pinned: boolean) => {
