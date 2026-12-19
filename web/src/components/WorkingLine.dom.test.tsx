@@ -1,17 +1,20 @@
 /**
- * The render claims behind `waiting-model`: a confirmed model call under long
- * silence shows the neutral waiting face — dots, no warning triangle, no Stop —
- * and its timer counts the silence, not the whole turn. Claims about what this
- * component renders, so they live in a real DOM, not in a source read.
+ * The render claims behind the waiting faces: silence with nothing running
+ * shows the neutral waiting face — dots, no warning triangle, no Stop — and
+ * its timer counts the whole turn, never the silence; and the amber stall
+ * renders as before, only a full five minutes of unconfirmed silence later.
+ * Claims about what this component renders, so they live in a real DOM, not in
+ * a source read.
  */
 import { expect, test } from "bun:test";
 import { mount } from "../test/harness.tsx";
 import { WorkingLine } from "./WorkingLine.tsx";
 
 const TURN = Date.now() - 400_000; // the turn has been running a long time
-const SILENCE = Date.now() - 90_000; // ... and silent for a minute and a half
+const SHORT_SILENCE = Date.now() - 90_000; // ... and silent for a minute and a half
+const LONG_SILENCE = Date.now() - 330_000; // ... silent past the five-minute wait
 
-function line(modelCallActive: boolean) {
+function line(modelCallActive: boolean, lastActivityAt: number) {
   return mount(
     <WorkingLine
       entries={[]}
@@ -19,7 +22,7 @@ function line(modelCallActive: boolean) {
       cwd="/work/a"
       stopping={false}
       turnStartedAt={TURN}
-      lastActivityAt={SILENCE}
+      lastActivityAt={lastActivityAt}
       compactStartedAt={null}
       usage={null}
       modelCallActive={modelCallActive}
@@ -30,7 +33,7 @@ function line(modelCallActive: boolean) {
 }
 
 test("a confirmed model call renders the neutral waiting face", async () => {
-  const h = await line(true);
+  const h = await line(true, SHORT_SILENCE);
   const root = h.find(".working-line");
   expect(root?.className).toContain("state-waiting-model");
   expect(root?.className).not.toContain("warn");
@@ -39,12 +42,20 @@ test("a confirmed model call renders the neutral waiting face", async () => {
   expect(root?.querySelector(".working-dots")).not.toBeNull();
   expect(root?.querySelector(".wl-glyph")).toBeNull();
   expect(root?.querySelector(".wl-stop")).toBeNull();
-  // The timer counts the silence (~1:30), not the 6:40 turn.
-  expect(h.text(".working-line")).toContain("1:3");
+  // The timer counts the whole turn (~6:40), not the 1:30 of silence — the
+  // silence-clock was another half-sentence of "something may be wrong".
+  expect(h.text(".working-line")).toMatch(/6:[34]/);
 });
 
-test("without the witness the amber stall still renders as before", async () => {
-  const h = await line(false);
+test("unconfirmed silence waits too, until the five minutes are up", async () => {
+  const h = await line(false, SHORT_SILENCE);
+  const root = h.find(".working-line");
+  expect(root?.className).toContain("state-waiting-model");
+  expect(root?.className).not.toContain("warn");
+});
+
+test("without the witness the amber stall renders after the full wait", async () => {
+  const h = await line(false, LONG_SILENCE);
   const root = h.find(".working-line");
   expect(root?.className).toContain("state-stall");
   expect(root?.className).toContain("warn");

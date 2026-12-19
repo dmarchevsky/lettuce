@@ -189,14 +189,14 @@ describe("deriveWorking", () => {
       expect(snap?.state).toBe("writing");
     });
 
-    test("no line change without a running child", () => {
+    test("no running child: the line waits for the model", () => {
       const snap = deriveWorking({
         ...base,
         entries: [],
         queue: [],
         liveSubagents: { s1: child({ status: "pending" }) },
       });
-      expect(snap?.verb).toBe("Thinking");
+      expect(snap?.verb).toBe("Waiting for model");
       expect(snap?.object).toBeUndefined();
     });
   });
@@ -228,10 +228,12 @@ describe("deriveWorking", () => {
     expect(snap?.verb).toBe("Stopping…");
   });
 
-  test("bare processing reads as thinking", () => {
+  test("bare processing reads as waiting for the model", () => {
+    // Nothing arrived yet: no tool, no text. That is prefill until proven
+    // otherwise — the old "Thinking" claimed output the model had not started.
     const snap = deriveWorking({ ...base, entries: [], queue: [] });
-    expect(snap?.state).toBe("thinking");
-    expect(snap?.verb).toBe("Thinking");
+    expect(snap?.state).toBe("waiting-model");
+    expect(snap?.verb).toBe("Waiting for model");
   });
 
   test("a streaming assistant entry reads as writing", () => {
@@ -293,7 +295,7 @@ describe("deriveWorking", () => {
       entries: [entry({ kind: "tool_call", toolName: "Bash", subagentId: "s1" })],
       queue: [],
     });
-    expect(snap?.state).toBe("thinking");
+    expect(snap?.state).toBe("waiting-model");
   });
 
   test("a codex Task names the worker", () => {
@@ -384,7 +386,9 @@ describe("deriveWorking", () => {
   test("silence with nothing running is a stall; a running tool never stalls", () => {
     const silent = {
       ...base,
-      lastActivityAt: 100_000 - STALL_AFTER_MS - 1,
+      now: 400_000,
+      turnStartedAt: 50_000,
+      lastActivityAt: 50_000,
       entries: [],
       queue: [],
     };
@@ -419,7 +423,9 @@ describe("deriveWorking", () => {
     const prefill = deriveWorking({
       ...base,
       modelCallActive: true,
-      lastActivityAt: 100_000 - STALL_AFTER_MS - 1,
+      now: 400_000,
+      turnStartedAt: 50_000,
+      lastActivityAt: 50_000,
       entries: [],
       queue: [],
     });
@@ -452,22 +458,27 @@ describe("deriveWorking", () => {
         modelCallActive: true,
         entries: [streamed],
         queue: [],
-        lastActivityAt: 100_000 - STALL_AFTER_MS - 1,
+        now: 400_000,
+        turnStartedAt: 50_000,
+        lastActivityAt: 50_000,
       })?.state,
     ).toBe("writing");
-    // Inside the ordinary window nothing changed yet: still plain thinking.
+    // Silence with nothing running waits from the first second, witnessed or
+    // not — the witness only decides whether the amber may ever light.
     expect(deriveWorking({ ...base, modelCallActive: true, entries: [], queue: [] })?.state).toBe(
-      "thinking",
+      "waiting-model",
     );
   });
 
-  test("without the witness the stall keeps its old face at the old hour", () => {
-    // No loop status seen this turn (or the loop says something else): exactly
-    // today's amber stall at STALL_AFTER_MS.
+  test("without the witness the stall keeps its amber at the full wait", () => {
+    // No loop status seen this turn (or the loop says something else): the
+    // amber stall at STALL_AFTER_MS — five minutes now, not the old minute.
     const unconfirmed = deriveWorking({
       ...base,
       modelCallActive: false,
-      lastActivityAt: 100_000 - STALL_AFTER_MS - 1,
+      now: 400_000,
+      turnStartedAt: 50_000,
+      lastActivityAt: 50_000,
       entries: [],
       queue: [],
     });
@@ -475,9 +486,54 @@ describe("deriveWorking", () => {
     expect(unconfirmed?.verb).toBe("No activity");
   });
 
+  test("silence with no witness reads Waiting for model from the first second", () => {
+    // The old grammar claimed "Thinking" for a prefill and only admitted
+    // "Waiting for model" after a minute of suspected stall. A local prefill
+    // legitimately runs minutes, so silence with nothing running says what it
+    // is immediately, and nothing about it reads as failure.
+    const just = deriveWorking({ ...base, modelCallActive: false, entries: [], queue: [] });
+    expect(just?.state).toBe("waiting-model");
+    expect(just?.verb).toBe("Waiting for model");
+  });
+
+  test("amber only after five minutes of unconfirmed silence", () => {
+    const four = deriveWorking({
+      ...base,
+      modelCallActive: false,
+      now: 400_000,
+      turnStartedAt: 101_001,
+      lastActivityAt: 101_001,
+      entries: [],
+      queue: [],
+    });
+    expect(four?.state).toBe("waiting-model");
+    const five = deriveWorking({
+      ...base,
+      modelCallActive: false,
+      now: STALL_AFTER_MS + 100_000,
+      turnStartedAt: 99_999,
+      lastActivityAt: 99_999,
+      entries: [],
+      queue: [],
+    });
+    expect(five?.state).toBe("stall");
+    // A witnessed call never lights the amber, however long it runs.
+    expect(
+      deriveWorking({
+        ...base,
+        modelCallActive: true,
+        now: 400_000,
+        turnStartedAt: 50_000,
+        lastActivityAt: 50_000,
+        entries: [],
+        queue: [],
+      })?.state,
+    ).toBe("waiting-model");
+  });
+
   test("stopping the stall clock on any recent frame", () => {
     const fresh = deriveWorking({ ...base, entries: [], queue: [], lastActivityAt: 99_999 });
-    expect(fresh?.state).toBe("thinking");
+    expect(fresh?.state).toBe("waiting-model");
   });
 
   test("a send onto an idle conversation does not inherit the idle gap as a stall", () => {
@@ -491,12 +547,14 @@ describe("deriveWorking", () => {
       entries: [],
       queue: [],
     });
-    expect(justSent?.state).toBe("thinking");
-    // And once a minute of this turn really is silent, the watch lights again.
+    expect(justSent?.state).toBe("waiting-model");
+    // And once the full unconfirmed wait really belongs to this turn, the watch
+    // lights again.
     const reallyStuck = deriveWorking({
       ...base,
-      lastActivityAt: base.now - 76_000,
-      turnStartedAt: base.now - 90_000,
+      now: 500_000,
+      lastActivityAt: 190_000,
+      turnStartedAt: 186_000,
       entries: [],
       queue: [],
     });

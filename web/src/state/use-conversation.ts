@@ -69,7 +69,7 @@ import { type ResponseFormat, validateResponseFormat } from "../lib/structured-o
 import type { LiveSubagent, WorkflowCounts } from "../lib/subagents.ts";
 import { readLiveSubagents, readWorkflowProgress } from "../lib/subagents.ts";
 import { pickTurnUsage, type TurnUsage } from "../lib/usage.ts";
-import { STALL_AFTER_MS } from "../lib/working.ts";
+import { STALL_PROBE_AFTER_MS } from "../lib/working.ts";
 import {
   agentWorkspace,
   isPermissionMode,
@@ -760,14 +760,15 @@ export function useConversation(
   /**
    * Belt over every stranding path, known or not.
    *
-   * The stall warning is client inference — "we claim a turn, and this client
-   * has heard nothing for a minute". Every bug that ever strands `processing`
-   * true ends up painting that warning over a finished conversation. So when
-   * it is about to light, ask the app-server once (per turn, per episode) to
-   * re-emit what it believes: a client-side stranding self-heals seconds
-   * after the warning would appear, while a genuinely hung turn is reported
-   * truthfully and keeps the warning — the probe answers "is it hung?" with
-   * the only opinion that can say.
+   * A silent turn is client inference — "we claim a turn, and this client has
+   * heard nothing". Every bug that ever strands `processing` true ends up
+   * painting that claim over a finished conversation. So after a minute of
+   * silence — long before the amber warning is due at five — ask the app-server
+   * once (per turn, per episode) to re-emit what it believes: a client-side
+   * stranding self-heals seconds later, under the neutral "Waiting for model"
+   * face, while a genuinely hung turn keeps its neutral face until its five
+   * minutes are up — the probe answers "is it hung?" with the only opinion
+   * that can say.
    */
   useEffect(() => {
     if (!processing) {
@@ -781,7 +782,7 @@ export function useConversation(
           stopping,
           lastActivityAt: lastActivityRef.current,
           now: Date.now(),
-          stallAfterMs: STALL_AFTER_MS,
+          stallAfterMs: STALL_PROBE_AFTER_MS,
         })
       )
         return;
