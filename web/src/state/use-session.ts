@@ -56,6 +56,11 @@ export interface SessionApi {
    * `web/src/lib/conversation-deletions.ts`; the frame is a nudge, the record is the truth.
    */
   deletionPulse: number;
+  /**
+   * The last archive the BFF's sweep announced: a counter plus the id, so two archives in a
+   * row each count as news and a consumer can tell whether its own list holds the one named.
+   */
+  archivalNotice: { seq: number; conversationId: string } | null;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -73,6 +78,11 @@ export function useSession(enabled: boolean): SessionApi {
    * also what stops a retired record from hiding a conversation that has taken the reused id.
    */
   const [deletionPulse, setDeletionPulse] = useState(0);
+  /** What the auto-archive sweep last archived; a nudge, like the deletion pulse. */
+  const [archivalNotice, setArchivalNotice] = useState<{
+    seq: number;
+    conversationId: string;
+  } | null>(null);
 
   const clientRef = useRef<SessionClient | null>(null);
   const frameHandlers = useRef(new Set<(frame: SequencedFrame) => void>());
@@ -101,6 +111,11 @@ export function useSession(enabled: boolean): SessionApi {
         // The id is deliberately dropped: which conversation went is what the record says, and the
         // record is re-read anyway so a retirement and a fresh deletion are treated alike.
         setDeletionPulse((n) => n + 1);
+      },
+      onConversationArchived: (conversationId) => {
+        // The sweep already wrote the flag upstream: the id survives so a list can tell
+        // whether the archived conversation is one it shows; the refetch is the truth.
+        setArchivalNotice((prev) => ({ seq: (prev?.seq ?? 0) + 1, conversationId }));
       },
       onPiProgress: (facts) => applyPiProgressFrame(facts),
       // The reload is what takes the page through Cloudflare Access's login —
@@ -192,6 +207,7 @@ export function useSession(enabled: boolean): SessionApi {
       activeAgentIds,
       turnStarts,
       deletionPulse,
+      archivalNotice,
     }),
     [
       link,
@@ -210,6 +226,7 @@ export function useSession(enabled: boolean): SessionApi {
       activeAgentIds,
       turnStarts,
       deletionPulse,
+      archivalNotice,
     ],
   );
 }

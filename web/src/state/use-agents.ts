@@ -408,6 +408,20 @@ export function useAgents(session: SessionApi): AgentsApi {
     if (agentIdRef.current) void refreshConversations(agentIdRef.current).catch(() => undefined);
   }, [session.deletionPulse, refreshConversations]);
 
+  // The auto-archive sweep archived one of this agent's conversations: refetch
+  // quietly (refreshConversations touches no spinner and keeps the selection) so
+  // the row leaves the open list without a reload. An archive of another agent's
+  // conversation is not news here — the frame names only a conversation id, so
+  // the current list is what says whether it was ours.
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  useEffect(() => {
+    const notice = session.archivalNotice;
+    if (!notice || !agentIdRef.current) return;
+    if (!conversationsRef.current.some((c) => c.id === notice.conversationId)) return;
+    void refreshConversations(agentIdRef.current).catch(() => undefined);
+  }, [session.archivalNotice, refreshConversations]);
+
   const setPinned = useCallback(
     async (target: string, pinned: boolean) => {
       // Optimistic, so the row moves on tap; the server's answer is the truth.

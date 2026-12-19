@@ -99,6 +99,15 @@ export interface BffConversationDeleted {
   conversation_id: string;
 }
 
+/**
+ * The auto-archive sweep archived a conversation. A nudge like the deletion's: open lists
+ * refetch quietly and drop it — the server already wrote the flag, so the refetch is the truth.
+ */
+export interface BffConversationArchived {
+  type: "__bff_conversation_archived";
+  conversation_id: string;
+}
+
 export type BffControlFrame =
   | BffHello
   | BffResumeResult
@@ -106,6 +115,7 @@ export type BffControlFrame =
   | BffActivity
   | BffPiProgress
   | BffConversationDeleted
+  | BffConversationArchived
   | BffPong
   | BffError;
 
