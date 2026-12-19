@@ -24,6 +24,7 @@ import {
   skillsForAgentAppBlock,
 } from "./agent-skills.ts";
 import { AgentAncestry } from "./agents/ancestry.ts";
+import { AgentAutoArchiveStore, parseAutoArchiveSetting } from "./agents/auto-archive.ts";
 import {
   AvatarImageLibrary,
   AvatarRecentGlyphs,
@@ -238,6 +239,9 @@ const agentToolAccess = new AgentToolAccessStore(config.agentToolAccessFile, (er
 );
 const agentStepLimits = new AgentStepLimitStore(config.agentStepLimitFile, (error) =>
   log(`Agent step limit persist failed: ${errorMessage(error)}`),
+);
+const agentAutoArchive = new AgentAutoArchiveStore(config.agentAutoArchiveFile, (error) =>
+  log(`Agent auto-archive persist failed: ${errorMessage(error)}`),
 );
 const agentAvatars = new AgentAvatarStore(config.avatarPrefsFile, (error) =>
   log(`Agent avatar preferences persist failed: ${errorMessage(error)}`),
@@ -1779,6 +1783,29 @@ app.put("/api/agents/step-limit/:agentId", async (c) => {
   }
   agentStepLimits.set(agentId, limit);
   return c.json({ limit: agentStepLimits.get(agentId) });
+});
+
+// Agent → General's auto-archive rules (Agent tab; `agents/auto-archive.ts`).
+// Neither number is checked against the sweep here: the sweeper re-reads the
+// store at every pass, so a change applies to the next one without a nudge.
+app.get("/api/agents/auto-archive/:agentId", (c) => {
+  const agentId = c.req.param("agentId");
+  if (!isAgentId(agentId)) return c.text("Not an agent id", 400);
+  const rule = agentAutoArchive.get(agentId);
+  return c.json({ days: rule?.days ?? null, keepOpen: rule?.keepOpen ?? null });
+});
+
+app.put("/api/agents/auto-archive/:agentId", async (c) => {
+  const agentId = c.req.param("agentId");
+  if (!isAgentId(agentId)) return c.text("Not an agent id", 400);
+  const body = (await c.req.json().catch(() => null)) as unknown;
+  const setting = parseAutoArchiveSetting(body);
+  if (setting === undefined) {
+    return c.text("Body must be { days: 1-365 | null, keepOpen: 1-999 | null }", 400);
+  }
+  agentAutoArchive.set(agentId, setting);
+  const rule = agentAutoArchive.get(agentId);
+  return c.json({ days: rule?.days ?? null, keepOpen: rule?.keepOpen ?? null });
 });
 
 // The Tasks tab's read-only cron jobs (`system-cron.ts`), every agent's: the tab

@@ -110,6 +110,8 @@ export interface BffConfig {
   agentToolAccessFile: string;
   /** Per-agent step limits (`agents/step-limit.ts`), on the `bff-data` volume. */
   agentStepLimitFile: string;
+  /** Per-agent auto-archive rules (`agents/auto-archive.ts`), on the `bff-data` volume. */
+  agentAutoArchiveFile: string;
   /** Per-agent avatar choices (`agents/avatar-prefs.ts`), on the `bff-data` volume. */
   avatarPrefsFile: string;
   /**
@@ -907,6 +909,8 @@ export function loadConfig(): BffConfig {
       process.env.AGENT_TOOL_ACCESS_FILE?.trim() || "/app/data/agent-tool-access.json",
     agentStepLimitFile:
       process.env.AGENT_STEP_LIMIT_FILE?.trim() || "/app/data/agent-step-limits.json",
+    agentAutoArchiveFile:
+      process.env.AGENT_AUTO_ARCHIVE_FILE?.trim() || "/app/data/agent-auto-archive.json",
     avatarPrefsFile: process.env.AVATAR_PREFS_FILE?.trim() || "/app/data/avatar-prefs.json",
     avatarImageDir: process.env.AVATAR_IMAGE_DIR?.trim() || "/app/data/avatars",
     avatarRecentsFile: process.env.AVATAR_RECENTS_FILE?.trim() || "/app/data/avatar-recents.json",

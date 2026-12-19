@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type AutoArchiveConversation,
   AgentAutoArchiveStore,
+  type AutoArchiveConversation,
   parseAutoArchiveSetting,
   selectAutoArchiveArchivals,
 } from "./auto-archive.ts";
@@ -110,9 +110,9 @@ describe("selectAutoArchiveArchivals", () => {
       conv("new-2", 2),
       conv("new-1", 1),
     ];
-    expect(selectAutoArchiveArchivals(open, { days: 10, keepOpen: 5 }, NO_BUSY, NOW).sort()).toEqual(
-      ["old-1", "old-2", "old-3", "old-4", "old-5", "old-6"],
-    );
+    expect(
+      selectAutoArchiveArchivals(open, { days: 10, keepOpen: 5 }, NO_BUSY, NOW).sort(),
+    ).toEqual(["old-1", "old-2", "old-3", "old-4", "old-5", "old-6"]);
   });
 
   test("archives nothing when the excess is all recent", () => {

@@ -160,7 +160,11 @@ export interface AutoArchiveConversation {
  * archive-eligible, not fresh.
  */
 export function stalenessMs(conversation: AutoArchiveConversation): number | null {
-  for (const raw of [conversation.last_message_at, conversation.updated_at, conversation.created_at]) {
+  for (const raw of [
+    conversation.last_message_at,
+    conversation.updated_at,
+    conversation.created_at,
+  ]) {
     if (typeof raw !== "string") continue;
     const time = Date.parse(raw);
     if (!Number.isNaN(time)) return time;
