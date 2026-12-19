@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { claimAutoReload } from "../lib/auth-probe.ts";
 import { turnStartTimes } from "../lib/activity.ts";
+import { claimAutoReload } from "../lib/auth-probe.ts";
+import { LINK_DOWN_MESSAGE } from "../lib/link-status.ts";
 import { applyPiProgressFrame } from "../lib/pi-live.ts";
 import {
   type ActivityScope,
@@ -124,7 +125,7 @@ export function useSession(enabled: boolean): SessionApi {
 
   const request = useCallback(<T>(type: string, body: Record<string, unknown> = {}) => {
     const client = clientRef.current;
-    if (!client) return Promise.reject(new Error("Not connected"));
+    if (!client) return Promise.reject(new Error(LINK_DOWN_MESSAGE));
     return client.request(type, body) as Promise<T>;
   }, []);
 

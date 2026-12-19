@@ -22,7 +22,7 @@ import {
   loadHistoryPages,
   olderPageStalled,
 } from "../lib/history.ts";
-import { upstreamReturned } from "../lib/link-status.ts";
+import { LINK_DOWN_MESSAGE, upstreamReturned } from "../lib/link-status.ts";
 import {
   indicatorStaysOn,
   isModelCallLoopStatus,
@@ -483,7 +483,7 @@ export function useConversation(
 ): ConversationApi {
   // Individually stable; depending on the whole session object would re-fire
   // these effects on every link-state change.
-  const { request, send, setScopes, onFrame, onResync, ready, markResynced, turnStarts } =
+  const { request, send, setScopes, onFrame, onResync, ready, markResynced, turnStarts, link } =
     session;
 
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
@@ -548,6 +548,18 @@ export function useConversation(
   const expectResentTurnRef = useRef(false);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // The banner a dropped socket leaves behind: a load thrown out while this
+  // tab's link was down stands there after the link returns, over a green dot —
+  // and the reconnect's resync has already refetched whatever that drop
+  // missed. Only the client's own word clears itself, and only on the link's
+  // rising edge; an error whose words came from the server stands until it is
+  // answered or dismissed.
+  const prevLinkRef = useRef(link);
+  useEffect(() => {
+    const rose = prevLinkRef.current !== "live" && link === "live";
+    prevLinkRef.current = link;
+    if (rose && error === LINK_DOWN_MESSAGE) setError(null);
+  }, [link, error]);
   const [historyLoading, setHistoryLoading] = useState(false);
   /**
    * Older messages exist and were not loaded — the floor stopped the read.

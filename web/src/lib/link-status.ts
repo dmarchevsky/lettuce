@@ -64,3 +64,13 @@ export function deriveLinkStatus(link: LinkState, upstream: ConnectionState): Li
 export function upstreamReturned(previous: ConnectionState, next: ConnectionState): boolean {
   return previous !== "connected" && next === "connected";
 }
+
+/**
+ * The client's own link word: thrown by `session-client.ts`/`use-session.ts`
+ * when the tab's socket is not open, and it is what a dropped link leaves
+ * standing in a conversation error. Exported as one word, not retyped, so a
+ * stale banner can be matched by identity — the point is that fuzzy matching
+ * over prose is never attempted: a refusal whose words came from the server
+ * must survive the link returning.
+ */
+export const LINK_DOWN_MESSAGE = "Not connected";

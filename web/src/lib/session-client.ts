@@ -279,6 +279,9 @@ export class SessionClient {
 
   send(command: Record<string, unknown> & { type: string }): void {
     if (this.socket?.readyState !== WebSocket.OPEN) {
+      // The string is `LINK_DOWN_MESSAGE` (`lib/link-status.ts`); this file keeps
+      // no value import on it so the two stay acyclic — the word's one reader
+      // matches it by identity.
       throw new Error("Not connected");
     }
     this.socket.send(JSON.stringify(command));
