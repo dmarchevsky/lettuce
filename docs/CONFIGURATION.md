@@ -285,7 +285,7 @@ the app-server's own handshake, the sidecars from the tag compose pulled.
 | `WORKSPACE_MCP_VERSION` | `2.10.0` | the workspace MCP server |
 | `SEARXNG_VERSION` | `2026.12.6-410179429` | `searxng/searxng` image tag |
 | `DDG_MCP_VERSION` | `0.7.0` | `duckduckgo-mcp-server` release |
-| `CLOUDFLARED_VERSION` | `2026.12.0` | the tunnel container |
+| `CLOUDFLARED_VERSION` | `2026.12.2` | the tunnel container |
 
 ## Update checks
 
