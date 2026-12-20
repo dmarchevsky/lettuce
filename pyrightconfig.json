@@ -1,0 +1,6 @@
+{
+  "include": ["docker/google-mcp"],
+  "exclude": ["**/__pycache__"],
+  "reportMissingImports": false,
+  "reportMissingModuleSource": false
+}

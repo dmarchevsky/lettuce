@@ -6,6 +6,7 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
+- **A Google fixture bump is one command now.** `bun scripts/record-google-fixtures.ts` builds the pinned sidecar, records both `tools/list` levels and rewrites the JSONs — the hand-assembled recipe is gone. And host Python diagnostics no longer report the sidecar's image-only imports as blockers.
 - **The dev-flow playbook folded in 19 repeated lessons.** flow-verify step names and coverage, worker-brief timeouts, scratch-probe and revert safety, the release tail for non-`bff` image moves, and a guard on printing the review password are stated rules now.
 - **The release gates stopped biting their own flows.** A design catalog that still prints an old version now fails the checks naming the command that regenerates it; a dated Docker pin is judged by when it was published, not by its build suffix; and an unversioned change can file its changelog line under `bump:none` without a warning.
 
