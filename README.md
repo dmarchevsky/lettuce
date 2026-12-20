@@ -118,7 +118,10 @@ before exposing anything.
 ### Automation and delegation
 - **Scheduled tasks**: cron-style jobs that fire into a conversation ("brief me every morning at 7").
 - **Subagents** with a live transcript you can follow and stop; their runs survive restarts.
-- **Monitors**, including **WatchPR** for GitHub pull requests and Actions runs ([setup](docs/CONFIGURATION.md#github-watchpr)).
+- **Monitors**, including **WatchPR** for GitHub pull requests and Actions runs — a GitHub
+  watch needs a one-time `gh` sign-in inside the app-server container
+  ([setup](docs/CONFIGURATION.md#github-watchpr)); until then Settings → About marks the
+  GitHub CLI *not signed in*.
 - **Coding workers**: Codex, Claude Code, or [`pi`](https://github.com/earendil-works/pi) on another host over SSH, each run listed in the Runs tab.
 - **Skills** at global, agent and project scope; tap one to read the `SKILL.md` the agent loads.
 

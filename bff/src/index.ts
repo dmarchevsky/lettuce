@@ -700,8 +700,35 @@ async function checkCodingMarker(): Promise<void> {
   }
 }
 
+/** Where `gh` keeps its logins inside the app-server (`GH_CONFIG_DIR` in compose). */
+const GH_HOSTS_PATH = "/root/.letta/gh/hosts.yml";
+const GH_PROBE_TIMEOUT_MS = 2000;
+
+/**
+ * Whether the app-server's `gh` has a login record — the credential `WatchPR`
+ * shells out through, and compose sets no `GITHUB_TOKEN` to fall back on. Read
+ * over the file protocol like the install marker (no exec, no new mount): a
+ * hosts.yml with a token entry is what `gh auth status` itself answers on.
+ * It proves the record, not the token — a revoked token still reads signed in.
+ * Null when it cannot be read or answered in time: /api/status rides on every
+ * page load, so a deaf app-server must buy "unknown", never a stalled boot.
+ */
+async function probeGhLogin(): Promise<boolean | null> {
+  // Nothing to decorate without a gh marker row, and no round trip to spend.
+  if (!codingMarker?.versions.has("gh") || !upstream.isReady()) return null;
+  const read = codexIo
+    .read(GH_HOSTS_PATH)
+    .then((text) => text !== null && text.includes("oauth_token"))
+    .catch(() => null);
+  const patience = new Promise<null>((resolve) => {
+    const timer = setTimeout(() => resolve(null), GH_PROBE_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  return Promise.race([read, patience]);
+}
+
 /** Settings → About's version list — see `deployment.ts` for where each comes from. */
-function deploymentRows(): Component[] {
+async function deploymentRows(): Promise<Component[]> {
   return deploymentComponents({
     features: config.features,
     tunnel: config.access === "cloudflared",
@@ -709,6 +736,10 @@ function deploymentRows(): Component[] {
     webReader: config.webTools.ddgMcpUrl !== null,
     marker: codingMarker,
     lettaCodeVersion: upstream.getInfo()?.letta_code_version ?? null,
+    // Probed when asked, not cached: the sign-in can appear while this process
+    // runs (a `gh auth login` inside the container), and the probe answers
+    // "unknown" fast when it cannot answer at all — see `probeGhLogin`.
+    ghSignedIn: await probeGhLogin(),
   });
 }
 
@@ -1436,7 +1467,7 @@ app.get("/api/status", async (c) => {
     // on with the CLI missing is a stale image, which the connect log also says.
     coding_installed: codingMarker?.names ?? null,
     // Settings → About's version list; see `deployment.ts`.
-    components: deploymentRows(),
+    components: await deploymentRows(),
     upstream: {
       state: upstream.getState(),
       info: upstream.getInfo(),

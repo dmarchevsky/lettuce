@@ -84,12 +84,13 @@ workspace-mcp tool (upstream's are large: `manage_event` has 32 parameters ridin
 
 ## On a `WORKSPACE_MCP_VERSION` bump
 
-- **Re-record the fixtures** `bff/src/google/fixtures/workspace-mcp-<version>.{full,readonly}.json`: run the
-  pinned image alone with `--transport streamable-http --single-user --permissions gmail:full calendar:full
-  tasks:full contacts:full --disabled-tools start_google_auth`, env `WORKSPACE_MCP_HOST=0.0.0.0`,
-  `WORKSPACE_MCP_DISABLE_LOCAL_FILES=true`, a dummy client and **any `USER_GOOGLE_EMAIL`** (without it every
-  tool looks like it *requires* the account); repeat with every level `readonly`. Then `bunx biome check
-  --write bff/src/google/fixtures` (fresh recordings are not formatter-clean). `google/tools.test.ts` checks
+- **Re-record the fixtures** with one command: `bun scripts/record-google-fixtures.ts` (pass a version to
+  record one other than the compose pin). It builds the pinned `docker/google-mcp` image, runs a throwaway
+  container per level with the documented flags and env (dummy client, `WORKSPACE_MCP_DISABLE_LOCAL_FILES=true`,
+  and a `USER_GOOGLE_EMAIL` — without it every tool looks like it *requires* the account, and the address is
+  embedded in every tool's defaults), speaks MCP over the container's HTTP transport, writes both JSON pairs
+  under `bff/src/google/fixtures/` and runs biome over the directory. At an unchanged pin a rerun is
+  byte-identical, so a bump's fixture diff is the bump. `google/tools.test.ts` checks
   every mapping, argument and read/write mark, that no tool requires the account, and that none offers a
   server-side `file_path`.
 - **Diff `auth/permissions.py` (levels, `SERVICE_DENIED_ACTIONS`), `auth/credential_store.py` and the CLI

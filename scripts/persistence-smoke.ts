@@ -101,6 +101,26 @@ const nestedId = (frame: Frame, key: string): string | undefined => {
   return typeof id === "string" ? id : undefined;
 };
 
+/**
+ * A JSON body that arrives malformed is a failed check, not a crashed suite:
+ * parse through this and it answers `null` instead of throwing, so the check
+ * that depends on it FAILs with the raw text as its detail.
+ */
+function parseJson<T>(text: string): T | null {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** The `/api/google` fields this suite reads. */
+interface GoogleBody {
+  writable?: boolean;
+  sidecarUp?: boolean;
+  settings?: { serving?: boolean };
+}
+
 const openSession = (cookie: string): Promise<Session> => openBffSession(ORIGIN, cookie);
 
 const cookie = await login();
@@ -670,7 +690,8 @@ section("Settings → Google Workspace");
 const googleRes = await fetch(`${ORIGIN}/api/google`, { headers: { cookie } });
 check("GET /api/google succeeds", googleRes.ok, googleRes.status);
 const googleText = googleRes.ok ? await googleRes.text() : "";
-const googleStatus = googleText ? JSON.parse(googleText) : null;
+const googleStatus = googleText ? parseJson<GoogleBody>(googleText) : null;
+check("the Google status body parses", !googleText || googleStatus !== null, googleText);
 check(
   "the client secret is never sent to a browser",
   !googleText.includes('clientSecret"'),
@@ -747,7 +768,7 @@ const anon = await new Promise<{ code: number; first: string | null }>((resolve)
 check("unauthenticated /ws is closed with 4401", anon.code === 4401, anon);
 check(
   "and told why before the close",
-  anon.first !== null && JSON.parse(anon.first).type === "__bff_auth_required",
+  anon.first !== null && str(parseJson<Frame>(anon.first) ?? {}, "type") === "__bff_auth_required",
   anon.first,
 );
 
