@@ -30,6 +30,10 @@ v<MAJOR>.<MINOR>.<PATCH>-letta_<LETTA_CODE_VERSION>     e.g. v0.1.0-letta_0.33.7
 - **The same prep commit moves `docker/compose.yml`'s image-tag default**
   (`${LETTA_IMAGE_NS:-}lettuce-<name>:${LETTA_IMAGE_TAG:-v…-letta_…}`); `check-release-hygiene` fails a
   disagreement. Forgotten, a prod deploy pulls the previous release's images.
+- **The same prep commit regenerates `web/design-system/catalog.html`** (`bun run design-catalog`):
+  its About specimen embeds `VERSION`, so a prep commit that forgets it leaves the catalog describing
+  the previous release and nothing else about it looks wrong; `check-release-hygiene` (CI, `bun run
+  verify`, the release tail) is red until it is regenerated.
 - **`flow release` cuts the tag** on the PR's merge commit by sha (so a later parallel merge stays out),
   annotated, pushed by name — never `git push --follow-tags`, which skips annotated tags. The tag push runs
   `publish.yml`; `release.artifact` makes the gate wait for the registry. Never pass `--no-artifact-check` past
@@ -44,6 +48,9 @@ v<MAJOR>.<MINOR>.<PATCH>-letta_<LETTA_CODE_VERSION>     e.g. v0.1.0-letta_0.33.7
   not "wire `conversation_files_update` through the BFF".
 - **Every flow files at least one `[Unreleased]` line**, internal-only and unversioned ones included (a
   harness-only change goes under `### Changed`) — it is the only record of what shipped untagged.
+- **An unversioned flow labels its PR `bump:none` and files that line anyway** (under `### Changed`):
+  the label and the `CHANGELOG.md` edit are one shape, not a contradiction, and the hygiene gate
+  warns about neither.
 - The prep commit renames `## [Unreleased]` to `## [v<tag>] - <YYYY-MM-DD>` (that commit's date) under a fresh
   empty `[Unreleased]`; `check-release-hygiene` requires the heading and `VERSION` = newest section.
 - No links section: `flow release` publishes a GitHub Release per tag from the section

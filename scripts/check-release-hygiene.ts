@@ -149,8 +149,11 @@ export function reviewPr(input: PrInput): Findings {
         "cannot notice it (see the playbook's `## pre-release`).",
     );
   }
-  if (declaredNone && changelogEdited)
-    warnings.push("labeled bump:none yet edits CHANGELOG.md — is it user-visible after all?");
+  // A bump:none flow that still edits CHANGELOG.md is not a contradiction — it is
+  // the sanctioned shape of an unversioned flow: the playbook makes every flow owe
+  // one `## [Unreleased]` line, an unversioned one included, and `bump:none` is
+  // the label that flow wears. Warning about the pairing pushed flows to skip the
+  // entry they owed, which is the only record of what shipped untagged.
   const { bump, why } = decideBump(input);
   if (touched.length === 0 && !declaredNone && !changelogEdited && bump !== "none")
     warnings.push("touches no user-visible directory; consider labeling it bump:none");
@@ -170,6 +173,28 @@ export function reviewReleaseState(versionText: string, changelogText: string): 
   if (version && newest !== version)
     errors.push(`newest CHANGELOG section is ${newest ?? "none"}, VERSION is ${version}`);
   return errors;
+}
+
+/**
+ * The design-system catalog embeds the release tag: its About specimen prints
+ * `VERSION`, and nothing else about a stale copy looks wrong. `flow release`
+ * bumps `VERSION` in the prep commit, and every release that forgot to regenerate
+ * the catalog failed CI's `test` job after the push — fourteen times. This is the
+ * fast check that fires in the same places `VERSION`/`CHANGELOG` do (CI, `bun run
+ * verify`, the release tail) and names the one command that fixes it.
+ */
+export function reviewCatalog(versionText: string, catalogText: string): string[] {
+  const version = versionText.trim();
+  // A malformed VERSION is already an error above; do not pile on.
+  if (!VERSION_RE.test(version)) return [];
+  if (!catalogText)
+    return [
+      "web/design-system/catalog.html is missing — if it moved, update this check and the docs that name it; if it went by mistake, restore it and regenerate: bun run design-catalog",
+    ];
+  if (catalogText.includes(version)) return [];
+  return [
+    `web/design-system/catalog.html does not print VERSION ${version} — its About specimen shows the release it was last generated against. Regenerate it in the release-prep commit: bun run design-catalog`,
+  ];
 }
 
 /**
@@ -255,6 +280,18 @@ if (import.meta.main) {
   }
   if (tagErrors.length === 0)
     console.log(`  PASS  docker/compose.yml images name ${versionText.trim()}`);
+
+  const catalogText = await Bun.file(`${ROOT}web/design-system/catalog.html`)
+    .text()
+    .catch(() => "");
+  const catalogErrors = reviewCatalog(versionText, catalogText);
+  for (const error of catalogErrors) {
+    console.error(`  FAIL  ${error}`);
+    failures += 1;
+  }
+  // With a malformed VERSION nothing here is trustworthy; reviewReleaseState says so.
+  if (catalogErrors.length === 0 && VERSION_RE.test(versionText.trim()))
+    console.log(`  PASS  web/design-system/catalog.html prints ${versionText.trim()}`);
 
   if (process.argv.includes("--pr")) {
     const base = arg("--base") || process.env.PR_BASE || "origin/main";

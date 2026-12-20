@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   appDirsTouched,
   decideBump,
+  reviewCatalog,
   reviewImageTags,
   reviewPr,
   reviewReleaseState,
@@ -75,13 +76,17 @@ test("labels that contradict each other or the changelog are reported, not guess
   ).toBe("unknown");
 });
 
-test("bump:none alongside a changelog edit is worth a warning", () => {
+test("bump:none with a changelog edit is the unversioned shape, not a warning", () => {
+  // The playbook makes every flow owe one `## [Unreleased]` line, unversioned
+  // flows included; `bump:none` is the label an unversioned flow wears. The two
+  // arriving together is the sanctioned shape (r102), not a contradiction.
   const findings = reviewPr({
     changedFiles: ["bff/src/index.ts", "CHANGELOG.md"],
     labels: ["bump:none"],
   });
   expect(findings.errors).toHaveLength(0);
-  expect(findings.warnings.join(" ")).toContain("bump:none yet edits CHANGELOG");
+  expect(findings.warnings).toHaveLength(0);
+  expect(findings.bump).toBe("none");
 });
 
 test("appDirsTouched names only the user-visible roots", () => {
@@ -105,6 +110,24 @@ test("this checkout satisfies its own release contract", () => {
   const version = readFileSync(`${ROOT}VERSION`, "utf8");
   const changelog = readFileSync(`${ROOT}CHANGELOG.md`, "utf8");
   expect(reviewReleaseState(version, changelog)).toEqual([]);
+});
+
+test("the catalog must print the release VERSION names", () => {
+  const tag = "v1.2.3-letta_0.34.1";
+  expect(reviewCatalog(tag, `<p>lettuce</p><td>${tag}</td>`)).toEqual([]);
+  expect(reviewCatalog(tag, "<p>lettuce v1.2.2-letta_0.34.1</p>").join(" ")).toContain(
+    "bun run design-catalog",
+  );
+  // A missing catalog is a different fault than a stale one, and says so.
+  expect(reviewCatalog(tag, "").join(" ")).toContain("is missing");
+  // A malformed VERSION is reported once, by reviewReleaseState.
+  expect(reviewCatalog("0.6.1", "anything")).toEqual([]);
+});
+
+test("this checkout's catalog prints its VERSION", () => {
+  const version = readFileSync(`${ROOT}VERSION`, "utf8");
+  const catalog = readFileSync(`${ROOT}web/design-system/catalog.html`, "utf8");
+  expect(reviewCatalog(version, catalog)).toEqual([]);
 });
 
 const imageLine = (tag: string) =>

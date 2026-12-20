@@ -257,6 +257,7 @@ Biome errors only (`biome.jsonc` names the load-bearing warnings).
 | `bun run ui-check` | Layout/interaction assertions in a real browser; screenshots to `.ui-check/` |
 | `bun run check-tokens` | Raw colour/font/spacing values outside `web/src/tokens.css`, per surface (a report; `--strict --surface` for a migrated one) |
 | `bun run design-audit` | Every raw design value with counts and locations, the evidence for a token; `--coverage`: what the catalog does not show |
+| `bun run design-catalog` | Regenerate the generated half of `web/design-system/catalog.html`; the release-prep commit re-runs it after bumping `VERSION` (it embeds the tag) |
 | `bun run smoke` | Live acceptance suite against a running stack — mutates state |
 | `bun run build:bff` | Rebuild the bff image (it bakes `web/dist`); for review, `flow verify` runs it |
 | `bun run sync-upstream v<x.y.z>` | Move the upstream checkout to a release, report drift, re-pin |
