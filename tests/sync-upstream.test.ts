@@ -85,6 +85,15 @@ test("a checkout under .dev-flow/ is refused even when exported (r41)", () => {
   expect(r.err).toContain("Refusing to use a letta-code checkout under .dev-flow/");
 });
 
+test("a RELATIVE checkout under .dev-flow/ is refused too (guard normalizes)", () => {
+  // The cwd here is inside .dev-flow/, so the relative path resolves into the
+  // flow tree — the raw-string guard once let exactly this through.
+  const r = run(["v1.2.3"], { lettadir: ".dev-flow/sneaky/letta-code" });
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("Refusing to use a letta-code checkout under .dev-flow/");
+  expect(r.err).toContain(".dev-flow/sneaky/letta-code");
+});
+
 test("a valid tag outside .dev-flow/ passes the guard and the arg checks", () => {
   // --report never clones, so with no local checkout the next line the script
   // reaches is the checkout check — proof the guard and validation did not stop it.

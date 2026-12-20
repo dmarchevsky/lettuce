@@ -46,20 +46,29 @@ REF="${ARGS[0]:-}"
 # still points at — the env var still wins when set.
 CHECKOUT="${LETTA_CODE_DIR:-}"
 if [[ -z "$CHECKOUT" ]]; then
-  if COMMON="$(git -C "$UI_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
-     || COMMON="$(cd "$UI_ROOT" && pwd)/$(git -C "$UI_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+  if COMMON="$(git -C "$UI_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then :
+  elif COMMON="$(git -C "$UI_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+    # Ancient git prints the plain form relative to $UI_ROOT; absolute stays absolute.
+    [[ "$COMMON" == /* ]] || COMMON="$UI_ROOT/$COMMON"
+  else
+    COMMON=""
+  fi
+  if [[ -n "$COMMON" ]]; then
     # .git lives INSIDE the main checkout, so the sibling is one level above the common dir.
     CHECKOUT="$(cd "$COMMON/../.." && pwd)/letta-code"
   else
     CHECKOUT="$(cd "$UI_ROOT/.." && pwd)/letta-code"  # not a git repo at all — the old default
   fi
 fi
+# Normalize before the guard: a relative LETTA_CODE_DIR resolves against the cwd,
+# which under a flow is the worktree — the very trap the guard is here to refuse.
+[[ "$CHECKOUT" == /* ]] || CHECKOUT="$PWD/$CHECKOUT"
 # Backstop whatever the source: a checkout path that lies under a .dev-flow/ tree
 # is always the flow-dir trap, and cloning there poisons the flow.
 if [[ "$CHECKOUT" == *"/.dev-flow/"* ]]; then
   fail "Refusing to use a letta-code checkout under .dev-flow/: $CHECKOUT
   The sibling default broke under the flow worktree. Set the real one, e.g.
-    LETTA_CODE_DIR=\$(dirname \"\$(dirname \"\$(git -C \"$UI_ROOT\" rev-parse --git-common-dir)\")\")/letta-code \\
+    LETTA_CODE_DIR=\$(dirname \"\$(dirname \"\$(git -C \"$UI_ROOT\" rev-parse --path-format=absolute --git-common-dir)\")\")/letta-code \\
       bun run sync-upstream ${REF:-v<x.y.z>}  (find it with: git worktree list)"
 fi
 
@@ -246,10 +255,11 @@ fi
 
 CURRENT="$(git rev-parse HEAD)"
 
-# The shared report lines: the honest watched-file count plus the two version
-# ranges. Defined once (and used by the sync path below unchanged), so --report
-# and a sync can never print disagreeing counts. protocol_version/catalog_version
-# read a ref's file without a checkout.
+# The shared report lines: the honest watched-file count, defined once (and used
+# by the sync path below unchanged) so --report and a sync can never print
+# disagreeing counts. report_versions is what --report adds on top: the same two
+# version lines the sync prints in its own drift sections, printed once here.
+# protocol_version/catalog_version read a ref's file without a checkout.
 protocol_version() { git show "$1:src/types/app-server-info.ts" | grep -oP 'APP_SERVER_PROTOCOL_VERSION = \K[0-9]+' || echo '?'; }
 catalog_version() { git show "$1:package.json" | grep -oP "\"$CATALOG_PACKAGE\": \"\K[^\"]+" || echo '?'; }
 report_drift() {
@@ -264,7 +274,8 @@ report_drift() {
     warn "  $moved_n of $watched_count watched files moved:"
     while IFS= read -r f; do echo "    - $f"; done <<< "$moved"
   fi
-
+}
+report_versions() {
   local old_ver new_ver old_catalog new_catalog
   old_ver="$(protocol_version "$CURRENT")"
   new_ver="$(protocol_version "$TARGET")"
@@ -277,7 +288,9 @@ report_drift() {
   old_catalog="$(catalog_version "$CURRENT")"
   new_catalog="$(catalog_version "$TARGET")"
   if [[ "$old_catalog" != "$new_catalog" ]]; then
-    warn "  $CATALOG_PACKAGE: $old_catalog -> $new_catalog  (the model catalog moved)"
+    warn "  $CATALOG_PACKAGE: $old_catalog -> $new_catalog  (the model catalog moved: does a host"
+    warn "  in bff/src/providers/registry.ts now name models vendor/model, or stop to? Recount"
+    warn "  OpenRouter's served models for docs/CONFIGURATION.md.)"
   else
     echo "  $CATALOG_PACKAGE: $new_catalog (unchanged)"
   fi
@@ -290,7 +303,11 @@ if (( REPORT_ONLY )); then
   TARGET="$(git rev-parse "$REF^{commit}" 2>/dev/null)" \
     || fail "Local checkout has no $REF — --report never fetches. Run the sync once first: bun run sync-upstream $REF"
   say "Report-only mode: $CURRENT -> $TARGET ($REF) — nothing applied"
+  if [[ "$CURRENT" == "$TARGET" ]]; then
+    echo "  Already at $REF: nothing moved."
+  fi
   report_drift
+  report_versions
   exit 0
 fi
 
