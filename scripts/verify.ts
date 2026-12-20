@@ -56,6 +56,11 @@ const STAGES: Stage[] = [
     cmd: ["bun", "scripts/check-test-assertions.ts"],
     why: "no matcher-less expects, vacuous selector loops or stacked sleep barriers",
   },
+  {
+    name: "secrets",
+    cmd: ["bun", "scripts/check-secrets.ts"],
+    why: "no credential-shaped fake CI gitleaks would reject at PR open",
+  },
   { name: "lint", cmd: ["bun", "run", "lint"], why: "biome check" },
   {
     name: "typecheck",
