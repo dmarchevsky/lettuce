@@ -19,7 +19,7 @@
 
 import { readFileSync } from "node:fs";
 import { readBuildInfo, versionString } from "../bff/src/build-info.ts";
-import { judgeServedVersion } from "./harness.ts";
+import { devSignIn, judgeServedVersion } from "./harness.ts";
 
 const argv = process.argv.slice(2);
 const ALLOW_UNSTAMPED = argv.includes("--allow-unstamped");
@@ -238,13 +238,15 @@ if (servedVersion !== null) {
 // ── 4. The stack is healthy ─────────────────────────────────────────────────
 section("Stack health");
 
+let reachable = false;
 try {
   const response = await fetch(`${ORIGIN}/readyz`, { signal: AbortSignal.timeout(5000) });
   const ready = (await response.text()).trim();
+  reachable = true;
   // /readyz is the whole health signal: 200 "ok" when the BFF's permanent
-  // upstream connection is live, 503 "app-server <state>" otherwise. It is
-  // deliberately unauthenticated, unlike /api/status, which no longer reports
-  // upstream state to an anonymous caller.
+  // upstream connection is live, 503 "app-server <state>" otherwise.
+  // It is deliberately unauthenticated, unlike /api/status, which no longer
+  // reports upstream state to an anonymous caller.
   check(
     "upstream app-server is connected",
     response.ok && ready === "ok",
@@ -252,6 +254,57 @@ try {
   );
 } catch (cause) {
   check("stack responds", false, cause instanceof Error ? cause.message : cause);
+}
+
+// ── 5. The harness can sign in ──────────────────────────────────────────────
+// The release-tail gates (`smoke`, `ui-check`) each sign in first, and twice
+// they died there with an opaque timeout or a bare HTTP 401 because the stack's
+// password had drifted away from the one the harness reads. This proves the
+// harness credential before those gates run, and names the fix on a miss.
+section("Harness sign-in");
+
+if (reachable) {
+  const status = await fetch(`${ORIGIN}/api/status`, { signal: AbortSignal.timeout(5000) })
+    .then((r) =>
+      r.ok ? (r.json() as Promise<{ signin?: string; setup_required?: boolean }>) : null,
+    )
+    .catch(() => null);
+  if (!status) {
+    // An unreadable status is not a statement that no password is wanted —
+    // a refused call behind a tunnel is exactly the drift this section exists
+    // to catch, and it must not pass green.
+    check(
+      "sign-in method is readable (GET /api/status)",
+      false,
+      `${ORIGIN}/api/status did not answer 2xx — cannot prove the harness can sign in.`,
+    );
+  } else if ((status.signin ?? "none") !== "password") {
+    check(
+      `stack signs in with "${status.signin ?? "none"}" — nothing for the harness to prove`,
+      true,
+    );
+  } else if (status.setup_required) {
+    check(
+      "the harness password signs in",
+      false,
+      "the stack has no password yet (first-run setup is not completed) — claim one at " +
+        "/auth/setup before the release-tail gates run.",
+    );
+  } else {
+    try {
+      await devSignIn(ORIGIN);
+      check("the harness password signs in", true);
+    } catch (cause) {
+      check(
+        "the harness password signs in",
+        false,
+        `${cause instanceof Error ? cause.message : cause} — the stack's password no longer ` +
+          "matches the one the harness reads. Re-sync it: put the stack's current password on its " +
+          "own line in .pi/local-secrets/test-password.md (gitignored, chmod 600), or reset the " +
+          "stack's password to the harness one (Settings → Sign-in). The value is never printed.",
+      );
+    }
+  }
 }
 
 console.log(

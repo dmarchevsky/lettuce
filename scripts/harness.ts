@@ -561,6 +561,8 @@ export interface HarnessArgs {
   staleBuild: boolean;
   /** `--fixture <file>` — synthetic data for a hermetic generator; empty when unset. */
   fixture: string;
+  /** `--no-seed` opts out; default true — a run seeds what the suite needs to draw. */
+  seed: boolean;
 }
 
 export function parseArgs(argv: string[], fallbackOrigin = "http://127.0.0.1:8090"): HarnessArgs {
@@ -572,6 +574,7 @@ export function parseArgs(argv: string[], fallbackOrigin = "http://127.0.0.1:809
     shots: [],
     staleBuild: envAllowStaleBuild(),
     fixture: "",
+    seed: true,
   };
   const list = true;
   for (let i = 0; i < argv.length; i += 1) {
@@ -608,6 +611,8 @@ export function parseArgs(argv: string[], fallbackOrigin = "http://127.0.0.1:809
       args.list = list;
     } else if (arg === "--allow-stale-build") {
       args.staleBuild = true;
+    } else if (arg === "--no-seed") {
+      args.seed = false;
     } else if (!arg.startsWith("--")) {
       args.positional = arg;
       args.origin = arg;
