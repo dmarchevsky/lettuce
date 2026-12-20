@@ -7,6 +7,7 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ### Changed
 - **The docs gate no longer fails on prose that quotes markdown.** A changelog line writing `` `![dog](generated/x.png)` `` to describe a bug failed `check-docs` as a broken link; quoted syntax inside code spans and fenced blocks is no longer read as a claim. And the `AGENTS.md` budget stopped starting a byte hunt: a small overage stays a warning, and every overage names the fix — move a paragraph into a skill.
+- **`bun run ui-check` says what it measured.** `--section` names a whole title now — a word inside one matches nothing, and a filter that matches nothing fails where it stands instead of printing green over two unrelated sections. And a section no longer inherits the state the one before left: it waits the stack back to quiet, opens a conversation that really holds your message and the agent's answer, and prints the agent, conversation and message counts it is measuring, so a failure says whether the app broke or the machine was busy.
 
 ## [v0.65.4-letta_0.34.110] - 2026-12-20
 
