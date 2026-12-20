@@ -25,7 +25,7 @@ confirm \bdocker\s+(?:container\s+)?exec\s+(?:-\S+(?:\s+\S+)?\s+)*lettuce-(?:app
 confirm \bdocker\s+cp\s+\S+\s+lettuce-(?:app-server|bff)-1:                                      :: copying a probe into the operator's running container changes it; run it on the flow's own instance
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b[^\n]*(?:^|\s)app-server(?=\s|$)                    :: recreating app-server drops the network namespace bff and channel-gateway live in and kills every turn in flight
 protect docker/.env*                                                                               :: gitignored live secrets and their backups — never echo the values
-deny    (?:sed\s+-n|cat|head|tail|grep|rg|awk|jq|less|more|xxd|strings)\b[^\n]*docker/\.env       :: this file holds the review password — name the variable, never echo its value (protect covers edits only)
+deny    \b(?:sed\s+-n|cat|head|tail|grep|rg|awk|jq|less|more|xxd|strings)\b[^\n]*docker/\.env       :: this file holds the review password — name the variable, never echo its value (protect covers edits only)
 deny    docker/\.env[^\n]*\|\s*(?:grep|rg|awk|jq|sed\s+-n|cat|head|tail)\b                        :: the same leak pipe-first
 forbid  docker/secrets                                                                             :: gitignored secret storage
 ```
@@ -189,14 +189,14 @@ specs = openspec
 --strict` on the plan copy in dev-flow's own scratch tree, and it is what will refuse the approve. Keep
 `### Requirement:` text to the obligation and put the examples in the scenarios.
 
-**An OpenSpec change has a shape, and the verify labels come out of it.** The files: `plan/.openspec.yaml`
-(`schema: spec-driven`), `proposal.md`, `specs/<cap>/spec.md`, `design.md`, `tasks.md` — `flow spec check`
-refuses missing pieces (a `design.md` without `## Decisions` / `## Risks` refuses as fast as a bad label).
-Under `specs = openspec` a flow-verify step label is the delta spec's `### Requirement:` heading text verbatim
-(`run "Theme selection": …`); the plan.md label form (`run R1:`, `test Rn:`) is refused — no delta spec has a
-requirement named `R1`, and the refusal names only the first mismatch. A `MODIFIED` requirement **replaces the
-whole baseline block**: copy the existing block and then edit it — a scenario you omit is dropped from the
-baseline.
+**An OpenSpec change has a shape, and the verify labels come out of it.** The files: `proposal.md`,
+`specs/<cap>/spec.md`, `design.md`, `tasks.md` (dev-flow seeds `plan/.openspec.yaml` with
+`schema: spec-driven`) — `flow spec check` refuses thin ones (a `design.md` without `## Decisions` /
+`## Risks` refuses as fast as a bad label). Under `specs = openspec` a flow-verify step label is the delta
+spec's `### Requirement:` heading text verbatim (`run "Theme selection": …`); the plan.md label form
+(`run R1:`, `test Rn:`) is refused — no delta spec has a requirement named `R1`. A `MODIFIED` requirement
+**replaces the whole baseline block**: copy the existing block and then edit it — a scenario you omit is
+dropped from the baseline.
 
 **`plan/tasks.md` holds implementation only.** A task like "at pre-release, `flow spec sync`…" or "write the
 changelog entry" is refused at plan (`flow spec check`) and no later gate can tick it: release prep is the gate's
@@ -326,9 +326,9 @@ surface added to the scanner is unheld until its name joins this line.
 `lettuce` with `$LETTA_STATE_DIR` is the operator's app and data (on 8090 when it runs). Test instances use
 ports 8090, 8091 and 8092 — 8090 only while the operator's stack is down, since a port in use is skipped.
 `flow verify` reserves a free one (`maxInstances`; memory decides whether a third fits beside two, `instanceMem`);
-on a tight machine `df -h /` before `flow verify` — the instance gate needs `instanceDisk` free under the
-docker root, and the sanctioned reclaim is `docker builder prune -f` (build cache only; images and containers
-untouched)
+on a tight machine `df -h /` before `flow verify` — free space is weighed against `instanceDisk` at the repo
+root (the same filesystem as the docker root in practice), and the sanctioned reclaim is
+`docker builder prune -f` (build cache only; images and containers untouched)
 and runs `scripts/review-instance.sh`: compose project `lettuce-<slug>`, its own bff port, agent-app ports
 `3000+N·100…` (N = port − 8090), throwaway state in `.dev-flow/<slug>/dev-data`, its own `dev-<slug>` image
 tags. When all of them are taken it waits (`devLockWait`) and never displaces another flow — say who holds them
@@ -547,8 +547,8 @@ on this instance" or "the user must never be able to break a conversation" arriv
 both bought new code, two extra review passes and a failed `flow verify`. Stop, rewrite the affected requirement
 and its `flow-verify` step, say what it costs (re-ask, another review), and take the Approve?-re-ask the reword
 triggers as the cheap path. If it is really another feature, it is a new flow. And a mid-stage rewrite still holds the plan-stage rule:
-`plan/tasks.md` holds implementation only — a changelog or merge-`main` task added to it mid-stage is refused
-by the next spec check, and no later gate can tick it.
+`plan/tasks.md` holds implementation only — a release-prep task (the changelog line, the version bump) added
+to it mid-stage is refused by the next spec check just as at plan, and no later gate can tick it.
 
 - [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so); the gate ran
       the plan's `run`/`test` steps green (`verify.md`); the instance stayed up while Verified? was asked with
