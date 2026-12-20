@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **The dev-flow playbook folded in 19 repeated lessons.** flow-verify step names and coverage, worker-brief timeouts, scratch-probe and revert safety, the release tail for non-`bff` image moves, and a guard on printing the review password are stated rules now.
+
 ## [v0.65.3-letta_0.34.108] - 2026-12-19
 
 ### Added

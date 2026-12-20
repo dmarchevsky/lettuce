@@ -85,6 +85,9 @@ PIL/ImageMagick here) — an element capture or a clip at `deviceScaleFactor` 2�
 
 ## Driving the live app from a script
 
+- **Kill a helper you started with a bracketed `pkill -f` pattern:** `pkill -f '[s]creenshots.ts --serve'`. The
+  plain form matches the calling shell too — the bash call's own command line contains the pattern — and kills
+  the whole call (exit 143, output lost; one flow lost a 600 s chained re-render this way).
 - **Send = `await box.fill("…"); await box.press("Enter")`.** `fill()` alone sends nothing, and the send
   button is `type="submit"`, `disabled` until there is content (an `aria-label` locator times out). On an
   emulated touch viewport Enter is a newline and `Control+Enter` sends.

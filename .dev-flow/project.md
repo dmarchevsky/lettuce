@@ -25,6 +25,8 @@ confirm \bdocker\s+(?:container\s+)?exec\s+(?:-\S+(?:\s+\S+)?\s+)*lettuce-(?:app
 confirm \bdocker\s+cp\s+\S+\s+lettuce-(?:app-server|bff)-1:                                      :: copying a probe into the operator's running container changes it; run it on the flow's own instance
 confirm \bdocker\b[^\n]*\bcompose\b[^\n]*\bup\b[^\n]*(?:^|\s)app-server(?=\s|$)                    :: recreating app-server drops the network namespace bff and channel-gateway live in and kills every turn in flight
 protect docker/.env*                                                                               :: gitignored live secrets and their backups — never echo the values
+deny    (?:sed\s+-n|cat|head|tail|grep|rg|awk|jq|less|more|xxd|strings)\b[^\n]*docker/\.env       :: this file holds the review password — name the variable, never echo its value (protect covers edits only)
+deny    docker/\.env[^\n]*\|\s*(?:grep|rg|awk|jq|sed\s+-n|cat|head|tail)\b                        :: the same leak pipe-first
 forbid  docker/secrets                                                                             :: gitignored secret storage
 ```
 
@@ -149,8 +151,20 @@ specs = openspec
     (`curl -fsS http://127.0.0.1:$DEV_FLOW_PORT/…`, `docker exec lettuce$DEV_FLOW_SUFFIX-app-server-1 codex
     --version | grep -q 0.174.0`, `scripts/review-instance.sh compose exec -T bff …`) — a `docker exec`
     left as a `look` gets recorded as seen under a yolo.
-  - `test R1: <file> › <test name>` — a test `bun run verify` runs.
-  - `look R2: <what the operator sees>` — only what needs a person, in the words on screen.
+  - `test R1: <file> › <test name>` — a test `bun run verify` runs. At plan time it names a test that does not
+    exist yet: as soon as the test files land, re-point every `test` step at the name actually written (full
+    `file › describe › name`). The verify gate refuses on the exact name and reports only the first mismatch,
+    so check all the steps, not just the one that failed.
+  - A review instance is password-seeded, so a `run` step that curls an auth-gated BFF route must sign in
+    first; a bare `curl -fsS` 401s every such step. The proved form:
+    `JAR=$(bun scripts/dev-login.ts "http://127.0.0.1:$DEV_FLOW_PORT" | sed -n 's/^cookie jar: //p');
+    curl -fsS -b "$JAR" http://127.0.0.1:$DEV_FLOW_PORT/api/status`.
+  - **A `run` grep covers every file the requirement names**, not the easy two: a count
+    (`[ "$(grep -rl …)" ]` compared to the number) or an absence form that fails when a file is missing. A
+    spot-check passes while the requirement it claims to prove is half-delivered.
+  - `look R2: <what the operator sees>` — only what needs a person, in the words on screen. A viewport- or
+    pointer-keyed change names the device to look on (desktop browser, phone in mobile-site mode): a phone in
+    desktop-site mode keeps desktop rules and answers "nothing changed".
   - `defer R3 (<why>): <what>` — what no review instance can check (the operator's endpoint or key, a real
     worker turn, Google OAuth, the tunnel, the bot, prod data); carried as owed to Release?, PR and Jira.
   - **A `run` step is executed at plan time, not imagined.** Run it as the gate will: `sh`, so no `<(...)`
@@ -175,6 +189,15 @@ specs = openspec
 --strict` on the plan copy in dev-flow's own scratch tree, and it is what will refuse the approve. Keep
 `### Requirement:` text to the obligation and put the examples in the scenarios.
 
+**An OpenSpec change has a shape, and the verify labels come out of it.** The files: `plan/.openspec.yaml`
+(`schema: spec-driven`), `proposal.md`, `specs/<cap>/spec.md`, `design.md`, `tasks.md` — `flow spec check`
+refuses missing pieces (a `design.md` without `## Decisions` / `## Risks` refuses as fast as a bad label).
+Under `specs = openspec` a flow-verify step label is the delta spec's `### Requirement:` heading text verbatim
+(`run "Theme selection": …`); the plan.md label form (`run R1:`, `test Rn:`) is refused — no delta spec has a
+requirement named `R1`, and the refusal names only the first mismatch. A `MODIFIED` requirement **replaces the
+whole baseline block**: copy the existing block and then edit it — a scenario you omit is dropped from the
+baseline.
+
 **`plan/tasks.md` holds implementation only.** A task like "at pre-release, `flow spec sync`…" or "write the
 changelog entry" is refused at plan (`flow spec check`) and no later gate can tick it: release prep is the gate's
 work, not the plan's. The same goes for a task promising to fix a folded OpenSpec baseline's context prose —
@@ -187,6 +210,12 @@ Mockups: render with `scripts/mockup.ts`, never a hand-typed chromium call; at p
 checkout's** stylesheet, after approve re-link to **this worktree's** — recipe and traps in
 `lettuce-ui-verification`. A `--ui` plan asks open direction questions in chat **before** painting (six
 renders were redone after one "make it universal").
+
+**A density, sizing or topology ask gets its ladder rendered before Approve?.** "Too big" is four different
+levers (control-box height, side padding, inter-field rhythm; pane layout is its own choice). Render the
+candidates side by side in one image and let the operator pick. Re-cutting mid-stage is the expensive path —
+each re-cut costs a review worker, a `flow verify` redeploy and a re-asked Verified? (one density ask was
+re-cut four times; one pane topology three).
 
 **Write the plan to `plan/` as the discussion goes**, and land each gate's output on disk before moving on —
 pi has auto-compacted mid-flow, and the gates read files, not the transcript.
@@ -296,7 +325,10 @@ surface added to the scanner is unheld until its name joins this line.
 **Every flow verifies on its own instance; the machine's own stack is never a review stack.** Compose project
 `lettuce` with `$LETTA_STATE_DIR` is the operator's app and data (on 8090 when it runs). Test instances use
 ports 8090, 8091 and 8092 — 8090 only while the operator's stack is down, since a port in use is skipped.
-`flow verify` reserves a free one (`maxInstances`; memory decides whether a third fits beside two, `instanceMem`)
+`flow verify` reserves a free one (`maxInstances`; memory decides whether a third fits beside two, `instanceMem`);
+on a tight machine `df -h /` before `flow verify` — the instance gate needs `instanceDisk` free under the
+docker root, and the sanctioned reclaim is `docker builder prune -f` (build cache only; images and containers
+untouched)
 and runs `scripts/review-instance.sh`: compose project `lettuce-<slug>`, its own bff port, agent-app ports
 `3000+N·100…` (N = port − 8090), throwaway state in `.dev-flow/<slug>/dev-data`, its own `dev-<slug>` image
 tags. When all of them are taken it waits (`devLockWait`) and never displaces another flow — say who holds them
@@ -352,7 +384,10 @@ swaps a retagged image). Compare `servedBuild` to HEAD, say which, re-run `flow 
 rotate it). Raw curl: `POST /auth/login` with JSON `-d "{\"password\":\"$PW\"}"` and a cookie jar (a form post
 gets 400) — and `bun scripts/dev-login.ts` prints a 0600 cookie jar (add `--agent-ids` for the agent ids), which
 is the shape to use instead of `sed`-ing `LETTUCE_TEST_PASSWORD` out of `docker/.env` into a shell variable
-twelve times.
+twelve times. When the operator asks what the password is, name the variable (`LETTUCE_TEST_PASSWORD` for the
+review instances, `test-password.md` for the machine's own stack) — never echo a value; the guard's `deny` on
+bash readers of `docker/.env` exists because a bash grep printed a live password into two transcripts (rotate
+what leaked and say so).
 With no password held, record your container probes under the PR's *What was clicked* and say a human sign-in
 pass is owed — `/readyz` is not it. A branch editing `scripts/ui-check.ts` owes one operator `bun run ui-check`
 run (CI runs it off), and **a review fix that touches `ui-check.ts` or its entrypoint owes one hand run of that
@@ -377,7 +412,10 @@ click-through, deleted after, and the checkpoint says so.
 paste. (memfs record path = base64 of the whole id, unpadded.)
 
 **Stale-UI triage**: when `servedBuild` (or the `assets/index-*.js` hash) already matches, the browser is
-showing the PWA precache — ask for a hard reload or SW unregister before touching the stack.
+showing the PWA precache — ask for a hard reload or SW unregister before touching the stack. When the operator
+says a change is not visible, pin the exact URL and device first (a screenshot answers in one ask) before
+proving the served bundle — a phone in browser desktop-site mode keeps desktop rules, and a change keyed to
+`(pointer: coarse)` will read "unchanged" there while three bundle proofs teach nothing.
 
 **Offline gate and machine fixes.** `bun run verify` is the whole offline half. `bun: command not found` →
 `ln -s ~/.bun/bin/bun ~/.local/bin/bun`. A tier-1 test asserts the count the code enforces, never a tight
@@ -415,14 +453,31 @@ misses what only `web/node_modules` has. A scratch DOM test is the one
 exception with a recipe worth spelling out: put the test in the feature's tmp dir, create
 `.dev-flow/<slug>/tmp/node_modules` as a symlink to `../worktree/web/node_modules`, and run
 `bun test ../tmp/x.dom.test.tsx` **from the worktree** — `bun` resolves from the test file's own directory, so
-without the symlink react is simply not there. Before approve
+without the symlink react is simply not there. A committed render test reproduces the same way: run
+`bun test web/…` **from the repo root** (the root `bunfig.toml`'s `[test]` preload registers happy-dom);
+`cd web && bun test src/tabs/X.dom.test.tsx` fails with `document is not defined` — the text CI's flake
+prints — and `web/` has no `test` script of its own (root `bun run test` is `scripts/test.ts`). Before approve
 there is no worktree, so plan-stage probes go in `.dev-flow/<slug>/tmp/` and move into the worktree at implement;
-if a worker is told to use that tmp dir and the guard refuses it, it was handed the wrong instruction.
+if a worker is told to use that tmp dir and the guard refuses it, it was handed the wrong instruction. Copy
+scratch files with plain `cp`, never `cp -al` or any hard link: a `git show > file` redirect through a shared
+inode truncates the worktree file itself, silently reverting it.
 
 **Use the harness, do not re-derive it.** `scripts/harness.ts`: `devSignIn` / `signInPage` /
 `requireTestPassword`, `openPane`, `servedBuild` / `assertServedBuild` / `requireServedBuild`,
-`cookieJarLine`, `headlessRenderArgs`, `captureSurface`; `scripts/dev-login.ts` prints a 0600 cookie jar (and
-the agent ids with `--agent-ids`). Run one `ui-check` section (`--list`, `--section <name>`) or one screenshot (`scripts/screenshots.ts
+`cookieJarLine`, `headlessRenderArgs`, `captureSurface` (mockup-only: it lifts a DOM subtree into a mockup
+shell — it is not a page-open helper); `scripts/dev-login.ts` prints a 0600 cookie jar (and
+the agent ids with `--agent-ids`). A Playwright scratch probe fits this shape — every miss in its history is
+one of these four lines:
+
+```ts
+// worktree/scripts/scratch.ts — run: bun scripts/scratch.ts (imports resolve from the file's own dir)
+import { chromium } from "playwright"; // the root package is `playwright`, NOT playwright-core
+import { chromiumExecutable, openPane, signInPage } from "./harness.ts";
+const browser = await chromium.launch({ executablePath: chromiumExecutable() }); // bare launch() finds no binary
+const page = await (await browser.newContext()).newPage();
+await signInPage(page, `http://127.0.0.1:${port}`); // opens signed-in; then openPane(page, "Settings") etc.
+```
+ Run one `ui-check` section (`--list`, `--section <name>`) or one screenshot (`scripts/screenshots.ts
 --shot <name>`) instead of the whole suite. Call `assertServedBuild()` right before measuring. A new script
 wrapping an incantation a skill documents copies it verbatim and proves the wrapped form once (a rewrite from
 memory shipped unstyled desktop mocks).
@@ -431,21 +486,28 @@ memory shipped unstyled desktop mocks).
 so the suite is green on a lean stack; raising profiles for a check is `profiles = …` in the plan, never an
 edit to any `docker/.env`.
 
-**After a refused `edit`, re-read the whole file.** A refusal is not atomic across a multi-edit call: the edits
-before the failing one stayed applied, so a three-edit call refused at `edits[2]` has shipped two edits and a
-missing call site — and checks stay green over it (a headline hook once shipped defined but never called). Before
+**After a refused `edit`, re-read the whole file.** The refusal **is** atomic across a multi-edit call — a
+refused call leaves no edits applied (observed twice in one session against an older text here claiming the
+opposite). Re-read anyway: a refusal means your exact text no longer matches the file, and the stale model of
+the file is what produced the bad call. Before
 `flow check`, `git grep` that the new seam has a caller. A claim about **what renders** is proved in a browser or
 a `*.dom.test.tsx`, or called unverified. A scroll probe records the anchor row's own identity (`[data-entry]`
 offset from the scroller) and re-finds it by identity — "topmost row found" answers from rows scrolled past.
 
 **Prove a test is load-bearing by editing the file, not scripting it.** Change the source by hand (the same tool
-you edit with), watch the test go red, then `git checkout -- <file>`. A `python3 - <<PY` line-splice on source
+you edit with), watch the test go red, then `git checkout -- <file>`. Commit the fix before re-probing, and
+revert probes selectively (`git checkout -p`) when uncommitted edits share the file: `git checkout --` reverts
+the whole file, and one hand-edit probe reverting this way also deleted the real fix beside it while a green
+suite proved nothing. A `python3 - <<PY` line-splice on source
 has eaten braces, duplicated a condition into `if (x) if (x)`, and mangled a generated `catalog.html` into parse
 errors — once per flow, three flows. Same rule for the plan's `tasks.md`: tick each task in the commit that lands
 it, never with a `sed -i 's/^- \[ \]/- [x]/'` sweep, because a bulk tick is a record that proves nothing.
 
 **Diagnostics are a hint, typecheck is the arbiter.** pi-lens reports the tree as it was *before* your last edit
-batch, and reports files that arrived from merged `main` as if you touched them. State a finding naming a
+batch, reports files that arrived from merged `main` as if you touched them, and reports a sibling flow's
+`.dev-flow/<other-slug>/worktree` scratch or your own just-deleted scratch. An advisory naming a file that is
+not yours, or is already gone, is a stale echo: confirm once, dismiss, and do not spend another call proving
+your own tree clean. State a finding naming a
 just-edited file once and move on; settle it with `bun run typecheck`, not with a fourth re-scan. A lint rule the
 repo does not run (an 80-column complaint about `docker/compose.yml`) is not a finding at all.
 
@@ -461,6 +523,9 @@ repo does not run (an 80-column complaint about `docker/compose.yml`) is not a f
 - for a `--patch` flow, the upstream `file:line` and frame order already established;
 - that plan artifacts (`plan/`, outside the worktree) are the driver's — render into the worktree or let the
   driver re-render;
+- every test and probe run gets an explicit timeout: the default is the build's 900 s budget, and one worker
+  spent 15 of its 45 minutes on a single hung `bun test <x>.dom.test.tsx` because its call stated none; the
+  worker also writes its report **before** its budget ends — a silent worker had to be steered to report at all;
 - never a compose lifecycle verb (`down`, `stop`, `kill`, `rm`, `restart`) — `name: lettuce` means a `down -v`
   from a copy of the file still hits the machine's stack; prove interpolation with `docker compose config` in a
   scratch dir. Stack ownership is the driver's: a reviewer runs static probes and mockups, never deploys;
@@ -481,7 +546,9 @@ complaint three times.
 on this instance" or "the user must never be able to break a conversation" arrived after review both times, and
 both bought new code, two extra review passes and a failed `flow verify`. Stop, rewrite the affected requirement
 and its `flow-verify` step, say what it costs (re-ask, another review), and take the Approve?-re-ask the reword
-triggers as the cheap path. If it is really another feature, it is a new flow.
+triggers as the cheap path. If it is really another feature, it is a new flow. And a mid-stage rewrite still holds the plan-stage rule:
+`plan/tasks.md` holds implementation only — a changelog or merge-`main` task added to it mid-stage is refused
+by the next spec check, and no later gate can tick it.
 
 - [ ] deployed on this flow's own instance by `flow verify` (or `deploy scope: none`, said so); the gate ran
       the plan's `run`/`test` steps green (`verify.md`); the instance stayed up while Verified? was asked with
@@ -608,7 +675,7 @@ bun run check-release-hygiene
       stay lines because each may rebuild or redeploy the machine's own stack — a judgment about whose turns
       are in flight. **A line is closed by what it showed, written in `flow finish --note="…"`** — a red tail is
       a result to record, not a wall to die at, and a flow left at `stage: release` with a worktree behind it is
-      the worst outcome available. The three cases and their honest close:
+      the worst outcome available. The four cases and their honest close:
       - *the merge moved something an image carries* — the order matters: `bun run build`, then
         `bun run build:bff` and `docker compose -f docker/compose.yml up -d --no-deps bff` (`## global`),
         **then** `deploy-check`; running `deploy-check` first FAILs on build identity by construction. When
@@ -623,6 +690,10 @@ bun run check-release-hygiene
         ps --filter publish=8090 --format '{{.Label "com.docker.compose.project"}}'`): anything but `lettuce`
         is a test instance, not the operator's stack. If the operator's stack is down, the operator can ask for
         a test instance from `main` instead; report it as that, not as the machine check.
+      - *the merge moved a non-`bff` image* (an upstream sync or pin bump: `app-server`, `channel-gateway`, a
+        sidecar): a lone `build:bff` + `up -d --no-deps bff` pairs the new `bff` with an old `app-server` — a
+        mixed stack nobody ships, and `deploy-check` goes green over it. Name the components whose images lag,
+        record what `deploy-check` says, and hand the image move to the operator's own `up` in the finish note.
       When the operator tells you to bring the machine's own stack up, the unscoped `up` is refused for a reason
       and recreating `app-server` remains theirs: `docker compose -f docker/compose.yml create app-server` →
       `docker start lettuce-app-server-1` → `up -d --no-deps bff searxng ddg-mcp`. Say what you did.
