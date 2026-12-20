@@ -88,6 +88,7 @@ jobs:
           DEV_BYPASS_EMAIL=ci@lettuce.test
           DEV_BYPASS_ALLOW_REMOTE=true
           COMPOSE_PROFILES=
+          LETTUCE_TEST_PASSWORD=$(openssl rand -hex 16)
           EOF
           mkdir -p "${{ runner.temp }}/lettuce-state"
 
@@ -120,6 +121,15 @@ jobs:
             exit 1
           fi
           echo "readyz after $((i * 5))s (upper bound)"
+
+      # The stack boots under SIGNIN=password with an unclaimed store, so the
+      # harness could not sign in (ui-check's seed and every section's sign-in
+      # died at /auth/login). Claim the standard review password the same way
+      # the playbook's seedData does it for a flow instance — the password is
+      # the one the env step just wrote to docker/.env, which the harness reads.
+      - name: Seed the review password
+        if: env.UI_CHECK == 'on'
+        run: DEV_FLOW_PORT=8090 bun scripts/seed-review-instance.ts
 
       # The agent-tools ENV (docker/codex/Dockerfile) holds only if /opt/agent-tools
       # is the mount, its folders stay LAST on PATH, a login shell gets them back
