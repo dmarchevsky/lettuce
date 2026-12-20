@@ -338,11 +338,18 @@ export function describeTool(
   return { icon, verb, object: object || undefined, mono: summary.mono };
 }
 
-/** The last thing that could explain a stall — a tool name, or the model. */
+/** The last thing that could explain a stall — a tool name, or the model.
+ * Both tool-call kinds count: the live wire emits `approval_request`, and an
+ * amber "last: the model" over a dead Bash call would blame the wrong half. */
 function lastSeenLabel(entries: readonly TranscriptEntry[]): string {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
-    if (entry && !entry.subagentId && entry.kind === "tool_call" && entry.toolName) {
+    if (
+      entry &&
+      !entry.subagentId &&
+      (entry.kind === "tool_call" || entry.kind === "approval_request") &&
+      entry.toolName
+    ) {
       return entry.toolName;
     }
   }

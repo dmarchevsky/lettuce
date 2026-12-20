@@ -586,6 +586,31 @@ describe("deriveWorking", () => {
     ).toBe("waiting-model");
   });
 
+  test("the stall names the last tool by its live wire kind", () => {
+    // "last: <tool>" after the full unconfirmed wait: upstream's tool call is
+    // the approval_request kind, so naming the last thing must read both kinds
+    // — "last: the model" over a dead Bash call blames the wrong half.
+    const stuck = deriveWorking({
+      ...base,
+      modelCallActive: false,
+      now: 400_000,
+      turnStartedAt: 50_000,
+      lastActivityAt: 50_000,
+      entries: [
+        entry({
+          kind: "approval_request",
+          toolName: "web_search",
+          toolCallId: "toolu_7",
+          toolArgs: "{}",
+        }),
+        entry({ kind: "tool_return", toolCallId: "toolu_7", text: "done" }),
+      ],
+      queue: [],
+    });
+    expect(stuck?.state).toBe("stall");
+    expect(stuck?.lastSeen).toBe("web_search");
+  });
+
   test("stopping the stall clock on any recent frame", () => {
     const fresh = deriveWorking({ ...base, entries: [], queue: [], lastActivityAt: 99_999 });
     expect(fresh?.state).toBe("waiting-model");
