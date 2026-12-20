@@ -94,10 +94,34 @@ function mask(text: string): string {
         else j++;
       }
       blank(i + 1, j);
-      // Template interpolations hold code: resume normally after the quote and
-      // let the scanner continue at the closing backtick region.
       i = j + 1;
       continue;
+    }
+    if (c === "/" && startsRegex(text, i)) {
+      // A regex literal may hold quotes, parens and brackets — without this a
+      // quote class like /["x]/ opens a phantom string and blanks the rest of
+      // the file, silently blinding the checker (a review caught exactly this).
+      let j = i + 1;
+      let inClass = false;
+      while (j < text.length) {
+        const r = text[j];
+        if (r === "\\") j += 2;
+        else if (r === "\n")
+          break; // not a regex after all — fall through as division
+        else if (r === "[") {
+          inClass = true;
+          j++;
+        } else if (r === "]") {
+          inClass = false;
+          j++;
+        } else if (r === "/" && !inClass) break;
+        else j++;
+      }
+      if (j < text.length && text[j] === "/") {
+        blank(i + 1, j);
+        i = j + 1;
+        continue;
+      }
     }
     if (c === "\\" && i + 1 < text.length) {
       i += 2;
@@ -106,6 +130,21 @@ function mask(text: string): string {
     i++;
   }
   return out.join("");
+}
+
+/**
+ * Is the `/` at `i` the start of a regex literal (not a division)? Decided by
+ * the previous significant character: a regex can only start where no operand
+ * can end. Good enough for test code, which is all this scans.
+ */
+function startsRegex(text: string, i: number): boolean {
+  let j = i - 1;
+  while (j >= 0 && /\s/.test(text[j] ?? "")) j--;
+  if (j < 0) return true;
+  const prev = text[j] ?? "";
+  if (/[=(!&|?{[,;:{}]/.test(prev)) return true;
+  if (/[)\]'"`\w.]/.test(prev)) return false;
+  return true; // operators like + - * % ^ ~ < >
 }
 
 /** Index just past the `)` closing the `(` at `open`, skipping strings/comments (text already masked). */
@@ -130,11 +169,12 @@ function checkExpectCalls(file: string, text: string, masked: string, findings: 
   for (const m of masked.matchAll(open)) {
     const close = closeParen(masked, m.index + m[0].length - 1);
     if (close === -1) continue;
-    const rest = masked.slice(close + 1, close + 40).trimStart();
     // A matcher chain (`.toBe`, `.not.toBe`, `.resolves.toThrow`…) always
-    // starts with `.` right after the closing paren (modulo whitespace and
-    // newlines). Anything else — `;` in particular — asserts nothing.
-    if (rest.startsWith(".")) continue;
+    // starts with `.` right after the closing paren — comments between are
+    // already masked to spaces. Anything else — `;` in particular — asserts
+    // nothing.
+    const next = masked.slice(close + 1).match(/^\s*(.)/);
+    if (next && next[1] === ".") continue;
     findings.push({
       file,
       line: lineOf(text, m.index),
@@ -168,7 +208,7 @@ function checkVacuousSelectorLoops(
 /** Test bodies: `test("<name>"` / `it("<name>"`, located on the mask, named from the raw text. */
 function testBodies(text: string, masked: string): { name: string; start: number; end: number }[] {
   const bodies: { name: string; start: number; end: number }[] = [];
-  const head = /(?:^|\s)(?:test|it)\s*(?:\.\w+)*\s*\(\s*[`'"]/g;
+  const head = /(?:^|\s)(?:test|it)\s*(?:\.\w+(?:\([^)]*\))?)?\s*\(\s*[`'"]/g;
   for (const m of masked.matchAll(head)) {
     const quoteAt = m.index + m[0].lastIndexOf(m[0][m[0].length - 1] ?? "");
     const quote = masked[quoteAt] ?? "";

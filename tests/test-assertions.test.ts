@@ -8,7 +8,29 @@ import { checkSource } from "../scripts/check-test-assertions.ts";
 
 const rules = (file: string, src: string) => checkSource(file, src).map((f) => f.rule);
 
-// ── matcher-less expect (r73) ────────────────────────────────────────────────
+// ── matcher-less expect (r73) ──────────────────────────────────
+
+test("a regex literal with a quote class does not blind the checker", () => {
+  // Review must-fix: /["x]/ once opened a phantom string in the mask and
+  // blanked the rest of the file, silently hiding the matcher-less expect
+  // after it. Proven red before the regex-literal handling existed.
+  const src = ['test("a", () => {', '  const re = /["x]/;', "  expect(bad());", "});", ""].join(
+    "\n",
+  );
+  expect(rules("a.test.ts", src)).toContain("matcher-less expect");
+});
+
+test("a long comment between expect and its matcher is not a missing matcher", () => {
+  // Review nice-to-have: the old 40-char look-ahead window flagged this; the
+  // matcher test now scans to the first real character after masked comments.
+  const src = [
+    'test("a", () => {',
+    "  expect(value) /* a comfortably long explanatory comment goes here */ .toBe(1);",
+    "});",
+    "",
+  ].join("\n");
+  expect(rules("a.test.ts", src)).toHaveLength(0);
+});
 
 test("expect(x) with no matcher is flagged", () => {
   const src = `test("a", () => {\n  const path = "x.gif";\n  expect(path.endsWith(".gif"));\n});\n`;
@@ -67,7 +89,22 @@ test("a length-guarded iteration is not flagged", () => {
   expect(rules("a.dom.test.tsx", src)).toHaveLength(0);
 });
 
-// ── stacked sleep barriers (r90) ─────────────────────────────────────────────
+// ── stacked sleep barriers (r90) ─────────────────────────────────────────
+
+test("test.each counts too", () => {
+  // Review nice-to-have: the head regex missed test.each bodies; stacked short
+  // sleeps there must not hide.
+  const src = [
+    'test.each([1, 2])("case %s", async (n) => {',
+    "  await Bun.sleep(20);",
+    "  expect(a).toBe(n);",
+    "  await Bun.sleep(30);",
+    "  expect(b).toBe(n);",
+    "});",
+    "",
+  ].join("\n");
+  expect(rules("a.test.ts", src).some((r) => r.startsWith("stacked"))).toBe(true);
+});
 
 test("two short Bun.sleep barriers in one test are flagged", () => {
   const src = [

@@ -30,6 +30,14 @@ test("an explicit allow comment exempts the line", () => {
   expect(hits('const k = "aX9kQ2mLpR7vN4bYdZ8w"; // check-secrets: allow')).toHaveLength(0); // check-secrets: allow
 });
 
+test("an allowlisted fake elsewhere on the line cannot hide a fresh one", () => {
+  // Review should-fix: the old line-scoped exemption returned zero for a
+  // high-entropy secret sitting next to the allowlisted fake.
+  const line =
+    'const cfg = { sessionSecret: "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6", api_token: "sk_live_Qw8zX2mLpR7vN4bYdZ8wKg" };'; // check-secrets: allow — this line IS the fixture the test feeds scanFixture
+  expect(hits(line)).toHaveLength(1);
+});
+
 test("a high-entropy string with no credential name in the line passes", () => {
   expect(hits('const slug = "Zk9XqWpLmTrYvBnHcSdF.jpg";')).toHaveLength(0);
 });

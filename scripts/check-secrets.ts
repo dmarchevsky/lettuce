@@ -14,8 +14,10 @@
  *    is ≥16 chars of credential alphabet with Shannon entropy ≥ 4.0 is flagged
  *    unless it carries an obvious-fake marker (`fake`, `throwaway`, `sample`,
  *    `test`, …), appears in `.gitleaks.toml`'s own allowlist (the committed
- *    fakes CI already tolerates, matched by prefix so a truncation cannot hide
- *    a longer match), or ends with `check-secrets: allow`.
+ *    fakes CI already tolerates, matched per value by prefix so a truncation
+ *    cannot hide a longer match), or ends with `check-secrets: allow`. The
+ *    credential-name test is line-local by design: a name on one line and the
+ *    value on the next is a known, accepted hole of a grep-level heuristic.
  *
  * Values are reported masked — running this gate must not paste a real secret
  * into a log, exactly like `check-prod-info`.
@@ -85,7 +87,12 @@ export function scanFixture(file: string, text: string, allowlist: string[]): Se
     for (const m of line.matchAll(VALUE)) {
       const value = m[1]!;
       if (FAKE_MARKERS.test(value)) continue;
-      if (allowlist.some((a) => line.includes(a) || a.startsWith(value))) continue;
+      // Per-value, never per-line: an allowlisted fake elsewhere on the line
+      // must not hide a fresh high-entropy one next to it (a review caught
+      // exactly that). Prefix both ways so a truncation cannot hide a longer
+      // committed fake.
+      if (allowlist.some((a) => value.includes(a) || a.includes(value) || a.startsWith(value)))
+        continue;
       if (shannon(value) < MIN_ENTROPY) continue;
       findings.push({
         file,
