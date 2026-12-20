@@ -51,6 +51,11 @@ const STAGES: Stage[] = [
     cmd: ["bun", "scripts/check-docs.ts"],
     why: "AGENTS.md and .agents/skills point at things that exist",
   },
+  {
+    name: "test-assertions",
+    cmd: ["bun", "scripts/check-test-assertions.ts"],
+    why: "no matcher-less expects, vacuous selector loops or stacked sleep barriers",
+  },
   { name: "lint", cmd: ["bun", "run", "lint"], why: "biome check" },
   {
     name: "typecheck",
