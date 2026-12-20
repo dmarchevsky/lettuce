@@ -11,9 +11,12 @@
 #   REVIEW_PROFILES  optional: replaces the base profiles `search,pi,images`
 #
 #   up       build bff from this checkout, then up the instance (app-server and
-#            sidecars on the release images, built once if missing)
+#            sidecars on the release images, built once if missing); a failed
+#            deploy tears the half-created instance down again
 #   full     rebuild every image under the instance's own tag, then up
-#   down     remove the instance, its volumes, its data and its own images
+#   down     remove the instance, its volumes, its data and its own images —
+#            quickly: the prod stop_grace_period is the BFF's turn drain, and a
+#            throwaway instance has no turn to protect, so `down` passes `-t 5`
 #   compose  any other compose call against the instance (servedBuild)
 set -euo pipefail
 
@@ -57,33 +60,83 @@ if ! block=$(agent_app_block docker/.env "$offset"); then
 fi
 export AGENT_APP_PORTS=${block%% *}
 export AGENT_APPS_HOST_PORTS=${block##* }
+. "$(dirname "${BASH_SOURCE[0]}")/review-instance-checks.sh"
 # the machine's everyday profiles (or REVIEW_PROFILES in their place) plus what the
-# plan asked for — never `cloudflared` or `telegram`: a second tunnel or bot poller
-# on the same credentials steals the machine's own traffic
+# plan asked for — never `cloudflared`: a second tunnel steals the machine's own traffic.
 profiles="${REVIEW_PROFILES:-search,pi,images}${DEV_FLOW_PROFILES:+,$DEV_FLOW_PROFILES}"
 profiles="${profiles#,}"
 case ",$profiles," in
-  *,cloudflared,* | *,telegram,*)
-    echo "  a review instance never runs cloudflared or telegram (they would take over the machine's tunnel / bot) — drop it from the plan's profiles" >&2
+  *,cloudflared,*)
+    echo "  a review instance never runs cloudflared (it would take over the machine's tunnel) — drop it from the plan's profiles" >&2
     exit 1
     ;;
 esac
+# `telegram` is allowed when nothing can be stolen: a poller needs an account, and
+# accounts live in the channel store under the instance's OWN throwaway state
+# (`$DEV_FLOW_DATA/letta-home/channels/<channel>/accounts.json`), never in env —
+# a fresh instance starts the gateway with no poller, which is what a channels
+# flow needs to review. Once that store holds an account, the second poller
+# would steal that bot, so the refusal stands.
+if [[ ",$profiles," == *,telegram,* ]]; then
+  if stolen=$(channel_accounts_present "$DEV_FLOW_DATA"); then
+    echo "  a review instance never runs telegram while a channel account is configured ($stolen) — a second gateway poller would steal that bot" >&2
+    exit 1
+  fi
+fi
 export COMPOSE_PROFILES="$profiles"
 compose=(docker compose -f docker/compose.yml)
+
+# A half-created instance is worse than a failed deploy: compose can fail on one
+# pinned port after starting siblings, and a retry then boots the leftovers with
+# no host binding — a bff "Up (healthy)" nobody can reach. So the host ports the
+# instance is about to publish are checked BEFORE anything is built, and a failed
+# deploy tears its own leftovers down. An already-running instance is the one
+# thing allowed to hold its own ports (a re-deploy converges), so the check
+# stands down then.
+precheck_ports() {
+  if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=lettuce$DEV_FLOW_SUFFIX" --filter status=running 2>/dev/null)" ]; then
+    return 0
+  fi
+  if ! command -v ss >/dev/null 2>&1; then
+    echo "  review-instance: no ss on this host — the host-port pre-check could not run" >&2
+    return 0
+  fi
+  local listening
+  listening=$(ss -ltnH 2>/dev/null | awk '{split($4, a, ":"); print a[length(a)]}')
+  if [ -z "$listening" ]; then
+    echo "  review-instance: could not read listening ports — the host-port pre-check is inconclusive" >&2
+    return 0
+  fi
+  local hosts=${block##* }
+  if ! printf '%s\n' "$listening" | instance_port_collisions "$DEV_FLOW_PORT" "${hosts%%-*}" "${hosts##*-}"; then
+    echo "  instance $DEV_FLOW_SUFFIX takes bff port $DEV_FLOW_PORT and the agent-app host block $hosts — free them, or take another port" >&2
+    exit 1
+  fi
+}
 
 case "${1:-}" in
   up)
     mkdir -p "$DEV_FLOW_DATA"
+    precheck_ports
     bun run build:bff
-    "${compose[@]}" up -d
+    if ! "${compose[@]}" up -d; then
+      echo "  review-instance: the deploy failed — bringing the half-started instance down so the retry starts clean" >&2
+      "${compose[@]}" down -t 5 -v --remove-orphans >/dev/null 2>&1 || true
+      exit 1
+    fi
     ;;
   full)
     mkdir -p "$DEV_FLOW_DATA"
+    precheck_ports
     export STACK_IMAGE_TAG="dev$DEV_FLOW_SUFFIX"
     bun run build:bff
     sha=$(git rev-parse HEAD)
     git diff --quiet HEAD || sha="$sha-dirty"
-    GIT_SHA="$sha" "${compose[@]}" up -d --build
+    if ! GIT_SHA="$sha" "${compose[@]}" up -d --build; then
+      echo "  review-instance: the deploy failed — bringing the half-started instance down so the retry starts clean" >&2
+      "${compose[@]}" down -t 5 -v --remove-orphans >/dev/null 2>&1 || true
+      exit 1
+    fi
     ;;
   down)
     # the instance writes its data as root: clear it from inside a container
@@ -91,7 +144,10 @@ case "${1:-}" in
     if [ -d "$DEV_FLOW_DATA" ] && docker image inspect "lettuce-bff:$BFF_IMAGE_TAG" >/dev/null 2>&1; then
       docker run --rm -v "$DEV_FLOW_DATA:/d" --entrypoint sh "lettuce-bff:$BFF_IMAGE_TAG" -c 'rm -rf /d/* /d/.[!.]* 2>/dev/null; true'
     fi
-    "${compose[@]}" down -v --remove-orphans
+    # -t 5: compose.yml gives bff a 10-minute stop_grace_period for the prod turn
+    # drain; a review instance has no turn to protect, and waiting it left this
+    # instance Up (unhealthy) with the only sanctioned recovery a full redeploy.
+    "${compose[@]}" down -t 5 -v --remove-orphans
     for image in lettuce-bff lettuce-app-server lettuce-searxng lettuce-ddg-mcp lettuce-google-mcp; do
       docker image rm -f "$image:dev$DEV_FLOW_SUFFIX" >/dev/null 2>&1 || true
     done
