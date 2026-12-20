@@ -25,6 +25,8 @@
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
+import { compare, type DockerTag, isBehind, isSemverish, rankDockerTags } from "./lib/pin-rank.ts";
+
 type Source =
   | { kind: "npm"; pkg: string }
   | { kind: "pypi"; pkg: string }
@@ -109,30 +111,16 @@ async function getJson(url: string, init?: RequestInit): Promise<unknown> {
   return response.json();
 }
 
-function isSemverish(tag: string): boolean {
-  return /^\d+\.\d+\.\d+(?:[-+].*)?$/.test(tag.replace(/^v/, ""));
-}
-
-function compare(a: string, b: string): number {
-  const parts = (v: string) =>
-    v
-      .replace(/^v/, "")
-      .split(/[.\-_]/)
-      .map((p) => (/^\d+$/.test(p) ? Number(p) : 0));
-  const [x, y] = [parts(a), parts(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-    const d = (x[i] ?? 0) - (y[i] ?? 0);
-    if (d !== 0) return d;
-  }
-  return 0;
-}
-
 /** The newest tag Docker Hub has, newest-first, for images whose tags are releases. */
-async function dockerTags(image: string): Promise<string[]> {
+async function dockerTags(image: string): Promise<DockerTag[]> {
   const data = (await getJson(
     `https://hub.docker.com/v2/repositories/${image}/tags?page_size=100&ordering=last_updated`,
-  )) as { results?: { name: string }[] };
-  return (data.results ?? []).map((t) => t.name);
+  )) as { results?: { name: string; last_updated?: string }[] };
+  // `last_updated` is what ranks dated tags honestly; the request already orders by it.
+  return (data.results ?? []).map((t) => ({
+    name: t.name,
+    lastUpdated: t.last_updated ? Date.parse(t.last_updated) || 0 : 0,
+  }));
 }
 
 async function latestFor(source: Source): Promise<Remote> {
@@ -161,11 +149,11 @@ async function latestFor(source: Source): Promise<Remote> {
     case "docker": {
       const tags = await dockerTags(source.image);
       if (tags.length === 0) throw new Error("no tags on Docker Hub");
-      const releases = tags.filter((t) => t !== "latest" && isSemverish(t));
-      const newest = releases.sort((a, b) => compare(b, a))[0];
-      if (!newest) return { latest: tags[0] ?? "?" };
+      // Dated tags (SearXNG) rank by publish time; versioned ones by version.
+      const newest = rankDockerTags(tags)[0];
+      if (!newest) return { latest: tags[0]?.name ?? "?" };
       // letta/letta publishes every other day; say so rather than imply npm's tip.
-      const skipped = tags.filter((t) => t !== "latest" && !isSemverish(t)).length;
+      const skipped = tags.filter((t) => t.name !== "latest" && !isSemverish(t.name)).length;
       return {
         latest: newest,
         detail: skipped ? `${skipped} non-release tag(s) beside it` : undefined,
@@ -241,7 +229,7 @@ for (const pin of PINS) {
         detail = `npm is at ${tip} with no image yet`;
       }
     }
-    const behind = compare(pinned, latest) < 0;
+    const behind = isBehind(pinned, latest);
     rows.push({
       name: pin.name,
       pinned,

@@ -77,7 +77,10 @@ describe("the generated half", () => {
     // generator leaves the catalog describing the previous release, and nothing else
     // about it looks wrong.
     const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
-    expect(CATALOG).toContain(version);
+    expect(
+      CATALOG,
+      `the catalog still prints an older release than VERSION ${version} — regenerate it with: bun run design-catalog`,
+    ).toContain(version);
   });
 
   test("no class survives in the catalog that no rule defines", () => {
