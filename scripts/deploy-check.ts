@@ -265,11 +265,31 @@ section("Harness sign-in");
 
 if (reachable) {
   const status = await fetch(`${ORIGIN}/api/status`, { signal: AbortSignal.timeout(5000) })
-    .then((r) => (r.ok ? (r.json() as Promise<{ signin?: string }>) : null))
+    .then((r) =>
+      r.ok ? (r.json() as Promise<{ signin?: string; setup_required?: boolean }>) : null,
+    )
     .catch(() => null);
-  const method = status?.signin ?? "none";
-  if (method !== "password") {
-    check(`stack signs in with "${method}" — nothing for the harness to prove`, true);
+  if (!status) {
+    // An unreadable status is not a statement that no password is wanted —
+    // a refused call behind a tunnel is exactly the drift this section exists
+    // to catch, and it must not pass green.
+    check(
+      "sign-in method is readable (GET /api/status)",
+      false,
+      `${ORIGIN}/api/status did not answer 2xx — cannot prove the harness can sign in.`,
+    );
+  } else if ((status.signin ?? "none") !== "password") {
+    check(
+      `stack signs in with "${status.signin ?? "none"}" — nothing for the harness to prove`,
+      true,
+    );
+  } else if (status.setup_required) {
+    check(
+      "the harness password signs in",
+      false,
+      "the stack has no password yet (first-run setup is not completed) — claim one at " +
+        "/auth/setup before the release-tail gates run.",
+    );
   } else {
     try {
       await devSignIn(ORIGIN);

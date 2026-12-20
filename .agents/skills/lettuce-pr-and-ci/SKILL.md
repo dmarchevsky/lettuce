@@ -92,10 +92,11 @@ Boots the shipped compose file on a runner (state in runner temp, no profiles), 
 `/readyz` (answers only once the upstream WebSocket is up — standing in for `deploy-check`'s health), tears
 down; on PRs, `main`, nightly (~2 min cold). Not in the required `ci` aggregate, no `continue-on-error`: red is
 loud but does not block.
-- **`ui-check` is off (`env.UI_CHECK: "off"`) — a gap**: a fresh stack has no agent and the BFF has no
-  create-agent route (`create_agent` is WebSocket-only); it needs an app-server-side seed or empty-state
-  assertions. Until then a green `compose up + ui-check` ran **no** layout assertion and never settles a
-  `ui-check` container-test item. The Chromium install is gated on `UI_CHECK`.
+- **`ui-check` runs (`env.UI_CHECK: "on"`)**: before its first section ui-check self-seeds one agent and
+  two conversations through the BFF's browser WebSocket (`scripts/seed-stack.ts`, the same `create_agent`
+  path a person's clicks take) — a fresh stack no longer has nothing to draw. A section needing more than
+  an agent and rows (a scripted model turn, a real provider) stays seed-limited and says so. The Chromium
+  install is gated on `UI_CHECK`.
 - CI-env facts: `SESSION_SECRET` ≥32 chars; `BFF_BIND` is the host side of the port while the BFF binds
   `0.0.0.0` in-container whenever `LETTA_HOST_BIND` is declared (a loopback bind looks like a dead server); the
   container listens on 8080, the runner reaches `BFF_PORT`. `smoke` is in neither tier.

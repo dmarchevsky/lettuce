@@ -12,11 +12,13 @@
  *   1. the standard review password (`seed-review-instance.ts` owns that half);
  *   2. one agent, created with `create_agent` over the BFF's own browser
  *      WebSocket (the BFF has no create-agent HTTP route; the socket does);
- *   3. one conversation for that agent, created with `conversation_create`.
+ *   3. two conversations for that agent, created with `conversation_create` —
+ *      the sidebar's menu section needs an inactive row beside the active one.
  *
- * It is idempotent: an existing agent is reused, and an existing conversation is
- * never duplicated. A fixture agent created here is named `ui-check` so it is
- * unmistakable in a real install (best effort — the app may keep its own name).
+ * Idempotent: existing agents are reused, and existing conversations on the
+ * agent are counted, not duplicated. A fixture agent is named `ui-check` and a
+ * fixture conversation summarized `ui-check seed`, so both are unmistakable in
+ * a real install (best effort — the app owns names).
  *
  * A scripted model turn is deliberately out of scope: it needs a completion
  * endpoint and a default model, and the seeded sections measure layout around an
@@ -32,6 +34,8 @@ import { openFrameTap } from "./frame-tap.ts";
 
 /** The name a fixture agent gets when this script creates one. */
 export const FIXTURE_AGENT_NAME = "ui-check";
+/** The summary a fixture conversation gets, its counterpart of `fixture:` pi runs. */
+export const FIXTURE_CONVERSATION_NAME = "ui-check seed";
 
 export interface StackSeedResult {
   agentId: string;
@@ -86,9 +90,11 @@ async function ensureConversations(
 ): Promise<{ conversationId: string | null; created: number }> {
   let existing = 0;
   try {
+    // agent_id goes INSIDE `query`: that is the shape upstream reads
+    // (`listConversations` takes the query alone); a top-level agent_id is
+    // silently ignored and would count every agent's conversations.
     const listed = await tap.request("conversation_list", {
-      agent_id: agentId,
-      query: { limit: SEED_CONVERSATIONS },
+      query: { agent_id: agentId, limit: SEED_CONVERSATIONS },
     });
     const conversations = Array.isArray(listed.conversations)
       ? (listed.conversations as unknown[])
@@ -107,6 +113,16 @@ async function ensureConversations(
     const conversation = created.conversation as { id?: string } | undefined;
     if (created.success === false || !conversation?.id) {
       throw new Error(`conversation_create failed: ${JSON.stringify(created).slice(0, 300)}`);
+    }
+    // Best effort: a fixture conversation should read as one, the way a seeded
+    // pi run carries its `fixture:` prefix.
+    try {
+      await tap.request("conversation_update", {
+        conversation_id: conversation.id,
+        body: { summary: FIXTURE_CONVERSATION_NAME },
+      });
+    } catch {
+      /* an untitled row is still a row */
     }
     last = conversation.id;
   }

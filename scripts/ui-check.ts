@@ -25,7 +25,7 @@
  *                      case-insensitive substring. `--list` prints them. Chasing
  *                      one assertion used to cost a full suite run per attempt.
  *   --list             Print the section titles and exit.
- *   --no-seed          Skip the hermetic seed (agent + conversation).
+ *   --no-seed          Skip the hermetic seed (agent + conversations).
  *                      Default on: a fresh stack has nothing to draw and the
  *                      Phone/Desktop sections would score empty state.
  *   --allow-stale-build  Measure a build that is not this checkout's, loudly.
