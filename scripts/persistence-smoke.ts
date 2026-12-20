@@ -691,6 +691,7 @@ const googleRes = await fetch(`${ORIGIN}/api/google`, { headers: { cookie } });
 check("GET /api/google succeeds", googleRes.ok, googleRes.status);
 const googleText = googleRes.ok ? await googleRes.text() : "";
 const googleStatus = googleText ? parseJson<GoogleBody>(googleText) : null;
+check("the Google status body parses", !googleText || googleStatus !== null, googleText);
 check(
   "the client secret is never sent to a browser",
   !googleText.includes('clientSecret"'),
