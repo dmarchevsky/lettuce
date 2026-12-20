@@ -1629,9 +1629,14 @@ export function useConversation(
       }
 
       if (response?.aborted === false) {
-        // `handleAbortMessageInput` returns early with no active turn and no
-        // pending approval, emitting NOTHING — so without this the press was
-        // invisible. It also means our `processing` was stale.
+        // `handleAbortMessageInput` returns early with no active turn, no
+        // pending approval and nothing pausable queued, emitting NOTHING — so
+        // without this the press was invisible. It also means our `processing`
+        // was stale. Since 0.34.110 this same press parks unpaused queue items
+        // and answers accepted instead (upstream #6363), which can arm the
+        // notice below with no turn to unwind — a known narrow race (the
+        // window between a queue add and the pump), recorded owed at the
+        // live Stop drill.
         setProcessing(false);
         setStopping(false);
         seqRef.current += 1;
