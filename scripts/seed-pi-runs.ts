@@ -37,8 +37,9 @@
  * ```
  *
  * Compose is invoked with `-f docker/compose.yml` from the repo root, so it hits
- * this checkout's project; `cp`/`exec` only — nothing here stops or recreates a
- * container (the driver owns deploys).
+ * this checkout's project; for a per-flow run, `COMPOSE_PROJECT_NAME` or
+ * `DEV_FLOW_SUFFIX` moves it to the flow's own instance (`-p`). `cp`/`exec`
+ * only — nothing here stops or recreates a container (the driver owns deploys).
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -168,9 +169,17 @@ function run(cmd: string[], cwd?: string): { code: number; out: string } {
   return { code: result.exitCode, out };
 }
 
-/** `docker compose` against THIS checkout's compose file, whatever the env says. */
+/** `docker compose` against THIS checkout's compose file. When a per-flow run
+ * names its instance — `COMPOSE_PROJECT_NAME`, or dev-flow's `DEV_FLOW_SUFFIX`
+ * the same way `review-instance.sh` derives it — `-p` moves the target there:
+ * the compose file pins `name: lettuce`, so without this a flow-run seed lands
+ * fixture files in the OPERATOR's bff while its GET checks its own, and the
+ * section can only fail. With nothing set the behavior is exactly as before. */
 function composeArgs(args: string[], composeFile: string): string[] {
-  return ["docker", "compose", "-f", composeFile, ...args];
+  const project =
+    process.env.COMPOSE_PROJECT_NAME ||
+    (process.env.DEV_FLOW_SUFFIX ? `lettuce${process.env.DEV_FLOW_SUFFIX}` : "");
+  return ["docker", "compose", ...(project ? ["-p", project] : []), "-f", composeFile, ...args];
 }
 
 /** Delete every run whose meta names a fixture prompt. Never touches a real run. */
