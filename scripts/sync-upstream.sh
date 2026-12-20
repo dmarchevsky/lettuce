@@ -2,13 +2,75 @@
 # Move the letta-code reference checkout to a release tag and report protocol /
 # behavioral drift. The checkout is a plain clone of upstream, pinned to a tag.
 #
-# Usage: scripts/sync-upstream.sh v<version>
+# Usage:
+#   scripts/sync-upstream.sh v<version>            — sync: fetch, report drift, apply, re-pin
+#   scripts/sync-upstream.sh --report v<version>   — read-only report: drift + version lines, applies nothing
 set -euo pipefail
 
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+warn() { printf '\033[33m%s\033[0m\n' "$*"; }
+fail() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
 UI_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CHECKOUT="${LETTA_CODE_DIR:-$(cd "$UI_ROOT/.." && pwd)/letta-code}"
 UPSTREAM_URL="https://github.com/letta-ai/letta-code.git"
-REF="${1:-}"
+# The connections serve the catalog bundled in this package: which hosts name
+# models vendor/model, and how many models each serves.
+CATALOG_PACKAGE="@earendil-works/pi-ai"
+
+# ── Arguments ─────────────────────────────────────────────────────────────────
+# --report answers plan-stage adjudication without touching anything: the moved
+# watched files (diff ∩ the script's OWN lists), APP_SERVER_PROTOCOL_VERSION and
+# the catalog range, for the local clone only — it never fetches, clones, checks
+# out, edits docker/.env or re-pins. Flows hand-parsed these arrays in throwaway
+# scripts and got empty path lists past `set -u` crashes; this is the honest count.
+REPORT_ONLY=0
+ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --report) REPORT_ONLY=1 ;;
+    *) ARGS+=("$arg") ;;
+  esac
+done
+if (( REPORT_ONLY )); then
+  (( ${#ARGS[@]} == 1 )) || fail "Usage: sync-upstream.sh --report v<version>  (one published release tag, nothing else)"
+else
+  (( ${#ARGS[@]} <= 1 )) || fail "Usage: sync-upstream.sh [--report] v<version>"
+fi
+REF="${ARGS[0]:-}"
+
+# ── The reference checkout ────────────────────────────────────────────────────
+# r41: a bare ../letta-code default resolves INSIDE the flow worktree (the repo
+# lives under .dev-flow/<slug>/ there), and the clone below silently drops a
+# second multi-hundred-MB copy of upstream into the flow dir. So the default
+# sibling is anchored to the repo ROOT's git common dir, which a linked worktree
+# still points at — the env var still wins when set.
+CHECKOUT="${LETTA_CODE_DIR:-}"
+if [[ -z "$CHECKOUT" ]]; then
+  if COMMON="$(git -C "$UI_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then :
+  elif COMMON="$(git -C "$UI_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+    # Ancient git prints the plain form relative to $UI_ROOT; absolute stays absolute.
+    [[ "$COMMON" == /* ]] || COMMON="$UI_ROOT/$COMMON"
+  else
+    COMMON=""
+  fi
+  if [[ -n "$COMMON" ]]; then
+    # .git lives INSIDE the main checkout, so the sibling is one level above the common dir.
+    CHECKOUT="$(cd "$COMMON/../.." && pwd)/letta-code"
+  else
+    CHECKOUT="$(cd "$UI_ROOT/.." && pwd)/letta-code"  # not a git repo at all — the old default
+  fi
+fi
+# Normalize before the guard: a relative LETTA_CODE_DIR resolves against the cwd,
+# which under a flow is the worktree — the very trap the guard is here to refuse.
+[[ "$CHECKOUT" == /* ]] || CHECKOUT="$PWD/$CHECKOUT"
+# Backstop whatever the source: a checkout path that lies under a .dev-flow/ tree
+# is always the flow-dir trap, and cloning there poisons the flow.
+if [[ "$CHECKOUT" == *"/.dev-flow/"* ]]; then
+  fail "Refusing to use a letta-code checkout under .dev-flow/: $CHECKOUT
+  The sibling default broke under the flow worktree. Set the real one, e.g.
+    LETTA_CODE_DIR=\$(dirname \"\$(dirname \"\$(git -C \"$UI_ROOT\" rev-parse --path-format=absolute --git-common-dir)\")\")/letta-code \\
+      bun run sync-upstream ${REF:-v<x.y.z>}  (find it with: git worktree list)"
+fi
 
 # Files whose *types* we consume — drift here is also caught by `bun run typecheck`.
 PROTOCOL_FILES=(
@@ -172,18 +234,14 @@ BEHAVIOR_FILES=(
   "src/agent/subagents/subagent-model.ts"
 )
 
-# The connections serve the catalog bundled in this package: which hosts name
-# models vendor/model, and how many models each serves.
-CATALOG_PACKAGE="@earendil-works/pi-ai"
-
-say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
-warn() { printf '\033[33m%s\033[0m\n' "$*"; }
-fail() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 # Only published releases have an image and an npm package to pin to.
 [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-  || fail "Usage: sync-upstream.sh v<version>  (a published release tag, not a branch)"
+  || fail "Usage: sync-upstream.sh [--report] v<version>  (a published release tag, not a branch)"
 
+if (( REPORT_ONLY )) && [[ ! -d "$CHECKOUT/.git" ]]; then
+  fail "No local checkout at $CHECKOUT — --report is read-only and never clones. Run: bun run sync-upstream $REF"
+fi
 [[ -d "$CHECKOUT/.git" ]] || git clone "$UPSTREAM_URL" "$CHECKOUT"
 cd "$CHECKOUT"
 
@@ -196,6 +254,63 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 
 CURRENT="$(git rev-parse HEAD)"
+
+# The shared report lines: the honest watched-file count, defined once (and used
+# by the sync path below unchanged) so --report and a sync can never print
+# disagreeing counts. report_versions is what --report adds on top: the same two
+# version lines the sync prints in its own drift sections, printed once here.
+# protocol_version/catalog_version read a ref's file without a checkout.
+protocol_version() { git show "$1:src/types/app-server-info.ts" | grep -oP 'APP_SERVER_PROTOCOL_VERSION = \K[0-9]+' || echo '?'; }
+catalog_version() { git show "$1:package.json" | grep -oP "\"$CATALOG_PACKAGE\": \"\K[^\"]+" || echo '?'; }
+report_drift() {
+  say "Watched-file drift (diff ∩ the script's own lists)"
+  local watched_count moved moved_n f
+  watched_count=$(( ${#PROTOCOL_FILES[@]} + ${#BEHAVIOR_FILES[@]} ))
+  moved=$(git diff --name-only "$CURRENT" "$TARGET" -- "${PROTOCOL_FILES[@]}" "${BEHAVIOR_FILES[@]}" || true)
+  if [[ -z "$moved" ]]; then
+    echo "  0 of $watched_count watched files moved"
+  else
+    moved_n=$(printf '%s\n' "$moved" | wc -l | xargs)
+    warn "  $moved_n of $watched_count watched files moved:"
+    while IFS= read -r f; do echo "    - $f"; done <<< "$moved"
+  fi
+}
+report_versions() {
+  local old_ver new_ver old_catalog new_catalog
+  old_ver="$(protocol_version "$CURRENT")"
+  new_ver="$(protocol_version "$TARGET")"
+  if [[ "$old_ver" != "$new_ver" ]]; then
+    warn "  APP_SERVER_PROTOCOL_VERSION: $old_ver -> $new_ver  (breaking — review the client)"
+  else
+    echo "  APP_SERVER_PROTOCOL_VERSION: $new_ver (unchanged)"
+  fi
+
+  old_catalog="$(catalog_version "$CURRENT")"
+  new_catalog="$(catalog_version "$TARGET")"
+  if [[ "$old_catalog" != "$new_catalog" ]]; then
+    warn "  $CATALOG_PACKAGE: $old_catalog -> $new_catalog  (the model catalog moved: does a host"
+    warn "  in bff/src/providers/registry.ts now name models vendor/model, or stop to? Recount"
+    warn "  OpenRouter's served models for docs/CONFIGURATION.md.)"
+  else
+    echo "  $CATALOG_PACKAGE: $new_catalog (unchanged)"
+  fi
+}
+
+# ── --report: the same drift sections, then stop ─────────────────────────────
+# Nothing above this line writes (the guard and validation only read), so report
+# mode ends here: no fetch, no docker/.env cleanup, no checkout, no re-pin.
+if (( REPORT_ONLY )); then
+  TARGET="$(git rev-parse "$REF^{commit}" 2>/dev/null)" \
+    || fail "Local checkout has no $REF — --report never fetches. Run the sync once first: bun run sync-upstream $REF"
+  say "Report-only mode: $CURRENT -> $TARGET ($REF) — nothing applied"
+  if [[ "$CURRENT" == "$TARGET" ]]; then
+    echo "  Already at $REF: nothing moved."
+  fi
+  report_drift
+  report_versions
+  exit 0
+fi
+
 # Fetch by URL, so any clone works whatever its remotes are called.
 git fetch --tags "$UPSTREAM_URL"
 TARGET="$(git rev-parse "$REF^{commit}")"
@@ -219,22 +334,12 @@ say "Syncing $(git rev-parse --short "$CURRENT") -> $(git rev-parse --short "$TA
 git --no-pager log --oneline "$CURRENT".."$TARGET" | head -40 || true
 echo "  ($(git rev-list --count "$CURRENT".."$TARGET") commits)"
 
-# ── 1b. Watched-file drift — the countable summary ────────────────────────
-# A sync flow that hand-lists watched paths at plan stage silently files
-# whatever it forgot as unchanged — one wrote "only three watched files moved"
-# into an approved plan while these arrays answered eleven. This section is the
-# one honest count: the real diff intersected with the script's OWN lists, so a
-# plan adjudicates from script output and never from a hand-picked subset.
-say "Watched-file drift (diff ∩ the script's own lists)"
-WATCHED_COUNT=$(( ${#PROTOCOL_FILES[@]} + ${#BEHAVIOR_FILES[@]} ))
-MOVED=$(git diff --name-only "$CURRENT" "$TARGET" -- "${PROTOCOL_FILES[@]}" "${BEHAVIOR_FILES[@]}" || true)
-if [[ -z "$MOVED" ]]; then
-  echo "  0 of $WATCHED_COUNT watched files moved"
-else
-  MOVED_N=$(printf '%s\n' "$MOVED" | wc -l | xargs)
-  warn "  $MOVED_N of $WATCHED_COUNT watched files moved:"
-  while IFS= read -r f; do echo "    - $f"; done <<< "$MOVED"
-fi
+# ── 1b. Watched-file drift — the countable summary (report_drift, defined
+# above with --report). A sync flow that hand-lists watched paths at plan stage
+# silently files whatever it forgot as unchanged — one wrote "only three watched
+# files moved" into an approved plan while these arrays answered eleven. This is
+# the one honest count: the real diff intersected with the script's OWN lists.
+report_drift
 
 # ── 2. Protocol drift ─────────────────────────────────────────────────────────
 say "Protocol drift"
@@ -252,8 +357,8 @@ for f in "${PROTOCOL_FILES[@]}"; do
 done
 [[ $PROTO_CHANGED -eq 0 ]] && echo "  none"
 
-OLD_VER="$(git show "$CURRENT:src/types/app-server-info.ts" | grep -oP 'APP_SERVER_PROTOCOL_VERSION = \K[0-9]+' || echo '?')"
-NEW_VER="$(git show "$TARGET:src/types/app-server-info.ts"  | grep -oP 'APP_SERVER_PROTOCOL_VERSION = \K[0-9]+' || echo '?')"
+OLD_VER="$(protocol_version "$CURRENT")"
+NEW_VER="$(protocol_version "$TARGET")"
 if [[ "$OLD_VER" != "$NEW_VER" ]]; then
   warn "  APP_SERVER_PROTOCOL_VERSION: $OLD_VER -> $NEW_VER  (breaking — review the client)"
 else
@@ -338,9 +443,6 @@ else
   echo "  none"
 fi
 
-catalog_version() {
-  git show "$1:package.json" | grep -oP "\"$CATALOG_PACKAGE\": \"\K[^\"]+" || echo '?'
-}
 OLD_CATALOG="$(catalog_version "$CURRENT")"
 NEW_CATALOG="$(catalog_version "$TARGET")"
 if [[ "$OLD_CATALOG" != "$NEW_CATALOG" ]]; then

@@ -1,6 +1,6 @@
 ---
 name: lettuce-upstream-sync
-description: 'Run `bun run sync-upstream v<x.y.z>` to move lettuce to a new letta-code release: published tags only, how to adjudicate watched-file drift (typed vs behavioural), the current state of every upstream file typecheck cannot police and what to re-check, the six version literal sites and the stale-pin trap, why the reference checkout must not lag, LETTA_CODE_DIR from a worktree, and why a bump is a full redeploy. Read when bumping LETTA_CODE_VERSION or running sync-upstream.'
+description: 'Run `bun run sync-upstream v<x.y.z>` to move lettuce to a new letta-code release: published tags only, how to adjudicate watched-file drift (typed vs behavioural), the current state of every upstream file typecheck cannot police and what to re-check, the six version literal sites and the stale-pin trap, why the reference checkout must not lag, the sibling checkout default from a worktree and its `--report` mode, and why a bump is a full redeploy. Read when bumping LETTA_CODE_VERSION or running sync-upstream.'
 ---
 
 # Upstream sync and version pinning
@@ -18,9 +18,13 @@ before re-pinning); a commit past a tag has nothing to pin to.
   reference clone's `origin` mirror has no tags (`git ls-remote --tags origin` is empty *and exits 0*), and
   npm's `/<pkg>/latest` can lag a publish by hours. Working probes: `npm view @letta-ai/letta-code versions`,
   `git ls-remote --tags https://github.com/letta-ai/letta-code`, the GitHub tags/compare API.
-- **Take the watched set from the script's "Watched-file drift" section** (tag-to-tag diff ∩ its
-  `PROTOCOL_FILES` / `BEHAVIOR_FILES`), never a hand-picked subset — hand picks have filed 8 of 11 moved files
-  as unchanged. The GitHub compare API caps `files` at 300; a big range needs `git diff --name-only`.
+- **Take the watched set from the script itself**: `scripts/sync-upstream.sh --report v<x.y.z>` prints
+  the drift sections (plus `APP_SERVER_PROTOCOL_VERSION` and the pi-ai range) from the local clone,
+  read-only — no fetch, no clone, nothing applied, so it is what plan-stage adjudication runs. The sync
+  prints the same `Watched-file drift` section (tag-to-tag diff ∩ its
+  `PROTOCOL_FILES` / `BEHAVIOR_FILES`), never adjudicate from a hand-picked subset — hand picks have
+  filed 8 of 11 moved files as unchanged, and a throwaway regex-parser has printed an empty path list.
+  The GitHub compare API caps `files` at 300; a big range needs `git diff --name-only`.
 - **Judge substance on a comment-and-whitespace-stripped diff** of each watched file (one range moved 2,065
   files, almost all a comment purge).
 - **Name files that matter but are not watched**, and add them to the arrays (`app-server-client.ts`,
@@ -84,8 +88,9 @@ before re-pinning); a commit past a tag has nothing to pin to.
   checker warns (docs/upstream-notes.md#stale-pin-story).
 - **The reference checkout must not lag the pin**: the script diffs from wherever `letta-code/` sits. Check
   `git -C ../letta-code describe --tags`. It matches `VERSION`'s suffix only once the release is cut.
-- **From a worktree set `LETTA_CODE_DIR`** (`LETTA_CODE_DIR=<main checkout's parent>/letta-code bun run
-  sync-upstream v<x.y.z>`), or the default resolves under `.dev-flow/<slug>/` and clones a second copy.
+- **The sibling default works from a worktree** (r41): it anchors to the main checkout via
+  `git rev-parse --git-common-dir`, and the script refuses any checkout path under a `.dev-flow/` tree.
+  Set `LETTA_CODE_DIR` only when the clone lives elsewhere than beside the main checkout.
 - **A bump is a full redeploy of the flow's own review instance**: the pin hits `fullDeployPaths`, so `flow
   verify` runs `devFull`; never type `up -d --build`. Recreating the machine's own `app-server` on the new
   release is the operator's, after the release — it drops the BFF's connection, losing in-flight turns and
