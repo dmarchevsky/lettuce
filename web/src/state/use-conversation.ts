@@ -22,7 +22,7 @@ import {
   loadHistoryPages,
   olderPageStalled,
 } from "../lib/history.ts";
-import { upstreamReturned } from "../lib/link-status.ts";
+import { LINK_DOWN_MESSAGE, upstreamReturned } from "../lib/link-status.ts";
 import {
   indicatorStaysOn,
   isModelCallLoopStatus,
@@ -69,7 +69,7 @@ import { type ResponseFormat, validateResponseFormat } from "../lib/structured-o
 import type { LiveSubagent, WorkflowCounts } from "../lib/subagents.ts";
 import { readLiveSubagents, readWorkflowProgress } from "../lib/subagents.ts";
 import { pickTurnUsage, type TurnUsage } from "../lib/usage.ts";
-import { STALL_AFTER_MS } from "../lib/working.ts";
+import { STALL_PROBE_AFTER_MS } from "../lib/working.ts";
 import {
   agentWorkspace,
   isPermissionMode,
@@ -483,7 +483,8 @@ export function useConversation(
 ): ConversationApi {
   // Individually stable; depending on the whole session object would re-fire
   // these effects on every link-state change.
-  const { request, send, setScopes, onFrame, onResync, ready, markResynced } = session;
+  const { request, send, setScopes, onFrame, onResync, ready, markResynced, turnStarts, link } =
+    session;
 
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -547,6 +548,18 @@ export function useConversation(
   const expectResentTurnRef = useRef(false);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // The banner a dropped socket leaves behind: a load thrown out while this
+  // tab's link was down stands there after the link returns, over a green dot —
+  // and the reconnect's resync has already refetched whatever that drop
+  // missed. Only the client's own word clears itself, and only on the link's
+  // rising edge; an error whose words came from the server stands until it is
+  // answered or dismissed.
+  const prevLinkRef = useRef(link);
+  useEffect(() => {
+    const rose = prevLinkRef.current !== "live" && link === "live";
+    prevLinkRef.current = link;
+    if (rose && error === LINK_DOWN_MESSAGE) setError(null);
+  }, [link, error]);
   const [historyLoading, setHistoryLoading] = useState(false);
   /**
    * Older messages exist and were not loaded — the floor stopped the read.
@@ -676,6 +689,19 @@ export function useConversation(
     }
   }, [processing]);
 
+  // The BFF's remembered turn start beats this tab's clock: a reload mid-turn —
+  // or a second device opening the conversation — continues the elapsed timer
+  // instead of restarting it. Only an earlier time wins: within one live session
+  // the send that started this turn owns the clock, and a re-healed activity
+  // entry (a BFF restart mid-turn heals its start later than the truth) must not
+  // push a running timer backwards.
+  useEffect(() => {
+    if (!processing || !scope) return;
+    const started = turnStarts.get(scopeKey(scope));
+    if (started === undefined) return;
+    setTurnStartedAt((prev) => (prev === null || started < prev ? started : prev));
+  }, [processing, scope, turnStarts]);
+
   // Do not leave a frame scheduled against an unmounted conversation.
   useEffect(
     () => () => {
@@ -746,14 +772,15 @@ export function useConversation(
   /**
    * Belt over every stranding path, known or not.
    *
-   * The stall warning is client inference — "we claim a turn, and this client
-   * has heard nothing for a minute". Every bug that ever strands `processing`
-   * true ends up painting that warning over a finished conversation. So when
-   * it is about to light, ask the app-server once (per turn, per episode) to
-   * re-emit what it believes: a client-side stranding self-heals seconds
-   * after the warning would appear, while a genuinely hung turn is reported
-   * truthfully and keeps the warning — the probe answers "is it hung?" with
-   * the only opinion that can say.
+   * A silent turn is client inference — "we claim a turn, and this client has
+   * heard nothing". Every bug that ever strands `processing` true ends up
+   * painting that claim over a finished conversation. So after a minute of
+   * silence — long before the amber warning is due at five — ask the app-server
+   * once (per turn, per episode) to re-emit what it believes: a client-side
+   * stranding self-heals seconds later, under the neutral "Waiting for model"
+   * face, while a genuinely hung turn keeps its neutral face until its five
+   * minutes are up — the probe answers "is it hung?" with the only opinion
+   * that can say.
    */
   useEffect(() => {
     if (!processing) {
@@ -767,7 +794,7 @@ export function useConversation(
           stopping,
           lastActivityAt: lastActivityRef.current,
           now: Date.now(),
-          stallAfterMs: STALL_AFTER_MS,
+          stallAfterMs: STALL_PROBE_AFTER_MS,
         })
       )
         return;

@@ -1,5 +1,5 @@
 /**
- * What the composer's working line says while a turn runs.
+ * What the transcript's live activity line says while a turn runs.
  *
  * The line used to be the fixed sentence "Agent is working" — true, but it
  * answered none of the questions a running turn actually raises: what is
@@ -16,11 +16,15 @@
  * - a metric is shown only while it can change: tok/s and token counts appear
  *   only while the model is generating, never while a tool runs, so a frozen
  *   counter never reads as a hang;
- * - elapsed counts from turn start and sits last, so its digits sit still;
+ * - elapsed counts from turn start and sits last, so its digits sit still —
+ *   in every phase, the whole turn's elapsed, never a silence clock;
  * - amber means "this looks stuck" (see the stall note), never an error;
- * - `waiting-model` is silence the app-server explains as a model call: same
- *   neutral face as thinking, and it never escalates to amber while the
- *   witness holds (see `modelCallActive`).
+ * - `waiting-model` is what silence with nothing running always says, from its
+ *   first second: that is exactly what a prefill looks like, and local prefills
+ *   legitimately run minutes with zero frames. The app-server's witness (see
+ *   `modelCallActive`) no longer picks the label — it only says whether the
+ *   amber may light at all: an unconfirmed silence turns amber after
+ *   `STALL_AFTER_MS`, a confirmed model call never does.
  */
 
 import type { TranscriptEntry } from "./messages.ts";
@@ -77,9 +81,10 @@ export interface WorkingInput {
   /**
    * True while the app-server says this turn's loop status is
    * `PROCESSING_API_RESPONSE` — the silence has a witness: it is the model's
-   * turn, and prefill on a local runtime legitimately runs minutes with zero
-   * frames. `state/use-conversation.ts` folds the loop-status frames; a client
-   * that never saw one this turn passes false and gets the unconfirmed behavior.
+   * turn. A witnessed silence never turns amber, for any length; an
+   * unwitnessed one still reads `Waiting for model` until `STALL_AFTER_MS`,
+   * then warns. `state/use-conversation.ts` folds the loop-status frames; a
+   * client that never saw one this turn passes false.
    */
   modelCallActive?: boolean;
   /**
@@ -92,14 +97,30 @@ export interface WorkingInput {
   liveSubagents?: Record<string, LiveSubagent>;
 }
 
-/** Silence for this long with the model apparently working reads as stuck. */
-export const STALL_AFTER_MS = 60_000;
+/**
+ * Silence this long with the model apparently working and no app-server
+ * witness of a model call reads as stuck. Five minutes: a big-context local
+ * prefill legitimately runs several, and an amber line on a healthy turn
+ * reads as failure (60 s was tuned before the prefill was ever the slow part).
+ */
+export const STALL_AFTER_MS = 300_000;
 
 /**
- * The in-flight main-agent tool call: a `tool_call` whose return has not
- * arrived. Returns share the id `return:<tool_call_id>` (`lib/messages.ts`),
- * and subagent steps share the conversation's frames, so `subagentId` entries
- * are not this turn's own work.
+ * Silence this long earns the app-server probe (`stallProbeDue`) even though
+ * the amber line will not show yet: the probe is the self-heal for a client
+ * that stranded `processing` on a finished conversation, and it should run
+ * long before the reader needs to suspect anything.
+ */
+export const STALL_PROBE_AFTER_MS = 60_000;
+
+/**
+ * The in-flight main-agent tool call: a tool call whose return has not arrived.
+ * Upstream sends every tool call as `approval_request_message`, whether or not
+ * it needed approving (`lib/messages.ts`, KIND_LABEL), so the live wire shape
+ * is the `approval_request` kind; `tool_call` stays for history and older
+ * shapes. Returns share the id `return:<tool_call_id>`, and subagent steps
+ * share the conversation's frames, so `subagentId` entries are not this turn's
+ * own work.
  */
 function inFlightTool(entries: readonly TranscriptEntry[]): TranscriptEntry | null {
   const returned = new Set<string>();
@@ -108,21 +129,32 @@ function inFlightTool(entries: readonly TranscriptEntry[]): TranscriptEntry | nu
   }
   let pending: TranscriptEntry | null = null;
   for (const entry of entries) {
-    if (entry.kind !== "tool_call" || entry.subagentId) continue;
+    if (entry.kind !== "tool_call" && entry.kind !== "approval_request") continue;
+    if (entry.subagentId) continue;
     if (entry.toolCallId && returned.has(entry.toolCallId)) continue;
     pending = entry;
   }
   return pending;
 }
 
+/**
+ * What the newest main-agent message is doing right now, or null. Only the
+ * newest entry may say "now": a mid-turn entry keeps its `streaming` flag until
+ * `settleStreaming` ends the turn, so an earlier reasoning block still holds it
+ * while the agent is deep in a tool — reading any streaming entry claimed
+ * "Thinking" over a running Bash call (what the operator caught on the
+ * review instance).
+ */
 function streamingText(entries: readonly TranscriptEntry[]): "assistant" | "reasoning" | null {
-  let kind: "assistant" | "reasoning" | null = null;
-  for (const entry of entries) {
-    if (!entry.streaming || entry.subagentId) continue;
-    if (entry.kind === "assistant") kind = "assistant";
-    else if (entry.kind === "reasoning") kind = kind === "assistant" ? kind : "reasoning";
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry || entry.subagentId) continue;
+    if (!entry.streaming) return null;
+    if (entry.kind === "assistant") return "assistant";
+    if (entry.kind === "reasoning") return "reasoning";
+    return null; // the newest message is a tool or a return: not word-streaming
   }
-  return kind;
+  return null;
 }
 
 /** The tool family glyphs; everything else the transcript already draws with. */
@@ -306,11 +338,18 @@ export function describeTool(
   return { icon, verb, object: object || undefined, mono: summary.mono };
 }
 
-/** The last thing that could explain a stall — a tool name, or the model. */
+/** The last thing that could explain a stall — a tool name, or the model.
+ * Both tool-call kinds count: the live wire emits `approval_request`, and an
+ * amber "last: the model" over a dead Bash call would blame the wrong half. */
 function lastSeenLabel(entries: readonly TranscriptEntry[]): string {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
-    if (entry && !entry.subagentId && entry.kind === "tool_call" && entry.toolName) {
+    if (
+      entry &&
+      !entry.subagentId &&
+      (entry.kind === "tool_call" || entry.kind === "approval_request") &&
+      entry.toolName
+    ) {
       return entry.toolName;
     }
   }
@@ -333,32 +372,51 @@ export function deriveWorking(input: WorkingInput): WorkingSnapshot | null {
   const tool = inFlightTool(input.entries);
   const streaming = streamingText(input.entries);
 
-  // Silence while nothing runs — long prefills and stuck model calls. A tool
-  // running with no frames (a slow build) is doing fine, so it never stalls.
-  // `lastActivityAt` can predate this turn (a conversation idle for minutes
-  // before a fresh send kept the previous turn's clock), which made that idle
-  // gap light the line amber the moment you sent the message; measure silence
-  // from the fresher of the two clocks so a new turn owns its own watch.
-  const lastBeat = Math.max(input.lastActivityAt ?? 0, input.turnStartedAt ?? 0);
-  const silent = lastBeat > 0 && input.now - lastBeat >= STALL_AFTER_MS;
-  if (silent && !tool && !streaming) {
-    // A confirmed model call never reads as stuck, for no length of silence:
-    // prefill is exactly this shape — zero frames, nothing running, healthy.
-    // The line says "Waiting for model" and keeps counting; Stop is still one
-    // press away in the composer, and the app-server probe still fires under
-    // this label (live-state.ts), so a stranding still self-heals.
-    if (input.modelCallActive) {
-      return { state: "waiting-model", icon: null, verb: "Waiting for model" };
+  // Silence while nothing runs — the long prefill, and the stuck model call.
+  // A tool running with no frames (a slow build) is doing fine, so it never
+  // stalls. `lastActivityAt` can predate this turn (a conversation idle for
+  // minutes before a fresh send kept the previous turn's clock), which made that
+  // idle gap light the line amber the moment you sent the message; measure
+  // silence from the fresher of the two clocks so a new turn owns its own watch.
+  if (!tool && !streaming) {
+    const lastBeat = Math.max(input.lastActivityAt ?? 0, input.turnStartedAt ?? 0);
+    const silent = lastBeat > 0 && input.now - lastBeat >= STALL_AFTER_MS;
+    // Only an unconfirmed silence may warn: a witnessed model call is exactly
+    // this shape — zero frames, nothing running, healthy — for minutes.
+    if (silent && !input.modelCallActive) {
+      return {
+        state: "stall",
+        // No icon for the fixed slot: the stall branch of the component already
+        // puts the warning triangle in the leading slot — setting one here
+        // drew the triangle twice.
+        icon: null,
+        verb: "No activity",
+        lastSeen: lastSeenLabel(input.entries),
+      };
     }
-    return {
-      state: "stall",
-      // No icon for the fixed slot: the stall branch of the component already
-      // puts the warning triangle in the leading slot — setting one here
-      // drew the triangle twice.
-      icon: null,
-      verb: "No activity",
-      lastSeen: lastSeenLabel(input.entries),
-    };
+    // The parent's Task call usually returns immediately ("Backgrounded") and
+    // the wait is spent idle — so an idle turn with exactly one running child
+    // says what the child is doing before it says it is waiting on the model.
+    const waiting = input.liveSubagents ? pickRunningChild(input.liveSubagents) : null;
+    if (waiting) {
+      const who = waiting.description || waiting.subagentType || "subagent";
+      return {
+        state: "thinking",
+        icon: "task",
+        verb: "Subagent:",
+        object: middleEllipsis(
+          `${who} · ${childActivityLabel(waiting, input.cwd)}`,
+          OBJECT_MAX_CHARS,
+        ),
+        ...(waiting.totalTokens >= 100 ? { childTokens: waiting.totalTokens } : {}),
+      };
+    }
+    // Silence with nothing running is what a prefill looks like, so say that
+    // from the first second — never "Thinking", which claims the model is
+    // already producing. Stop is still one press away in the composer, and the
+    // app-server probe still fires (live-state.ts), so a stranding self-heals
+    // under this neutral face.
+    return { state: "waiting-model", icon: null, verb: "Waiting for model" };
   }
 
   if (tool) {
@@ -376,26 +434,79 @@ export function deriveWorking(input: WorkingInput): WorkingSnapshot | null {
     return snap;
   }
   if (streaming === "assistant") return { state: "writing", icon: null, verb: "Writing" };
-  // The parent's Task call usually returns immediately ("Backgrounded") and the wait is
-  // spent thinking — so an idle-waiting turn with exactly one running child says so too.
-  const waiting = input.liveSubagents ? pickRunningChild(input.liveSubagents) : null;
-  if (waiting) {
-    const who = waiting.description || waiting.subagentType || "subagent";
-    return {
-      state: "thinking",
-      icon: "task",
-      verb: "Subagent:",
-      object: middleEllipsis(
-        `${who} · ${childActivityLabel(waiting, input.cwd)}`,
-        OBJECT_MAX_CHARS,
-      ),
-      ...(waiting.totalTokens >= 100 ? { childTokens: waiting.totalTokens } : {}),
-    };
-  }
+  // Reasoning is streaming: the model is thinking out loud, which is the one
+  // thing the word "Thinking" may now claim.
   return { state: "thinking", icon: null, verb: "Thinking" };
 }
 
 /** How many queued items will actually drain (parked ones do not). */
 export function drainingQueueCount(queue: readonly QueuedItem[]): number {
   return queue.filter((item) => !item.paused).length;
+}
+
+/**
+ * Generation speed, in tokens per second, estimated from the streamed text.
+ *
+ * The usage the BFF folds arrives once per model step — so mid-step, which is
+ * the whole of a `Writing` phase, `completionTokens` is frozen at the last
+ * boundary and two usage samples cannot be taken while the rate is real. What
+ * does arrive per token is the stream itself, so the estimate is
+ * characters-of-streamed-output over time, divided by the usual rule of four.
+ * Null until two samples are at least 0.5 s and ~10 tokens apart — from a
+ * shorter window the chunk-delivery jitter dominates and the number bounces
+ * hard before the rolling window steadies it.
+ *
+ * Lives here, not in the component: the store is caller-owned so a reader keeps
+ * its own `useRef` calls unconditional and the sampler stays testable.
+ */
+const CHARS_PER_TOKEN = 4;
+
+/** Rolling window of streamed-text samples; one per reader, kept in a `useRef`. */
+export interface SpeedStore {
+  samples: { t: number; chars: number }[];
+  lastChars: number;
+}
+
+export function createSpeedStore(): SpeedStore {
+  return { samples: [], lastChars: -1 };
+}
+
+/** Total length of this turn's still-streaming text; subagents excluded. */
+export function streamingChars(entries: readonly TranscriptEntry[]): number {
+  let chars = 0;
+  for (const entry of entries) {
+    if (!entry.streaming || entry.subagentId) continue;
+    if (entry.kind === "assistant" || entry.kind === "reasoning") chars += entry.text.length;
+  }
+  return chars;
+}
+
+export function sampleSpeed(store: SpeedStore, chars: number, generating: boolean): number | null {
+  if (!generating) {
+    store.samples = [];
+    store.lastChars = -1;
+    return null;
+  }
+  // A drop means the streamed message ended or switched (reasoning → answer);
+  // the old samples measure a rate that no longer exists.
+  if (chars < store.lastChars) store.samples = [];
+  if (chars !== store.lastChars) {
+    store.lastChars = chars;
+    const t = Date.now();
+    const last = store.samples[store.samples.length - 1];
+    // The stream re-renders every frame, so one sample per render would cap
+    // the window at ~8 frames — far under the minimum below and the rate
+    // would never appear. Keep one sample per half second: the newest count
+    // lives on the last row, the window holds the last few seconds.
+    if (!last || t - last.t >= 500) store.samples.push({ t, chars });
+    else last.chars = chars;
+    while (store.samples.length > 2 && t - store.samples[0]!.t > 4000) store.samples.shift();
+  }
+  const first = store.samples[0];
+  const last = store.samples[store.samples.length - 1];
+  if (!first || !last || store.samples.length < 2) return null;
+  const dt = (last.t - first.t) / 1000;
+  const dTok = (last.chars - first.chars) / CHARS_PER_TOKEN;
+  if (dt < 0.5 || dTok < 10) return null;
+  return dTok / dt;
 }

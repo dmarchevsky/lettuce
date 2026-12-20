@@ -252,8 +252,8 @@ and SHALL show `signed-out` rather than an endless reconnect when the login has 
 ### Requirement: A script run reads as a script run
 
 A scripted call — `CodeMode`, or `CodeModeWait` collecting one that yielded — SHALL render as one short
-line about the script rather than as raw argument JSON, and the composer's working line SHALL name it as a
-script (`web/src/lib/tool-summary.ts`, `web/src/lib/working.ts`).
+line about the script rather than as raw argument JSON, and the transcript's live activity line SHALL
+name it as a script (`web/src/lib/tool-summary.ts`, `web/src/lib/working.ts`).
 
 #### Scenario: A script that says what it is for
 
@@ -269,12 +269,12 @@ script (`web/src/lib/tool-summary.ts`, `web/src/lib/working.ts`).
 #### Scenario: A script that does not say what it is for
 
 - **WHEN** a `CodeMode` call's code has no leading comment
-- **THEN** the step shows the script's first line in mono, clipped like any other long argument, and the
-  composer's line clips it mid-string so the tail survives
+- **THEN** the step shows the script's first line in mono, clipped like any other long argument, and
+  the activity line clips it mid-string so the tail survives
 
 #### Scenario: The working line while a script runs
 
-- **WHEN** a `CodeMode` call is in flight and the composer's working line is showing
+- **WHEN** a `CodeMode` call is in flight and the live activity line is showing
 - **THEN** the line reads as a script with that same line beside it, not `Use CodeMode`
 
 ### Requirement: An approval says when a script asked for it
@@ -396,10 +396,11 @@ surviving the reload.
 
 ### Requirement: A delegation step names its worker and the launch title
 
-A transcript step for an `Agent` or `Handoff` launch SHALL name the worker (Codex, Claude, or a subagent
-label) and show the launch's short job text. Since 0.34.103 upstream names that text `title` (required, at
-most 100 characters) with the job body in `task`; the older `description` and `prompt` keys are gone. The
-working line and the tool-call subtitle SHALL read `title` first and `task` as the fallback.
+A transcript step for an `Agent` or `Handoff` launch SHALL name the worker (Codex, Claude, or a
+subagent label) and show the launch's short job text. Since 0.34.103 upstream names that text `title`
+(required, at most 100 characters) with the job body in `task`; the older `description` and `prompt`
+keys are gone. The activity line and the tool-call subtitle SHALL read `title` first and `task` as the
+fallback.
 
 #### Scenario: A Handoff call labels with its title
 
@@ -463,3 +464,108 @@ successful recompile, a toast naming the error otherwise. No confirmation step i
 
 - **WHEN** the app-server answers with failure or the request times out
 - **THEN** a toast names the failure and the conversation stays usable
+
+### Requirement: A live turn reads as one collapsed activity line
+
+While a turn is running, the transcript's live run SHALL render as one collapsed line — an activity
+indicator, the current action, the generation speed while it can still change, and the overall turn
+timer — and tapping it SHALL expand the steps live, as a finished run expands. The turn's streaming
+answer SHALL NOT be folded: it shows below the line.
+
+#### Scenario: A turn works through its steps
+
+- **WHEN** a turn is streaming reasoning and tool calls in compact mode
+- **THEN** the transcript shows one live line, e.g. `●●○ Writing · 25 tok/s · 1:43`, not a column of
+  step rows
+
+#### Scenario: Tapping the live line expands it
+
+- **WHEN** the operator taps the live line
+- **THEN** the step rows appear under it and keep streaming, and the steps stay after the turn ends
+
+#### Scenario: The answer streams unfolded
+
+- **WHEN** the turn's last text part is streaming
+- **THEN** it renders as the answer's bubble below the live line, not inside it
+
+### Requirement: The composer keeps no working status
+
+The composer SHALL show no activity indicator and no status line while a turn runs; its stop control
+stays. What the agent is doing is said by the transcript's activity line, a running `/compact` included:
+with no turn in flight the line appears at the transcript's end.
+
+#### Scenario: Nothing above the input while a turn runs
+
+- **WHEN** a turn is running in any phase
+- **THEN** the area above the composer box shows no dots and no status text, and the stop button still
+  aborts the turn
+
+#### Scenario: A compaction still announces itself
+
+- **WHEN** a `/compact` is running with no turn in flight
+- **THEN** the transcript ends with the activity line reading `Compacting`
+
+### Requirement: Model silence reads as waiting, not stuck
+
+While a turn processes with no tool running and no text streaming, the activity line SHALL say
+`Waiting for model` from the first second of silence, never `Thinking`; `Thinking` is reserved for
+streaming reasoning. The amber stuck reading SHALL appear only after 5 minutes of silence the
+app-server has not confirmed as a model call.
+
+#### Scenario: A long prefill
+
+- **WHEN** the model has been called and has produced no frames for two minutes
+- **THEN** the line reads `Waiting for model` with the overall timer, never amber
+
+#### Scenario: A stranded turn still warns
+
+- **WHEN** five minutes pass with silence and no app-server witness of a model call
+- **THEN** the line shows the amber stuck reading with its Stop affordance
+
+### Requirement: The turn timer survives a reload
+
+The BFF's activity set SHALL remember when a scope's turn started and publish that time with it, and
+the web SHALL count elapsed from it, so a refresh — or a second device opening the conversation —
+shows the same continuing timer instead of restarting it.
+
+#### Scenario: Refresh mid-turn
+
+- **WHEN** the operator reloads the page while a turn is running at 1:43 elapsed
+- **THEN** the live line keeps counting from 1:43, not from 0:00
+
+#### Scenario: A second device agrees
+
+- **WHEN** a second browser opens the mid-turn conversation
+- **THEN** its live line shows the same elapsed time
+
+### Requirement: Steps compact by default, extended one switch away
+
+The Filter sheet's Display section SHALL offer a `Compact steps` choice, on by default and remembered.
+With it on, a live run renders as the activity line; with it off, a live run shows its steps one by one
+as today. A finished run folds identically either way.
+
+#### Scenario: The default folds live steps
+
+- **WHEN** a turn runs with the choice left at its default
+- **THEN** its steps are folded into the live activity line
+
+#### Scenario: One switch restores the extended reading
+
+- **WHEN** the operator unticks `Compact steps` in Filter → Display and runs another turn
+- **THEN** the live steps stream one per row again, and the choice survives a reload
+
+### Requirement: A momentary link drop leaves no stale banner
+
+When a conversation command failed only because the browser's own socket was briefly down, its error
+banner SHALL clear by itself once the link is live again. A failure that states what the server refused
+keeps its banner until dismissed.
+
+#### Scenario: The link comes back
+
+- **WHEN** a reload during a reconnect shows `Not connected` and the socket then reconnects
+- **THEN** the banner is gone without a tap, with the live transcript showing the running turn
+
+#### Scenario: A real refusal still stands
+
+- **WHEN** the app-server refused something and named the reason
+- **THEN** that banner stays until the operator dismisses it

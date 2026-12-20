@@ -5,6 +5,21 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.65.3-letta_0.34.108] - 2026-12-19
+
+### Added
+- **A live turn folds into one working line.** Under your message the line reads the action — `Run npm test`, `Writing`, `Thinking` — with tokens/sec and elapsed time; tap it to open and close the steps. It names a running tool at last: tool calls no longer read "Thinking".
+
+### Changed
+- **Nothing sits above the composer during a turn.** The red Stop stays in the box; the working status lives in the transcript now.
+- **A long model wait reads as waiting, not trouble.** Silence says "Waiting for model" from its first second; the line only turns amber if five minutes pass with nothing moving.
+- **The turn timer survives a page reload.** Refresh mid-turn and the line keeps counting from where it was.
+- **Compact steps is now a switch.** Filter → Display holds it, on by default; off puts every live step back one per row.
+- **A brief disconnect leaves no stale banner.** "Not connected" clears itself once the link is back.
+
+### Fixed
+- **The composer now offers `/recompile`.** Typing `/rec` lists it; running it recompiles the conversation and a toast reports the result.
+
 ## [v0.65.2-letta_0.34.108] - 2026-12-19
 
 ### Fixed

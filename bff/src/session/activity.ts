@@ -4,6 +4,16 @@ import { frameScopeKey, parseScopeKey } from "./buffer.ts";
 export interface ActiveScope {
   agent_id: string;
   conversation_id: string;
+  /**
+   * Epoch ms of the frame that flipped this scope into processing — the turn's
+   * start as the BFF first saw it. The web counts its elapsed timer from this
+   * time, so a reload (or a second device) continues the timer instead of
+   * restarting it. A BFF restart mid-turn re-heals the entry from the next
+   * device-status snapshot, so this is "at least since", never a lie the other
+   * way; within a live session the client's own clock wins when it is earlier.
+   * Optional so a fixture of a scope can say only what it means to assert.
+   */
+  started_at?: number;
 }
 
 /**
@@ -11,11 +21,11 @@ export interface ActiveScope {
  * app-server.
  *
  * Browsers cannot work this out for themselves: the registry forwards a scope's
- * frames only to sessions subscribed to it, so a tab sees the conversation it
+ * frames only to sessions subscribed to that scope, so a tab sees the conversation it
  * has open and nothing else. The BFF's upstream connection, by contrast, is
  * subscribed to every scope it has ever synced plus everything the periodic
- * sweep finds (`upstream/connection.ts` `subscribeToAllScopes`) — so a
- * cron-fired or Telegram-fired turn is visible here even when no browser ever
+ * sweep finds (`upstream/connection.ts` `subscribeToAllScopes`) — so a cron-fired
+ * or Telegram-fired turn is visible here even when no browser ever
  * opened that conversation. A conversation created after the last sweep shows
  * up at the next one.
  *
@@ -30,7 +40,9 @@ export interface ActiveScope {
  * a response in progress.
  */
 export class ActivityTracker {
-  private readonly active = new Set<string>();
+  private readonly active = new Map<string, number>();
+
+  constructor(private readonly now: () => number = () => Date.now()) {}
 
   /** Fold one upstream frame in. True when the active set changed. */
   observe(frame: WsProtocolMessage): boolean {
@@ -44,7 +56,7 @@ export class ActivityTracker {
         true;
 
     if (processing === this.active.has(key)) return false;
-    if (processing) this.active.add(key);
+    if (processing) this.active.set(key, this.now());
     else this.active.delete(key);
     return true;
   }
@@ -66,9 +78,9 @@ export class ActivityTracker {
   }
 
   snapshot(): ActiveScope[] {
-    return [...this.active].map((key) => {
+    return [...this.active].map(([key, startedAt]) => {
       const [agent_id, conversation_id] = parseScopeKey(key);
-      return { agent_id, conversation_id };
+      return { agent_id, conversation_id, started_at: startedAt };
     });
   }
 }

@@ -8,18 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PreparedFile, PreparedImage } from "../lib/attachments.ts";
 import { click, mount, settle } from "../test/harness.tsx";
-import { Composer, modelDescription, type TurnSnapshot } from "./Composer.tsx";
-
-const TURN: TurnSnapshot = {
-  entries: [],
-  queue: [],
-  cwd: null,
-  turnStartedAt: null,
-  lastActivityAt: null,
-  usage: null,
-  modelCallActive: false,
-  liveSubagents: {},
-};
+import { Composer, modelDescription } from "./Composer.tsx";
 
 function composer(
   modelLabel: string | null,
@@ -29,12 +18,13 @@ function composer(
     files?: PreparedFile[];
     attachments?: PreparedImage[];
     onFilesChange?: (files: PreparedFile[]) => void;
+    processing?: boolean;
   } = {},
 ) {
   return mount(
     <Composer
       disabled={false}
-      processing={false}
+      processing={extra.processing ?? false}
       draftKey="agent-1::conv-1"
       onSend={() => {}}
       attachments={extra.attachments ?? []}
@@ -47,7 +37,7 @@ function composer(
       onStructuredChange={() => {}}
       onAbort={() => {}}
       stopping={false}
-      turn={extra.cwd ? { ...TURN, cwd: extra.cwd } : TURN}
+      cwd={extra.cwd ?? null}
       filters={new Set()}
       hiddenDetails={new Set()}
       onToggleFilter={() => {}}
@@ -55,6 +45,8 @@ function composer(
       onClearFilters={() => {}}
       showTimestamps={false}
       onShowTimestamps={() => {}}
+      compactSteps
+      onCompactSteps={() => {}}
       permissionMode="acceptEdits"
       onPermissionMode={() => {}}
       commands={[]}
@@ -280,4 +272,13 @@ describe("the tray carries files as well as images", () => {
     // that before anything is picked. (Images still ride the message itself.)
     expect(attach?.getAttribute("title")).toContain("open a conversation first");
   });
+});
+
+test("no working line while a turn runs", async () => {
+  // The status left the composer with the live activity line: above the box
+  // there is nothing but the box. The red stop button is still the composer's.
+  const h = await composer("gemma3n-e4b", null, { processing: true });
+  await settle();
+  expect(h.find(".working-line")).toBeNull();
+  expect(h.find(".steps.live")).toBeNull();
 });

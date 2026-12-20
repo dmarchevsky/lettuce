@@ -114,7 +114,6 @@ describe("activity broadcast", () => {
     runtime: { agent_id: "agent-1", conversation_id: "conv-1" },
     device_status: { is_processing: true },
   } as never;
-  const active = [{ agent_id: "agent-1", conversation_id: "conv-1" }];
 
   test("a session subscribed elsewhere still hears about it, and late joiners get it in hello", () => {
     const registry = new SessionRegistry(fakeUpstream, 100, () => {});
@@ -130,13 +129,18 @@ describe("activity broadcast", () => {
     );
 
     registry.handleUpstreamFrame(busy);
+    // The scope arrives with its `started_at` stamp (epoch ms, stamped at the
+    // flip into processing) — the clock is the point of it, so the exact
+    // number is not this test's claim.
     expect(early.sent.filter((m) => m.type === "__bff_activity").map((m) => m.active)).toEqual([
-      active,
+      [{ agent_id: "agent-1", conversation_id: "conv-1", started_at: expect.any(Number) }],
     ]);
 
     const late = recordingSocket();
     registry.add(late.socket, { email: "someone@example.com" });
-    expect(late.sent.find((m) => m.type === "__bff_hello")?.active).toEqual(active);
+    expect(late.sent.find((m) => m.type === "__bff_hello")?.active).toEqual([
+      { agent_id: "agent-1", conversation_id: "conv-1", started_at: expect.any(Number) },
+    ]);
   });
 
   test("an upstream drop clears the set", () => {

@@ -42,6 +42,14 @@ function list(entries: TranscriptEntry[]) {
       onOpenFile={() => {}}
       onOpenPiRun={() => {}}
       showTimestamps={false}
+      compactSteps
+      stopping={false}
+      turnStartedAt={null}
+      lastActivityAt={null}
+      usage={null}
+      modelCallActive={false}
+      queue={[]}
+      onAbort={() => {}}
       onEditMessage={() => {}}
       onResendMessage={() => {}}
       onAnswerQuestion={() => {}}
@@ -168,6 +176,14 @@ test("editing a file-bearing message prefills the text that was typed", async ()
       onOpenFile={() => {}}
       onOpenPiRun={() => {}}
       showTimestamps={false}
+      compactSteps
+      stopping={false}
+      turnStartedAt={null}
+      lastActivityAt={null}
+      usage={null}
+      modelCallActive={false}
+      queue={[]}
+      onAbort={() => {}}
       onEditMessage={(text) => (prefilled = text)}
       onResendMessage={() => {}}
       onAnswerQuestion={() => {}}
@@ -181,4 +197,172 @@ test("editing a file-bearing message prefills the text that was typed", async ()
   expect(edit).not.toBeNull();
   await click(edit as HTMLElement);
   expect(prefilled).toBe("Fix the totals.");
+});
+
+/** Mount a live turn: processing, a run of steps after the last user message. */
+function live(
+  entries: TranscriptEntry[],
+  extra: {
+    compactSteps?: boolean;
+    processing?: boolean;
+    stale?: boolean;
+    onAbort?: () => void;
+  } = {},
+) {
+  const clock = extra.stale ? Date.now() - 310_000 : Date.now();
+  return mount(
+    <MessageList
+      entries={entries}
+      processing={extra.processing ?? true}
+      session={session}
+      cwd={null}
+      onOpenFile={() => {}}
+      onOpenPiRun={() => {}}
+      showTimestamps={false}
+      compactSteps={extra.compactSteps ?? true}
+      stopping={false}
+      turnStartedAt={clock}
+      lastActivityAt={clock}
+      usage={null}
+      modelCallActive={false}
+      queue={[]}
+      onAbort={extra.onAbort ?? (() => {})}
+      onEditMessage={() => {}}
+      onResendMessage={() => {}}
+      onAnswerQuestion={() => {}}
+      agentId="a1"
+      agentTint={undefined}
+    />,
+  );
+}
+
+const LIVE_RUN: TranscriptEntry[] = [
+  entry({ id: "u1", kind: "user", text: "go" }),
+  entry({
+    id: "t1",
+    kind: "tool_call",
+    toolName: "Bash",
+    toolCallId: "toolu_1",
+    toolArgs: JSON.stringify({ command: "bun test" }),
+  }),
+  entry({
+    id: "t2",
+    kind: "tool_call",
+    toolName: "Read",
+    toolCallId: "toolu_2",
+    toolArgs: JSON.stringify({ path: "src/a.ts" }),
+  }),
+];
+
+test("a compact live run shows one activity line and no step rows", async () => {
+  const handle = await live(LIVE_RUN);
+  // The fold carries the live line as its head and stays closed: no step rows.
+  const fold = handle.find(".steps.live");
+  expect(fold).not.toBeNull();
+  expect(fold?.querySelector(".working-line")).not.toBeNull();
+  expect(fold?.querySelector(".entry.tool")).toBeNull();
+  // Exactly one activity line, on the fold's head — not a second standalone row.
+  expect(handle.all(".working-line")).toHaveLength(1);
+  handle.unmount();
+});
+
+test("tapping the live line expands the steps", async () => {
+  const handle = await live(LIVE_RUN);
+  // The row's click reaches the stretched toggle behind the line.
+  const fold = handle.find(".steps.live .steps-fold");
+  expect(fold).not.toBeNull();
+  expect((fold as HTMLElement).getAttribute("aria-expanded")).toBe("false");
+  await click(fold as HTMLElement);
+  // The step rows stream in under the line, which stays the head.
+  expect(handle.all(".steps.live .entry.tool").length).toBeGreaterThan(0);
+  expect(handle.find(".steps.live .working-line")).not.toBeNull();
+  handle.unmount();
+});
+
+test("a stalled live fold keeps its Stop outside the toggle", async () => {
+  // The amber face rides the fold head with a Stop of its own — a button may
+  // not nest a button, and a tap on Stop must not also expand the fold. The
+  // mount itself is half the claim: the harness fails a React DOM-nesting
+  // warning, so a nested-button tree could not even render here.
+  let stopped = 0;
+  // The stall shape: a finished step (so a fold exists) and nothing running —
+  // then silence past the full unconfirmed wait, with no witness.
+  const handle = await live(
+    [
+      entry({ id: "u1", kind: "user", text: "go" }),
+      entry({
+        id: "t1",
+        kind: "tool_call",
+        toolName: "Bash",
+        toolCallId: "toolu_1",
+        toolArgs: JSON.stringify({ command: "bun test" }),
+      }),
+      entry({ id: "t1r", kind: "tool_return", toolCallId: "toolu_1", text: "ok" }),
+    ],
+    { stale: true, onAbort: () => stopped++ },
+  );
+  const line = handle.find(".steps.live .working-line");
+  expect(line?.className).toContain("state-stall");
+  const stop = handle.find(".steps.live .wl-stop");
+  expect(stop).not.toBeNull();
+  await click(stop as HTMLElement);
+  expect(stopped).toBe(1);
+  // Stop stopped; the fold stayed closed.
+  expect(
+    (handle.find(".steps.live .steps-fold") as HTMLElement).getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(handle.find(".steps.live .entry")).toBeNull();
+  handle.unmount();
+});
+
+test("the streaming answer renders below the line", async () => {
+  const handle = await live([
+    entry({ id: "u1", kind: "user", text: "go" }),
+    entry({
+      id: "t1",
+      kind: "tool_call",
+      toolName: "Bash",
+      toolCallId: "toolu_1",
+      toolArgs: JSON.stringify({ command: "ls" }),
+    }),
+    entry({ id: "t1r", kind: "tool_return", toolCallId: "toolu_1", text: "a\nb" }),
+    entry({ id: "a1", kind: "assistant", streaming: true, text: "Here is the out" }),
+  ]);
+  // The answer is not folded: it sits outside the steps fold, below the line.
+  const fold = handle.find(".steps.live");
+  expect(fold?.textContent ?? "").not.toContain("Here is the out");
+  expect(handle.text(".messages")).toContain("Here is the out");
+  handle.unmount();
+});
+
+test("compacting shows the line at the end with no turn in flight", async () => {
+  // A `/compact` holds a streaming marker and `processing` stays false — the
+  // one thing busy with no turn, so the line is a standalone tail row.
+  const handle = await live(
+    [
+      entry({ id: "u1", kind: "user", text: "too long" }),
+      entry({
+        id: "notice:compact-pending",
+        kind: "event",
+        streaming: true,
+        text: "",
+        // The marker expires on age; the shared fixture date would read as stale.
+        date: new Date().toISOString(),
+      }),
+    ],
+    { processing: false },
+  );
+  const solo = handle.find(".steps.live.solo");
+  expect(solo).not.toBeNull();
+  expect(handle.text(".steps.live.solo")).toContain("Compacting");
+  handle.unmount();
+});
+
+test("extended mode streams live steps one per row", async () => {
+  const handle = await live(LIVE_RUN, { compactSteps: false });
+  // Not folded into one line: the step rows show, and no standalone activity
+  // row stands beside them.
+  expect(handle.all(".steps .entry.tool").length).toBeGreaterThan(0);
+  expect(handle.find(".steps.live.solo")).toBeNull();
+  handle.unmount();
 });

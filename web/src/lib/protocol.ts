@@ -10,6 +10,17 @@ export interface RuntimeScope {
   conversation_id: string;
 }
 
+/**
+ * One in-progress conversation as `__bff_activity` carries it. `started_at` is
+ * epoch ms of the frame that made the BFF see this scope processing — the
+ * turn's start as the server remembers it, so a reload continues the elapsed
+ * timer instead of restarting it (`web/src/lib/activity.ts` `turnStartTimes`).
+ * A frame without a usable number simply omits it.
+ */
+export interface ActivityScope extends RuntimeScope {
+  started_at?: number;
+}
+
 export interface BffHello {
   type: "__bff_hello";
   session_id: string;
@@ -18,7 +29,7 @@ export interface BffHello {
   app_server_info: unknown;
   latest_seq: number;
   /** Conversations with a response in progress when this session opened. */
-  active?: RuntimeScope[];
+  active?: ActivityScope[];
 }
 
 export interface BffResumeResult {
@@ -38,7 +49,7 @@ export interface BffUpstreamState {
 /** Full snapshot of every conversation with a response in progress, app-server wide. */
 export interface BffActivity {
   type: "__bff_activity";
-  active: RuntimeScope[];
+  active: ActivityScope[];
 }
 
 /**

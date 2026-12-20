@@ -33,6 +33,8 @@ export function FilterSheet({
   onClear,
   showTimestamps,
   onShowTimestamps,
+  compactSteps,
+  onCompactSteps,
   onClose,
 }: {
   active: ReadonlySet<FilterGroup>;
@@ -42,6 +44,8 @@ export function FilterSheet({
   onClear: () => void;
   showTimestamps: boolean;
   onShowTimestamps: (show: boolean) => void;
+  compactSteps: boolean;
+  onCompactSteps: (compact: boolean) => void;
   onClose: () => void;
 }) {
   return (
@@ -120,6 +124,13 @@ export function FilterSheet({
           mark="checkbox"
           selected={showTimestamps}
           onClick={() => onShowTimestamps(!showTimestamps)}
+        />
+        <MenuRow
+          title="Compact steps"
+          description="Fold the live turn's steps into one line"
+          mark="checkbox"
+          selected={compactSteps}
+          onClick={() => onCompactSteps(!compactSteps)}
         />
       </ul>
     </Sheet>

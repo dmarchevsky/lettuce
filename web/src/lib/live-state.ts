@@ -113,9 +113,13 @@ export function isModelCallLoopStatus(status: unknown): boolean {
  * Whether the stall watchdog asks the app-server for its opinion right now.
  *
  * Once per turn (the caller clears `probed` when `processing` goes false), never
- * while an abort is in flight, and only after the warning would already be
- * showing — a client-side stranding then self-heals seconds after the warning
- * would appear, while a genuinely hung turn is reported truthfully and keeps it.
+ * while an abort is in flight, and only after `STALL_PROBE_AFTER_MS` of silence
+ * — well before the amber warning is due (the five-minute `STALL_AFTER_MS`). A
+ * client-side stranding then self-heals under the neutral "Waiting for model"
+ * face, long before the reader needs to suspect anything, while a genuinely hung
+ * turn keeps its neutral face until its five minutes are up and then shows the
+ * honest amber: the probe answers "is it hung?" with the only opinion that can
+ * say.
  */
 export function stallProbeDue(input: {
   probed: boolean;
