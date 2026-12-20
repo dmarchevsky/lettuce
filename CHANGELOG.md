@@ -6,6 +6,8 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
+- **A GitHub watch now says when it cannot run.** Settings → About marks the GitHub CLI row `… · not signed in` on a machine whose app-server container nobody signed `gh` into, and the README and configuration docs name the one-time sign-in as the fix. Beside it: the flow guards' compose exemptions are keyed on the exec'd command itself now (a comment or path can no longer talk a lifecycle stop past its confirm), and a malformed reply in the persistence smoke suite fails its own check instead of stopping the run.
+### Changed
 - **The dev-flow playbook folded in 19 repeated lessons.** flow-verify step names and coverage, worker-brief timeouts, scratch-probe and revert safety, the release tail for non-`bff` image moves, and a guard on printing the review password are stated rules now.
 - **The release gates stopped biting their own flows.** A design catalog that still prints an old version now fails the checks naming the command that regenerates it; a dated Docker pin is judged by when it was published, not by its build suffix; and an unversioned change can file its changelog line under `bump:none` without a warning.
 
