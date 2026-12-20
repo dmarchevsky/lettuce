@@ -61,6 +61,11 @@ const STAGES: Stage[] = [
     cmd: ["bun", "scripts/check-secrets.ts"],
     why: "no credential-shaped fake CI gitleaks would reject at PR open",
   },
+  {
+    name: "deps",
+    cmd: ["bun", "scripts/check-deps.ts"],
+    why: "every workspace dependency resolves; a vanished one is healed before typecheck blames it",
+  },
   { name: "lint", cmd: ["bun", "run", "lint"], why: "biome check" },
   {
     name: "typecheck",
