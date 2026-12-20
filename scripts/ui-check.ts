@@ -25,6 +25,9 @@
  *                      case-insensitive substring. `--list` prints them. Chasing
  *                      one assertion used to cost a full suite run per attempt.
  *   --list             Print the section titles and exit.
+ *   --no-seed          Skip the hermetic seed (agent + conversation).
+ *                      Default on: a fresh stack has nothing to draw and the
+ *                      Phone/Desktop sections would score empty state.
  *   --allow-stale-build  Measure a build that is not this checkout's, loudly.
  */
 
@@ -46,12 +49,14 @@ import {
   watchPage as watchPageConsole,
 } from "./page-console.ts";
 import { seedPiRuns } from "./seed-pi-runs.ts";
+import { seedStack } from "./seed-stack.ts";
 
 const {
   origin: ORIGIN,
   sections: SECTION_FILTERS,
   list: LIST,
   staleBuild,
+  seed: SEED,
 } = parseArgs(process.argv.slice(2));
 const OUT_DIR = new URL("../.ui-check/", import.meta.url).pathname;
 
@@ -719,6 +724,29 @@ if (LIST) {
 }
 
 mkdirSync(OUT_DIR, { recursive: true });
+
+// Seed before measuring: a fresh stack (CI, a per-flow instance) has no agent and
+// no conversation, and the Phone/Desktop sections measure around both — an
+// unseeded run scores empty state and proves nothing. The seed is idempotent and
+// built only from app verbs (scripts/seed-stack.ts); `--no-seed` opts out.
+if (SEED) {
+  try {
+    const seeded = await seedStack({ origin: ORIGIN });
+    console.log(
+      seeded.alreadySeeded
+        ? `seed: nothing to do — ${ORIGIN} already has an agent and a conversation`
+        : `seed: agent ${seeded.agentId}${seeded.agentCreated ? " created" : ""}, ` +
+            `conversation ${seeded.conversationCreated ? `created (${seeded.conversationId})` : "already there"}`,
+    );
+  } catch (error) {
+    // A seed that cannot reach the stack means the suite would measure nothing
+    // anyway; say so instead of failing quietly into empty-state passes.
+    console.log(
+      `  FAIL  seed: ${error instanceof Error ? error.message : error} — the suite would measure an empty stack`,
+    );
+    process.exit(1);
+  }
+}
 
 // Prove the target before paying for a browser: a wrong origin should cost one
 // fetch and one line, not a chromium launch on its way to the same refusal.
