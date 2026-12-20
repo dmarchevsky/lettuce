@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **The docs gate no longer fails on prose that quotes markdown.** A changelog line writing `` `![dog](generated/x.png)` `` to describe a bug failed `check-docs` as a broken link; quoted syntax inside code spans and fenced blocks is no longer read as a claim. And the `AGENTS.md` budget stopped starting a byte hunt: a small overage stays a warning, and every overage names the fix — move a paragraph into a skill.
+
 ## [v0.65.4-letta_0.34.110] - 2026-12-20
 
 ### Changed
