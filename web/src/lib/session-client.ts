@@ -96,6 +96,8 @@ const PONG_DEADLINE_MS = 45_000;
 export interface WatchdogTimings {
   pingIntervalMs?: number;
   pongDeadlineMs?: number;
+  /** Also test-only: the reconnect backoff's base, so a timing test never sleeps on the real 300 ms. */
+  reconnectBaseMs?: number;
 }
 
 /**
@@ -161,6 +163,7 @@ export class SessionClient {
   private upstreamState: ConnectionState = "connecting";
   private lastSeq: number | null = null;
   private reconnectMs = RECONNECT_BASE_MS;
+  private readonly reconnectBaseMs: number;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private requestCounter = 0;
@@ -187,6 +190,8 @@ export class SessionClient {
   ) {
     this.pingIntervalMs = timings.pingIntervalMs ?? PING_INTERVAL_MS;
     this.pongDeadlineMs = timings.pongDeadlineMs ?? PONG_DEADLINE_MS;
+    this.reconnectBaseMs = timings.reconnectBaseMs ?? RECONNECT_BASE_MS;
+    this.reconnectMs = this.reconnectBaseMs;
   }
 
   start(): void {
@@ -335,13 +340,13 @@ export class SessionClient {
       this.startWatchdog();
       return;
     }
-    this.reconnectMs = RECONNECT_BASE_MS;
+    this.reconnectMs = this.reconnectBaseMs;
     this.connectNow();
   };
 
   private handleOnline = (): void => {
     if (this.closed || this.socket?.readyState === WebSocket.OPEN) return;
-    this.reconnectMs = RECONNECT_BASE_MS;
+    this.reconnectMs = this.reconnectBaseMs;
     this.connectNow();
   };
 
@@ -394,7 +399,7 @@ export class SessionClient {
     socket.onopen = () => {
       opened = true;
       clearTimeout(connectTimeout);
-      this.reconnectMs = RECONNECT_BASE_MS;
+      this.reconnectMs = this.reconnectBaseMs;
       this.failedOpens = 0;
       // Ask for everything we missed while the tab was away.
       socket.send(
@@ -643,7 +648,7 @@ export class SessionClient {
       // Already gone. The verdict stands.
     }
     this.rejectAllPending("Connection lost");
-    this.reconnectMs = RECONNECT_BASE_MS;
+    this.reconnectMs = this.reconnectBaseMs;
     this.connectNow();
   }
 

@@ -81,6 +81,16 @@ afterAll(() => Object.assign(globalThis, saved));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Poll until `done` holds, with one loose ceiling — the r90 shape: fixed
+ *  sleeps on the real backoff lose under full-suite load. */
+async function settle(what: string, done: () => boolean): Promise<void> {
+  for (let i = 0; i < 300; i += 1) {
+    if (done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
 function setup(probeResult: AuthProbe, timings?: WatchdogTimings) {
   const states: LinkState[] = [];
   const onAuthExpired = mock(() => {});
@@ -107,10 +117,15 @@ beforeEach(() => {
 });
 
 describe("SessionClient sign-in expiry", () => {
-  test("close code 4401 signs out at once, without probing or retrying", async () => {
-    const { client, states, onAuthExpired, probe, latest } = setup("ok");
+  // The backoff base is injected small (reconnectBaseMs): the tests then poll
+  // for the retry socket instead of sleeping past the real 300 ms, and stay
+  // honest about ordering — a retry that fired too early fails the fail()
+  // choreography, and a lost one hits the loose ceiling.
+  const FAST = { reconnectBaseMs: 20 };
+
+  test("close code 4401 signs out at once, without probing or retrying", () => {
+    const { client, states, onAuthExpired, probe, latest } = setup("ok", FAST);
     latest().fail(4401);
-    await tick();
     expect(states.at(-1)).toBe("signed-out");
     expect(onAuthExpired).toHaveBeenCalledTimes(1);
     expect(probe).not.toHaveBeenCalled();
@@ -119,12 +134,11 @@ describe("SessionClient sign-in expiry", () => {
   });
 
   test("one failed open just retries; the second asks why", async () => {
-    const { client, probe, latest } = setup("unreachable");
+    const { client, probe, latest } = setup("unreachable", FAST);
     latest().fail();
-    await tick();
     expect(probe).not.toHaveBeenCalled();
-    // Retry fires on the backoff timer.
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    // Retry fires on the backoff timer: wait for the socket it opens.
+    await settle("the retry socket", () => FakeSocket.instances.length >= 2);
     latest().fail();
     await tick();
     expect(probe).toHaveBeenCalledTimes(1);
@@ -132,30 +146,31 @@ describe("SessionClient sign-in expiry", () => {
   });
 
   test("a probe that finds the login expired signs out and stops retrying", async () => {
-    const { client, states, onAuthExpired, latest } = setup("expired");
+    const { client, states, onAuthExpired, latest } = setup("expired", FAST);
     latest().fail();
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await settle("the retry socket", () => FakeSocket.instances.length >= 2);
     latest().fail();
-    await tick();
-    expect(states.at(-1)).toBe("signed-out");
+    await settle("the sign-out", () => states.at(-1) === "signed-out");
     expect(onAuthExpired).toHaveBeenCalledTimes(1);
     const sockets = FakeSocket.instances.length;
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(FakeSocket.instances).toHaveLength(sockets);
     client.stop();
   });
 
   test("a probe that finds the login fine keeps reconnecting", async () => {
-    const { client, states, onAuthExpired, latest } = setup("ok");
+    const { client, states, onAuthExpired, latest } = setup("ok", FAST);
     latest().fail();
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await settle("the retry socket", () => FakeSocket.instances.length >= 2);
     latest().fail();
-    await tick();
+    await settle(
+      "the probe verdict",
+      () => onAuthExpired.mock.calls.length > 0 || states.at(-1) === "reconnecting",
+    );
     expect(onAuthExpired).not.toHaveBeenCalled();
     expect(states.at(-1)).toBe("reconnecting");
     const sockets = FakeSocket.instances.length;
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    expect(FakeSocket.instances.length).toBeGreaterThan(sockets);
+    await settle("the next reconnect socket", () => FakeSocket.instances.length > sockets);
     client.stop();
   });
 });
