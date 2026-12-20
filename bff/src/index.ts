@@ -700,8 +700,29 @@ async function checkCodingMarker(): Promise<void> {
   }
 }
 
+/** Where `gh` keeps its logins inside the app-server (`GH_CONFIG_DIR` in compose). */
+const GH_HOSTS_PATH = "/root/.letta/gh/hosts.yml";
+
+/**
+ * Whether the app-server's `gh` is signed in — the credential `WatchPR` shells
+ * out through, and compose sets no `GITHUB_TOKEN` to fall back on. Read the
+ * login record over the file protocol like the install marker (no exec, no new
+ * mount): a hosts.yml with a token entry is what `gh auth status` itself
+ * answers on. Null when it cannot be read right now — the row then shows the
+ * version alone rather than claiming a sign-in the BFF never proved.
+ */
+async function probeGhLogin(): Promise<boolean | null> {
+  if (!upstream.isReady()) return null;
+  try {
+    const text = await codexIo.read(GH_HOSTS_PATH);
+    return text !== null && text.includes("oauth_token");
+  } catch {
+    return null;
+  }
+}
+
 /** Settings → About's version list — see `deployment.ts` for where each comes from. */
-function deploymentRows(): Component[] {
+async function deploymentRows(): Promise<Component[]> {
   return deploymentComponents({
     features: config.features,
     tunnel: config.access === "cloudflared",
@@ -709,6 +730,9 @@ function deploymentRows(): Component[] {
     webReader: config.webTools.ddgMcpUrl !== null,
     marker: codingMarker,
     lettaCodeVersion: upstream.getInfo()?.letta_code_version ?? null,
+    // Probed per request: the sign-in can appear while this process runs (it is
+    // a `gh auth login` inside the container), and About is a click, not a poll.
+    ghSignedIn: await probeGhLogin(),
   });
 }
 
@@ -1436,7 +1460,7 @@ app.get("/api/status", async (c) => {
     // on with the CLI missing is a stale image, which the connect log also says.
     coding_installed: codingMarker?.names ?? null,
     // Settings → About's version list; see `deployment.ts`.
-    components: deploymentRows(),
+    components: await deploymentRows(),
     upstream: {
       state: upstream.getState(),
       info: upstream.getInfo(),

@@ -94,6 +94,21 @@ describe("deploymentComponents", () => {
     ]);
   });
 
+  it("says the GitHub CLI is not signed in only when the probe says so", () => {
+    // A host that never ran `gh auth login` can never run a WatchPR monitor, and
+    // this row is where the app admits it. Signed in or unprobeable, the row
+    // stays the bare version: About invents no state the probe did not read.
+    expect(rows({ marker: parseCodingMarker("gh 2.108.0"), ghSignedIn: false })).toEqual([
+      "GitHub CLI=2.108.0 · not signed in",
+    ]);
+    expect(rows({ marker: parseCodingMarker("gh 2.108.0"), ghSignedIn: true })).toEqual([
+      "GitHub CLI=2.108.0",
+    ]);
+    expect(rows({ marker: parseCodingMarker("gh 2.108.0"), ghSignedIn: null })).toEqual([
+      "GitHub CLI=2.108.0",
+    ]);
+  });
+
   it("shows the tunnel only where the tunnel container exists", () => {
     expect(rows({ tunnel: true })).toContain("Cloudflare Tunnel=2026.10.0");
     expect(rows({})).toEqual([]);

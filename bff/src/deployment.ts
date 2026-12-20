@@ -60,6 +60,10 @@ export interface DeploymentInput {
   /** Whether page reading is wired at all (`DDG_MCP_URL` set), i.e. ddg-mcp exists. */
   webReader: boolean;
   marker: CodingMarker | null;
+  /** What the app-server's `gh` answered about its login: false with no login
+   *  record, null when nothing could be read. A GitHub watch cannot run without
+   *  that sign-in, and the About row is where the app says so. */
+  ghSignedIn?: boolean | null;
   /** What the app-server said for `letta_code_version`, null before its hello. */
   lettaCodeVersion: string | null;
 }
@@ -83,9 +87,16 @@ export function deploymentComponents(input: DeploymentInput): Component[] {
   cli(input.features.codex, "codex", "Codex CLI");
   cli(input.features.claude, "claude", "Claude Code CLI");
   // Always installed in the image (letta-code's WatchPR shells out to it), so it
-  // rides on being measurable rather than on a token.
+  // rides on being measurable rather than on a token. A signed-in (or
+  // unprobeable) image shows the version alone — "not signed in" is the only
+  // extra word, because it is the state that stops every GitHub watch here.
   const gh = marker?.versions.get("gh");
-  if (gh) rows.push({ name: "GitHub CLI", version: gh });
+  if (gh) {
+    rows.push({
+      name: "GitHub CLI",
+      version: input.ghSignedIn === false ? `${gh} · not signed in` : gh,
+    });
+  }
   if (input.features.web && input.pinVersions.searxng)
     rows.push({ name: "Web search (SearXNG)", version: input.pinVersions.searxng });
   // The web feature is two containers: SearXNG answers searches, ddg-mcp reads

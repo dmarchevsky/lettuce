@@ -947,8 +947,10 @@ settings for now.
 Agents' `WatchPR` tool watches a pull request through the GitHub CLI, which
 the app-server image carries (pinned by `GH_VERSION`). Sign it in once; the
 login is stored in `GH_CONFIG_DIR=/root/.letta/gh` on the state root, so it
-survives recreates. Use a fine-grained token with read access to the repos
-you want watched (pull requests, checks, commit statuses):
+survives recreates. Until it is signed in no GitHub watch can run, and
+Settings → About marks the GitHub CLI row *not signed in*. Use a
+fine-grained token with read access to the repos you want watched (pull
+requests, checks, commit statuses):
 
 ```bash
 docker compose -f docker/compose.yml exec -T app-server \
