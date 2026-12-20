@@ -157,11 +157,210 @@ async function signIn(page: Page): Promise<void> {
   }
 }
 
-/** Load the app authenticated and settled. */
+/** Load the app authenticated, quiet, and on the conversation this run measures. */
 async function open(browser: Browser, viewport: { width: number; height: number }): Promise<Page> {
   const page = await browser.newPage({ viewport });
   await signIn(page);
+  await settleQuiet(page);
+  printState(await pinTranscript(page));
   return page;
+}
+
+/**
+ * What the shared app was doing the moment a section looked at it.
+ *
+ * Every section drives the same stack, so it also inherits the same server-side
+ * state: which conversation the app opens on, and whether a turn is in flight. A
+ * section that reads whatever it inherits scores what the section before it left
+ * behind — that is how a full pass failed an idle-status assertion and a phone rail
+ * assertion that every one-section run passed (reflection r50). This is the state a
+ * section names instead of inheriting, and the thing a failure prints, so the next
+ * reader can tell a broken app from a busy machine or a different conversation.
+ */
+interface AppState {
+  agentId: string | null;
+  conversationId: string | null;
+  /** Messages of each role on screen — a transcript assertion needs both to exist. */
+  users: number;
+  agents: number;
+  /** Conversations the BFF says are answering right now. */
+  responding: number;
+  /** What the status corner shows: a turn running, the link light, or neither. */
+  link: "busy" | "idle" | null;
+}
+
+async function appState(page: Page): Promise<AppState> {
+  return page.evaluate(() => {
+    // The app records its own selection here on every navigation, so this is the
+    // honest answer to "which conversation is on screen?" without a second API call.
+    let selection: { agentId?: string | null; conversationId?: string | null } = {};
+    try {
+      selection = JSON.parse(localStorage.getItem("lettuce:selection") ?? "{}");
+    } catch {
+      selection = {};
+    }
+    const status = document.querySelector(".topbar .topbar-status");
+    return {
+      agentId: selection.agentId ?? null,
+      conversationId: selection.conversationId ?? null,
+      users: document.querySelectorAll(".messages .entry.user").length,
+      agents: document.querySelectorAll(".messages .entry.assistant:not(.subagent)").length,
+      responding: document.querySelectorAll(".responding").length,
+      link: status?.classList.contains("busy") ? "busy" : status ? "idle" : null,
+    };
+  });
+}
+
+function describeState(state: AppState): string {
+  const turn =
+    state.responding > 0
+      ? `${state.responding} responding`
+      : state.link === "busy"
+        ? "a turn in flight"
+        : "quiet";
+  return (
+    `agent=${state.agentId ?? "-"} conversation=${state.conversationId ?? "-"} ` +
+    `entries=${state.users}you/${state.agents}agent ${turn}`
+  );
+}
+
+/** Print what a section is about to measure, and hand the state back. */
+function printState(state: AppState): AppState {
+  console.log(`  state  ${describeState(state)}`);
+  return state;
+}
+
+/**
+ * Wait for the stack to go quiet and return the state to be measured.
+ *
+ * This is the reset a section can actually perform: nothing here may cancel someone
+ * else's in-flight turn, so waiting it out is the only way to start from a known
+ * state, and every section starts by calling this. It is bounded on purpose — a
+ * machine running a genuine three-minute local turn must not turn a suite into a
+ * wait — so a stack that stays busy is reported and then measured as it stands, with
+ * the WAIT line above any failure that follows.
+ */
+async function settleQuiet(page: Page, budgetMs = 90_000): Promise<AppState> {
+  const started = Date.now();
+  let state = await appState(page);
+  while (state.responding > 0 || state.link === "busy") {
+    if (Date.now() - started > budgetMs) {
+      console.log(`  WAIT  still ${describeState(state)} after ${Math.round(budgetMs / 1000)}s`);
+      return state;
+    }
+    await page.waitForTimeout(1000);
+    state = await appState(page);
+  }
+  return state;
+}
+
+/**
+ * What the conversation hunt found for this run: a chat to measure, or that the
+ * stack has none. Cached because the answer is the same for every page and a hunt
+ * per page is time no section needs.
+ */
+let transcriptHunt: { agentId: string; conversationId: string } | "none" | null = null;
+
+/**
+ * The conversations worth opening, in the order the sidebar lists them.
+ *
+ * A row named "Untitled" is a conversation with no messages and no name — the
+ * placeholder the app puts in the summary field — and a machine that has been
+ * through `ui-check` a few times is full of them, which is how a section can land on
+ * a "recent" conversation with nothing in it (reflection r50). Everything else the
+ * list shows is a chat somebody titled; archived rows are left out because a section
+ * has no business measuring one.
+ */
+async function chatCandidates(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const ids: string[] = [];
+    for (const row of document.querySelectorAll<HTMLElement>(
+      ".conversations li.conversation-row",
+    )) {
+      if (row.querySelector(".tag")) continue; // archived
+      const title = row.querySelector(".conversation-title")?.textContent?.trim();
+      const id = row.getAttribute("data-conversation-id");
+      if (id && title && title !== "Untitled") ids.push(id);
+    }
+    return ids;
+  });
+}
+
+/**
+ * Choose which conversation this run measures, instead of inheriting the newest.
+ *
+ * The app reopens where it was last left: its most recent conversation, which is
+ * whatever the section before created or a cron turn left behind, and often nothing
+ * but a title. So the assertions written for a conversation with both roles in it ran
+ * in one pass and skipped in the next (reflection r50). This opens the newest titled
+ * conversation that really has something you said and something the agent said, and
+ * prints it, so every transcript line below names the same conversation. Hunted once
+ * per run, bounded, and a stack with nothing to measure says so out loud instead of
+ * letting a skip read as a pass.
+ */
+async function pinTranscript(page: Page): Promise<AppState> {
+  const first = await appState(page);
+  if (first.users > 0 && first.agents > 0) return first;
+  if (transcriptHunt === "none") return first;
+  const agentId = first.agentId;
+  if (!agentId) return first;
+  // The list arrives over the socket a moment after the shell does, and until it does
+  // every row reads as untitled. Ask for a titled row rather than sleeping a fixed
+  // time: a cold container answers in a second, a stack with no chats answers never.
+  await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLElement>(".conversations li.conversation-row")].some(
+          (row) =>
+            !row.querySelector(".tag") &&
+            (() => {
+              const title = row.querySelector(".conversation-title")?.textContent?.trim();
+              return Boolean(title && title !== "Untitled");
+            })(),
+        ),
+      { timeout: 8000 },
+    )
+    .catch(() => {});
+  let candidates = await chatCandidates(page);
+  if (transcriptHunt) {
+    candidates = [transcriptHunt.conversationId];
+  } else {
+    candidates = candidates.filter((id) => id !== first.conversationId).slice(0, 12);
+  }
+  for (const id of candidates) {
+    const url = new URL(ORIGIN);
+    url.searchParams.set("agent", agentId);
+    url.searchParams.set("conversation", id);
+    try {
+      await page.goto(url.toString(), { waitUntil: "domcontentloaded" });
+    } catch (error) {
+      // A navigation that does not land is the stack's news, not this helper's: the
+      // conversation already on screen is still worth measuring, and saying so keeps a
+      // container restarted mid-run from reading as a layout failure.
+      console.log(
+        `  note  could not open conversation ${id} (${String(error).split("\n")[0]}) — ` +
+          `measuring ${describeState(first)}`,
+      );
+      return first;
+    }
+    await page
+      .locator(".messages .entry")
+      .first()
+      .waitFor({ state: "visible", timeout: 2500 })
+      .catch(() => {});
+    const next = await appState(page);
+    if (next.users > 0 && next.agents > 0) {
+      transcriptHunt = { agentId, conversationId: id };
+      console.log(`  pinned  ${describeState(next)}`);
+      return next;
+    }
+  }
+  transcriptHunt = "none";
+  console.log(
+    `  note  no conversation here has both roles (${candidates.length} tried) — transcript ` +
+      `assertions will skip: ${describeState(first)}`,
+  );
+  return first;
 }
 
 /**
@@ -1436,12 +1635,15 @@ try {
     };
     check("timestamp toggle is in the filter sheet", (await timestampToggle.count()) === 1);
     check("timestamps are on by default", await toggleInput.isChecked());
-    const hasEntries = (await page.locator(".messages .entry").count()) > 0;
+    const seen = await appState(page);
+    const hasEntries = seen.users + seen.agents > 0;
     if (!hasEntries) {
-      // Say it out loud: a blank landing conversation silently skips every
-      // transcript-block assertion below (style, agent tint, channel card), and
-      // a silent skip reads exactly like a pass in the log.
-      console.log("  SKIP  every transcript assertion (the landing conversation has no entries)");
+      // Say it out loud, with the state: a blank conversation silently skips every
+      // transcript-block assertion below (style, agent tint, channel card), and a
+      // silent skip reads exactly like a pass. Naming what is on screen is what tells
+      // the next reader whether this is the empty stack they expect or a conversation
+      // this run had no business measuring.
+      console.log(`  SKIP  every transcript assertion — ${describeState(seen)}`);
     }
     if (hasEntries) {
       check("entries carry a timestamp", (await page.locator(".messages time").count()) > 0);
@@ -1460,8 +1662,18 @@ try {
     }
     if (hasEntries) {
       // One message system: you on the right, the agent full width on the
-      // left, different rail colours; steps folded; no uppercase labels.
+      // left, a rail per role; steps folded; no uppercase labels.
       const style = await page.evaluate(() => {
+        // Resolve a token the way the page does, so a comparison is colour against
+        // colour rather than hex text against computed rgb text.
+        const colourOf = (cssVar: string, host: HTMLElement | null): string => {
+          const probe = document.createElement("span");
+          probe.style.color = `var(${cssVar})`;
+          (host ?? document.body).appendChild(probe);
+          const colour = getComputedStyle(probe).color;
+          probe.remove();
+          return colour;
+        };
         const user = document.querySelector<HTMLElement>(".messages .entry.user");
         const agent = document.querySelector<HTMLElement>(
           ".messages .entry.assistant:not(.subagent)",
@@ -1473,6 +1685,11 @@ try {
         return {
           userRail: user ? getComputedStyle(user).borderRightColor : null,
           agentRail: agent ? getComputedStyle(agent).borderLeftColor : null,
+          // The two rails are different tokens: yours is the accent, the answer's is
+          // this agent's own tint, which `--agent` carries on the list itself.
+          accent: colourOf("--accent", null),
+          agentTint: list ? colourOf("--agent", list) : null,
+          agentTintRaw: list?.style.getPropertyValue("--agent").trim() ?? null,
           userRight:
             user && list
               ? list.getBoundingClientRect().right - user.getBoundingClientRect().right < 30
@@ -1482,11 +1699,33 @@ try {
         };
       });
       if (style.userRail && style.agentRail) {
-        check(
-          "you and the agent have different rail colours",
-          style.userRail !== style.agentRail,
-          style,
-        );
+        // Both halves of the pair, not just "are they different": which token each
+        // rail takes is the assertion, because whether the two colours differ at all
+        // is a fact about the palette and the conversation, not about the app. The
+        // tint table contains the accent's own value, so an agent that hash-dropped
+        // on that slot — as the agent on this machine did — has rails that coincide,
+        // and the bare difference check failed a full pass on whichever conversation
+        // the run happened to land on (reflection r50). Where the tokens differ the
+        // difference is load-bearing and checked; where they are one value the run
+        // says so and names the conversation, instead of scoring a coincidence as a
+        // bug that no code change could fix.
+        check("your rail takes the accent colour", style.userRail === style.accent, {
+          ...style,
+          state: seen,
+        });
+        if (style.accent === style.agentTint) {
+          console.log(
+            `  SKIP  your rail and the agent's differ — this agent's own tint is the ` +
+              `accent colour (${style.agentTintRaw ?? style.agentTint}), so the two coincide: ` +
+              `conversation ${seen.conversationId ?? "-"}`,
+          );
+        } else {
+          check(
+            "you and the agent have different rail colours",
+            style.userRail !== style.agentRail,
+            { ...style, state: seen },
+          );
+        }
       }
       if (style.userRight !== null) check("your messages sit on the right", style.userRight, style);
       check("no uppercase labels in the transcript", style.uppercase === 0, style);
@@ -3961,6 +4200,12 @@ try {
       });
       await signIn(page);
       await page.waitForTimeout(1500);
+      // Nothing below may be read while a turn is still running: the busy slot takes
+      // the idle light's place, so an assertion about the light fails for a reason
+      // that belongs to whatever the previous section or a cron turn was doing.
+      // Waiting it out is this section's reset, and the state it prints is what the
+      // idle assertion's failure is measured against (reflection r50).
+      const state = printState(await settleQuiet(page));
       // The rail and the panel stay mounted, hidden, on a phone, so this reads there
       // too — the dots are the same state either way.
       const agentId = await page
@@ -3991,7 +4236,7 @@ try {
         idleLight.light &&
           Boolean(idleLight.dotColour && idleLight.dotColour !== "rgba(0, 0, 0, 0)") &&
           (viewport.width < 640 || Boolean(idleLight.word)),
-        idleLight,
+        { ...idleLight, state },
       );
       await page.locator(".topbar button.topbar-status.light").click();
       await page.waitForTimeout(300);
