@@ -158,6 +158,14 @@ case "${1:-}" in
     if [ -d "$DEV_FLOW_DATA" ] && docker image inspect "lettuce-bff:$BFF_IMAGE_TAG" >/dev/null 2>&1; then
       docker run --rm -v "$DEV_FLOW_DATA:/d" --entrypoint sh "lettuce-bff:$BFF_IMAGE_TAG" -c 'rm -rf /d/* /d/.[!.]* 2>/dev/null; true'
     fi
+    # A container started under a profile the current env does not enable — a
+    # channels flow's `telegram` gateway — is invisible to `compose down`: not an
+    # orphan, merely disabled, and it survives the teardown (`flow verify`'s
+    # bring-down would leave it polling). Remove the project's whole container set
+    # by its own label first; the non-empty `DEV_FLOW_SUFFIX` enforced above is what
+    # keeps this scoped to the instance and never the machine's `lettuce` project.
+    docker ps -aq --filter "label=com.docker.compose.project=lettuce$DEV_FLOW_SUFFIX" \
+      | xargs -r docker rm -f >/dev/null 2>&1 || true
     # -t 5: compose.yml gives bff a 10-minute stop_grace_period for the prod turn
     # drain; a review instance has no turn to protect, and waiting it left this
     # instance Up (unhealthy) with the only sanctioned recovery a full redeploy.
