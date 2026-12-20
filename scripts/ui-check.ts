@@ -734,9 +734,9 @@ if (SEED) {
     const seeded = await seedStack({ origin: ORIGIN });
     console.log(
       seeded.alreadySeeded
-        ? `seed: nothing to do — ${ORIGIN} already has an agent and a conversation`
+        ? `seed: nothing to do — ${ORIGIN} already has an agent and conversations`
         : `seed: agent ${seeded.agentId}${seeded.agentCreated ? " created" : ""}, ` +
-            `conversation ${seeded.conversationCreated ? `created (${seeded.conversationId})` : "already there"}`,
+            `${seeded.conversationsCreated} conversation(s) created`,
     );
   } catch (error) {
     // A seed that cannot reach the stack means the suite would measure nothing
