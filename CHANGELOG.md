@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Fixed
+- **`bun run sync-upstream` finds the one letta-code checkout from anywhere.** Run from a flow worktree it no longer clones a second multi-hundred-MB copy of upstream under `.dev-flow/`; the default sibling follows the repo, and a path under `.dev-flow/` is refused outright. `scripts/sync-upstream.sh --report v<x.y.z>` is a new read-only mode: the moved watched files and the two version lines, with nothing fetched or applied — the plan-stage count no longer needs hand-parsed watch lists.
+
 ## [v0.65.3-letta_0.34.108] - 2026-12-19
 
 ### Added
