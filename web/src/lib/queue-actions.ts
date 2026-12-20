@@ -21,7 +21,9 @@ export interface QueuedItem {
   clientMessageId: string;
   /** `user` | `cron` | `task_notification` | `subagent` | `system` | `channel`. */
   source: string;
-  /** Parked by abort_message/Esc; needs resume_queue or a new message to drain. */
+  /** Parked by abort_message/Esc; needs resume_queue or a new message to drain.
+   *  Since letta-code 0.34.110 a `task_notification` item can carry this too —
+   *  upstream's abort now pauses task notifications as well as user messages. */
   paused: boolean;
 }
 
@@ -108,9 +110,11 @@ export interface ForceSendPlan {
  * target first. The others keep their relative order behind it.
  *
  * System-originated items (cron prompts, task notifications) are never
- * touched: they are never paused, they drain first anyway, and resending one
- * as a user message would misrepresent it. A force-send cannot jump ahead of
- * one; that is why only user items offer the action.
+ * touched: they drain first anyway, and resending one as a user message
+ * would misrepresent it. A force-send cannot jump ahead of one; that is why
+ * only user items offer the action. Since 0.34.110 an abort can park a
+ * task-notification item (`paused: true`), but that does not change what
+ * force-send may touch.
  *
  * Returns null when there is nothing to do.
  */
