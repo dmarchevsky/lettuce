@@ -187,6 +187,10 @@ export function reviewCatalog(versionText: string, catalogText: string): string[
   const version = versionText.trim();
   // A malformed VERSION is already an error above; do not pile on.
   if (!VERSION_RE.test(version)) return [];
+  if (!catalogText)
+    return [
+      "web/design-system/catalog.html is missing — if it moved, update this check and the docs that name it; if it went by mistake, restore it and regenerate: bun run design-catalog",
+    ];
   if (catalogText.includes(version)) return [];
   return [
     `web/design-system/catalog.html does not print VERSION ${version} — its About specimen shows the release it was last generated against. Regenerate it in the release-prep commit: bun run design-catalog`,
@@ -285,7 +289,8 @@ if (import.meta.main) {
     console.error(`  FAIL  ${error}`);
     failures += 1;
   }
-  if (catalogErrors.length === 0)
+  // With a malformed VERSION nothing here is trustworthy; reviewReleaseState says so.
+  if (catalogErrors.length === 0 && VERSION_RE.test(versionText.trim()))
     console.log(`  PASS  web/design-system/catalog.html prints ${versionText.trim()}`);
 
   if (process.argv.includes("--pr")) {

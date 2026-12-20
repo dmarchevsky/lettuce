@@ -31,9 +31,8 @@ export function compare(a: string, b: string): number {
 
 /** A calendar-date tag with an optional build suffix: `2026.12.6-410179429`, `2026-12-06`. */
 export function isDatedTag(tag: string): boolean {
-  return /^\d{4}[.\-]\d{1,2}[.\-]\d{1,2}(?:[-_.].*)?$/.test(tag.replace(/^v/, ""));
+  return /^\d{4}[.-]\d{1,2}[.-]\d{1,2}(?:[-_.].*)?$/.test(tag.replace(/^v/, ""));
 }
-
 export interface DockerTag {
   name: string;
   /** Unix ms from Docker Hub's `last_updated`; an answer without one counts as 0. */
@@ -41,16 +40,18 @@ export interface DockerTag {
 }
 
 /**
- * The release tags (no `latest`, no `lts`, no strays) newest-first. When the newest one
- * is a calendar date the whole set ranks by publish time, because a sha suffix is not
- * an order; otherwise by version, because a rebuild of an older version — which a
- * backport does — would otherwise jump the queue in `last_updated` order.
+ * The release tags (no `latest`, no `lts`, no strays) newest-first. The strategy comes
+ * from the set, not from the input order: an image whose every release tag is a
+ * calendar date (SearXNG) ranks by publish time, because a sha suffix is not an order;
+ * everything else ranks by version, because a rebuild of an older version — which a
+ * backport does — would otherwise jump the queue in `last_updated` order. (Dashed
+ * dates like `2026-12-06` satisfy `isDatedTag` for the pin side of `isBehind`, but
+ * `isSemverish` admits only dotted dates into the ranking itself.)
  */
 export function rankDockerTags(tags: DockerTag[]): string[] {
   const releases = tags.filter((t) => t.name !== "latest" && isSemverish(t.name));
   if (releases.length === 0) return [];
-  const [first] = releases;
-  if (first !== undefined && isDatedTag(first.name))
+  if (releases.every((t) => isDatedTag(t.name)))
     return [...releases]
       .sort((a, b) => b.lastUpdated - a.lastUpdated || compare(b.name, a.name))
       .map((t) => t.name);

@@ -29,14 +29,15 @@ test("same-day builds rank by last_updated, not by the number in the sha suffix"
   expect(rankDockerTags(sameDay)).toEqual(["2026.12.6-a1b2c3d4e", "2026.12.6-410179429"]);
 });
 
-test("a dated image ranks by publish time across days too", () => {
-  // Recorded shape of the searxng/searxng answer, newest published first.
+test("a dated image ranks by publish time across days, in any input order", () => {
+  // The recorded searxng/searxng rows, deliberately given oldest-first: the strategy
+  // comes from the tag set, not from the order Docker Hub happened to answer in.
   const tags = [
-    { name: "latest", lastUpdated: ms("2026-12-19T15:41:38Z") },
-    { name: "2026.12.19-d32e8c0b9", lastUpdated: ms("2026-12-19T15:41:36Z") },
-    { name: "2026.12.19-5dededd83", lastUpdated: ms("2026-12-19T15:38:19Z") },
-    { name: "2026.12.18-d370bd309", lastUpdated: ms("2026-12-18T18:24:33Z") },
     { name: "2026.12.12-24d2ed53d", lastUpdated: ms("2026-12-12T12:37:09Z") },
+    { name: "2026.12.18-d370bd309", lastUpdated: ms("2026-12-18T18:24:33Z") },
+    { name: "2026.12.19-5dededd83", lastUpdated: ms("2026-12-19T15:38:19Z") },
+    { name: "2026.12.19-d32e8c0b9", lastUpdated: ms("2026-12-19T15:41:36Z") },
+    { name: "latest", lastUpdated: ms("2026-12-19T15:41:38Z") },
   ];
   expect(rankDockerTags(tags)[0]).toBe("2026.12.19-d32e8c0b9");
   expect(rankDockerTags(tags)).toContain("2026.12.18-d370bd309");

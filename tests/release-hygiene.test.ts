@@ -118,7 +118,8 @@ test("the catalog must print the release VERSION names", () => {
   expect(reviewCatalog(tag, "<p>lettuce v1.2.2-letta_0.34.1</p>").join(" ")).toContain(
     "bun run design-catalog",
   );
-  expect(reviewCatalog(tag, "").join(" ")).toContain("bun run design-catalog");
+  // A missing catalog is a different fault than a stale one, and says so.
+  expect(reviewCatalog(tag, "").join(" ")).toContain("is missing");
   // A malformed VERSION is reported once, by reviewReleaseState.
   expect(reviewCatalog("0.6.1", "anything")).toEqual([]);
 });
