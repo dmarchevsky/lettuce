@@ -199,14 +199,19 @@ async function appState(page: Page): Promise<AppState> {
     } catch {
       selection = {};
     }
-    const status = document.querySelector(".topbar .topbar-status");
+    // `.topbar-status` is a class three different components can wear — the busy
+    // slot, the link light, and under `SIGNIN=none` an auth pill that says nothing
+    // about turns — and the first one in the header wins a bare selector. The
+    // classes are what mean a turn, so the state is read from them.
+    const busy = document.querySelector(".topbar .topbar-status.busy") !== null;
+    const light = document.querySelector(".topbar .topbar-status.light") !== null;
     return {
       agentId: selection.agentId ?? null,
       conversationId: selection.conversationId ?? null,
       users: document.querySelectorAll(".messages .entry.user").length,
       agents: document.querySelectorAll(".messages .entry.assistant:not(.subagent)").length,
       responding: document.querySelectorAll(".responding").length,
-      link: status?.classList.contains("busy") ? "busy" : status ? "idle" : null,
+      link: busy ? "busy" : light ? "idle" : null,
     };
   });
 }
@@ -355,10 +360,25 @@ async function pinTranscript(page: Page): Promise<AppState> {
       return next;
     }
   }
+  if (candidates.length === 0) {
+    // Nothing to hunt. A brand-new instance has no conversations yet, so its
+    // transcript assertions have nothing to measure and a skip is the truth. Not
+    // cached, because a list that has not arrived over the socket yet looks the same
+    // from here, and a later section may see the chats.
+    console.log(
+      `  note  this stack lists no conversation to measure — transcript assertions will ` +
+        `skip: ${describeState(first)}`,
+    );
+    return first;
+  }
+  // The list named conversations and not one of them can carry a transcript assertion.
+  // That is a failure and not a skip: green while measuring nothing is the mistake
+  // this suite is not allowed to make, whichever half of it causes it.
   transcriptHunt = "none";
-  console.log(
-    `  note  no conversation here has both roles (${candidates.length} tried) — transcript ` +
-      `assertions will skip: ${describeState(first)}`,
+  check(
+    `a conversation with both roles is measurable (${candidates.length} titled, none had them)`,
+    false,
+    describeState(first),
   );
   return first;
 }
@@ -902,9 +922,9 @@ async function cornerIsClear(page: Page): Promise<Record<string, unknown>> {
   });
 }
 
-// `--list` is the discovery half of `--section`: a failing assertion name from a
-// previous run is a substring of exactly one of these, and nothing else in the
-// output says which.
+// `--list` is the discovery half of `--section`: the prefix a failing assertion
+// prints (`Phone …`, `Activity indicators …`) is the name of exactly one of these
+// lines, and nothing else in the output says which.
 if (LIST) {
   for (const title of SECTION_TITLES) console.log(title);
   process.exit(0);
@@ -1713,10 +1733,17 @@ try {
           ...style,
           state: seen,
         });
+        // The agent's half of the pair, asserted by token rather than by difference, so
+        // a rail that lost its colour fails on every stack — including the one where
+        // the coincidence below makes the difference check impossible to run.
+        check("the agent's rail takes the agent's own tint", style.agentRail === style.agentTint, {
+          ...style,
+          state: seen,
+        });
         if (style.accent === style.agentTint) {
           console.log(
             `  SKIP  your rail and the agent's differ — this agent's own tint is the ` +
-              `accent colour (${style.agentTintRaw ?? style.agentTint}), so the two coincide: ` +
+              `accent colour (${style.agentTintRaw || style.agentTint}), so the two coincide: ` +
               `conversation ${seen.conversationId ?? "-"}`,
           );
         } else {
@@ -5582,7 +5609,7 @@ try {
     const runsFeatures = await readFeatures(page);
     if (!featureOn(runsFeatures, "pi")) {
       // Named out loud, and named as a skip: whoever asked for this section by
-      // `--section pi` must learn that the token — not a passing suite — is why
+      // `--section "remote pi runs"` must learn that the token — not a passing suite — is why
       // nothing was measured. Silence here reads as "nothing to report".
       console.log(
         `  SKIP  the pi token is off${

@@ -133,7 +133,7 @@ describe("parseArgs", () => {
     expect(args.positional).toBe("");
   });
 
-  test("--section takes a comma list, lowercased for substring matching", () => {
+  test("--section takes a comma list, lowercased for whole-title matching", () => {
     const args = parseArgs(["--section", "Phone, Settings deep"]);
     expect(args.sections).toEqual(["phone", "settings deep"]);
   });
@@ -149,7 +149,7 @@ describe("parseArgs", () => {
   });
 
   test("--fixture keeps its path verbatim and never becomes the positional", () => {
-    // `--section` and `--shot` lowercase their value for substring matching; a path
+    // `--section` and `--shot` lowercase their value for whole-title matching; a path
     // is case-bearing, and a fixture that lands in `positional` becomes an output
     // directory (or a shot name) instead of data.
     const args = parseArgs(["--fixture", "/tmp/Fixtures/Memory Tree.json"]);
