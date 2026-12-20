@@ -289,6 +289,61 @@ describe("deriveWorking", () => {
     expect(snap?.object).toBe("docker compose build");
   });
 
+  test("a tool call arriving as approval_request is still a tool", () => {
+    // The live wire shape: upstream sends every tool call as
+    // `approval_request_message`, whether or not it needed approving. A grammar
+    // that only knows the history kind `tool_call` is blind to the running
+    // tool on a live turn — the exact miss behind "Thinking" during tool calls.
+    const snap = deriveWorking({
+      ...base,
+      entries: [
+        entry({
+          kind: "approval_request",
+          toolName: "Bash",
+          toolCallId: "toolu_9",
+          toolArgs: JSON.stringify({ command: "sleep 5" }),
+        }),
+      ],
+      queue: [],
+    });
+    expect(snap?.state).toBe("tool");
+    expect(snap?.verb).toBe("Run");
+    expect(snap?.object).toBe("sleep 5");
+  });
+
+  test("a stale streaming flag on an older entry does not claim the phase", () => {
+    // Mid-turn, a streamed entry keeps its `streaming` flag until the turn
+    // settles; only the NEWEST entry says what is happening now. A settled
+    // tool return after a reasoning block must read as the wait for the next
+    // step, not as the reasoning block still thinking.
+    const snap = deriveWorking({
+      ...base,
+      entries: [
+        entry({ kind: "reasoning", streaming: true, text: "plan the call" }),
+        entry({ kind: "tool_return", toolCallId: "toolu_9", text: "done" }),
+      ],
+      queue: [],
+    });
+    expect(snap?.state).toBe("waiting-model");
+    // And while that same stale reasoning flag sits under a running tool, the
+    // tool wins — the newest entry decides, and "Thinking" may not claim a turn
+    // that is busy in Bash.
+    const withTool = deriveWorking({
+      ...base,
+      entries: [
+        entry({ kind: "reasoning", streaming: true, text: "plan the call" }),
+        entry({
+          kind: "approval_request",
+          toolName: "Bash",
+          toolCallId: "toolu_9",
+          toolArgs: JSON.stringify({ command: "make" }),
+        }),
+      ],
+      queue: [],
+    });
+    expect(withTool?.state).toBe("tool");
+  });
+
   test("subagent tool calls are not this turn's activity", () => {
     const snap = deriveWorking({
       ...base,

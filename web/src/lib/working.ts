@@ -114,10 +114,13 @@ export const STALL_AFTER_MS = 300_000;
 export const STALL_PROBE_AFTER_MS = 60_000;
 
 /**
- * The in-flight main-agent tool call: a `tool_call` whose return has not
- * arrived. Returns share the id `return:<tool_call_id>` (`lib/messages.ts`),
- * and subagent steps share the conversation's frames, so `subagentId` entries
- * are not this turn's own work.
+ * The in-flight main-agent tool call: a tool call whose return has not arrived.
+ * Upstream sends every tool call as `approval_request_message`, whether or not
+ * it needed approving (`lib/messages.ts`, KIND_LABEL), so the live wire shape
+ * is the `approval_request` kind; `tool_call` stays for history and older
+ * shapes. Returns share the id `return:<tool_call_id>`, and subagent steps
+ * share the conversation's frames, so `subagentId` entries are not this turn's
+ * own work.
  */
 function inFlightTool(entries: readonly TranscriptEntry[]): TranscriptEntry | null {
   const returned = new Set<string>();
@@ -126,21 +129,32 @@ function inFlightTool(entries: readonly TranscriptEntry[]): TranscriptEntry | nu
   }
   let pending: TranscriptEntry | null = null;
   for (const entry of entries) {
-    if (entry.kind !== "tool_call" || entry.subagentId) continue;
+    if (entry.kind !== "tool_call" && entry.kind !== "approval_request") continue;
+    if (entry.subagentId) continue;
     if (entry.toolCallId && returned.has(entry.toolCallId)) continue;
     pending = entry;
   }
   return pending;
 }
 
+/**
+ * What the newest main-agent message is doing right now, or null. Only the
+ * newest entry may say "now": a mid-turn entry keeps its `streaming` flag until
+ * `settleStreaming` ends the turn, so an earlier reasoning block still holds it
+ * while the agent is deep in a tool — reading any streaming entry claimed
+ * "Thinking" over a running Bash call (what the operator caught on the
+ * review instance).
+ */
 function streamingText(entries: readonly TranscriptEntry[]): "assistant" | "reasoning" | null {
-  let kind: "assistant" | "reasoning" | null = null;
-  for (const entry of entries) {
-    if (!entry.streaming || entry.subagentId) continue;
-    if (entry.kind === "assistant") kind = "assistant";
-    else if (entry.kind === "reasoning") kind = kind === "assistant" ? kind : "reasoning";
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry || entry.subagentId) continue;
+    if (!entry.streaming) return null;
+    if (entry.kind === "assistant") return "assistant";
+    if (entry.kind === "reasoning") return "reasoning";
+    return null; // the newest message is a tool or a return: not word-streaming
   }
-  return kind;
+  return null;
 }
 
 /** The tool family glyphs; everything else the transcript already draws with. */
