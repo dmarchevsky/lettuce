@@ -13,7 +13,11 @@
  *   2. one agent, created with `create_agent` over the BFF's own browser
  *      WebSocket (the BFF has no create-agent HTTP route; the socket does);
  *   3. two conversations for that agent, created with `conversation_create` —
- *      the sidebar's menu section needs an inactive row beside the active one.
+ *      the sidebar's menu section needs an inactive row beside the active one;
+ *   4. one provider, POSTed to `/api/providers` with an explicit model list —
+ *      the model sheet groups by provider and Providers & models lists them;
+ *      no live endpoint is needed (the models ride in the body; nothing here
+ *      probes the URL).
  *
  * Idempotent: existing agents are reused, and existing conversations on the
  * agent are counted, not duplicated. A fixture agent is named `ui-check` and a
@@ -31,17 +35,21 @@
  * ```
  */
 import { openFrameTap } from "./frame-tap.ts";
+import { devSignIn } from "./harness.ts";
 
 /** The name a fixture agent gets when this script creates one. */
 export const FIXTURE_AGENT_NAME = "ui-check";
 /** The summary a fixture conversation gets, its counterpart of `fixture:` pi runs. */
 export const FIXTURE_CONVERSATION_NAME = "ui-check seed";
+/** The provider the model sheet groups by; local type, so no key is wanted. */
+export const FIXTURE_PROVIDER_NAME = "ui-check seed";
 
 export interface StackSeedResult {
   agentId: string;
   agentCreated: boolean;
   conversationId: string | null;
   conversationsCreated: number;
+  providerCreated: boolean;
   /** True when the stack already had everything and nothing was made. */
   alreadySeeded: boolean;
 }
@@ -129,21 +137,50 @@ async function ensureConversations(
   return { conversationId: last, created: Math.max(0, SEED_CONVERSATIONS - existing) };
 }
 
+/** A provider with two listed models — enough for the model sheet to group by. */
+async function ensureProvider(origin: string): Promise<boolean> {
+  const cookie = await devSignIn(origin);
+  const listed = (await (
+    await fetch(`${origin}/api/providers`, { headers: { cookie } })
+  ).json()) as { providers?: { name?: string }[] };
+  if ((listed.providers ?? []).some((p) => p.name === FIXTURE_PROVIDER_NAME)) return false;
+  const response = await fetch(`${origin}/api/providers`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({
+      name: FIXTURE_PROVIDER_NAME,
+      type: "llama-cpp",
+      baseUrl: "http://host.docker.internal:4096/v1",
+      models: ["model-a", "model-b"],
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(
+      `provider seed refused (HTTP ${response.status}): ${(await response.text()).slice(0, 200)}`,
+    );
+  }
+  return true;
+}
+
 export async function seedStack(opts: { origin: string }): Promise<StackSeedResult> {
   const tap = await openFrameTap({ origin: opts.origin });
+  let agent: { agentId: string; created: boolean };
+  let conversation: { conversationId: string | null; created: number };
   try {
-    const agent = await ensureAgent(tap);
-    const conversation = await ensureConversations(tap, agent.agentId);
-    return {
-      agentId: agent.agentId,
-      agentCreated: agent.created,
-      conversationId: conversation.conversationId,
-      conversationsCreated: conversation.created,
-      alreadySeeded: !agent.created && conversation.created === 0,
-    };
+    agent = await ensureAgent(tap);
+    conversation = await ensureConversations(tap, agent.agentId);
   } finally {
     tap.close();
   }
+  const providerCreated = await ensureProvider(opts.origin);
+  return {
+    agentId: agent.agentId,
+    agentCreated: agent.created,
+    conversationId: conversation.conversationId,
+    conversationsCreated: conversation.created,
+    providerCreated,
+    alreadySeeded: !agent.created && conversation.created === 0 && !providerCreated,
+  };
 }
 
 if (import.meta.main) {
@@ -156,9 +193,10 @@ if (import.meta.main) {
     const r = await seedStack({ origin });
     console.log(
       r.alreadySeeded
-        ? `${origin} already has an agent and its conversations — nothing to seed`
+        ? `${origin} already has an agent, its conversations and its fixture provider — nothing to seed`
         : `seeded ${origin}: agent ${r.agentId}${r.agentCreated ? " (created)" : ""}` +
-            ` + ${r.conversationsCreated} conversation(s)`,
+            ` + ${r.conversationsCreated} conversation(s)` +
+            `${r.providerCreated ? " + provider" : ""}`,
     );
   } catch (error) {
     console.error(`✗ seed failed: ${error instanceof Error ? error.message : error}`);
