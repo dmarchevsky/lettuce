@@ -21,9 +21,14 @@
  *
  * Usage: bun run ui-check [bffOrigin] [options]
  *
- *   --section <names>  Run only the sections whose title matches — comma-separated,
- *                      case-insensitive substring. `--list` prints them. Chasing
- *                      one assertion used to cost a full suite run per attempt.
+ *   --section <names>  Run only the sections whose TITLE you name — comma-separated,
+ *                      case-insensitive. A needle is a whole title
+ *                      (`Activity indicators`) or the name before its viewport
+ *                      parenthetical (`Phone`, `Skill reader`). A word inside a
+ *                      title matches nothing, and a filter that matched nothing
+ *                      fails the run where it stands — it used to go green. `--list`
+ *                      prints the titles. Chasing one assertion used to cost a full
+ *                      suite run per attempt.
  *   --list             Print the section titles and exit.
  *   --allow-stale-build  Measure a build that is not this checkout's, loudly.
  */
@@ -38,6 +43,7 @@ import {
   requireServedBuild,
   signInPage,
 } from "./harness.ts";
+import { matchedSections, sectionTitles, unmatchedFilters } from "./lib/ui-sections.ts";
 import {
   expectClean,
   expectNetworkNoise,
@@ -101,37 +107,24 @@ async function go(title: string): Promise<boolean> {
 }
 
 /**
- * The section titles, in the order the suite walks them.
- *
- * Hand-kept beside the call sites, because `--list` must answer without launching a
- * browser. The cost of hand-keeping it is checked rather than trusted: the verdict
- * compares this list against what actually ran, so a renamed section fails the next
- * run instead of turning `--section` into a filter that silently matches nothing.
+ * The section titles, in the order the suite walks them. `lib/ui-sections.ts` says
+ * why the list is hand-kept and what catches it drifting.
  */
-const SECTION_TITLES = [
-  `Phone (${PHONE.width}px)`,
-  `Desktop (${DESKTOP.width}px)`,
-  "Activity indicators",
-  "Context gauge",
-  "Enter on a touch device",
-  "Settings deep link",
-  "About update row",
-  "Image generation settings",
-  "Providers & models",
-  "Memory link graph",
-  "Form controls share one height",
-  "Tasks pane bar holds verbs",
-  "Sidebar conversation menu",
-  "Delete conversation",
-  "Agent model sheet",
-  "Remote pi runs (seeded)",
-  `Skill reader (${PHONE.width} and ${DESKTOP.width})`,
-];
+const SECTION_TITLES = sectionTitles(PHONE.width, DESKTOP.width);
+
+/**
+ * What this run measures: every title, or only the ones `--section` named.
+ *
+ * Whole titles only, for the reason in `lib/ui-sections.ts`: the substring this
+ * used to be let `--section settings` pick the two titles that happen to contain
+ * the word, skip the fourteen bodies the plan step meant, and end green. A needle
+ * that names no section is refused before a browser launches, so the only way a
+ * filtered run goes green is by measuring what it was asked to measure.
+ */
+const SELECTED = new Set(matchedSections(SECTION_FILTERS, SECTION_TITLES));
 
 function selected(title: string): boolean {
-  if (SECTION_FILTERS.length === 0) return true;
-  const lower = title.toLowerCase();
-  return SECTION_FILTERS.some((needle) => lower.includes(needle));
+  return SELECTED.has(title);
 }
 
 /**
@@ -716,6 +709,25 @@ async function cornerIsClear(page: Page): Promise<Record<string, unknown>> {
 if (LIST) {
   for (const title of SECTION_TITLES) console.log(title);
   process.exit(0);
+}
+
+// Refuse a filter that names no section, here rather than at the verdict: the run
+// that `--section settings` once was scored every section `SKIP  not selected by
+// --section` and printed green, because a skip and a pass look the same from the
+// bottom of a log (reflection r133). A filter is an instruction about what to
+// measure, so an instruction nothing matches is the failure, and it costs no browser
+// to find out.
+const stray = unmatchedFilters(SECTION_FILTERS, SECTION_TITLES);
+if (stray.length > 0) {
+  console.error(
+    `✗ --section ${stray.join(",")} names no section. Sections are:\n` +
+      SECTION_TITLES.map((title) => `   - ${title}`).join("\n") +
+      "\n  Name a whole title, or the part before its (viewport).",
+  );
+  process.exit(1);
+}
+if (SECTION_FILTERS.length > 0) {
+  console.log(`sections measured: ${[...SELECTED].join(", ")}`);
 }
 
 mkdirSync(OUT_DIR, { recursive: true });
@@ -5545,6 +5557,14 @@ console.log(
     ? `\n✓ ui-check passed — screenshots in ${OUT_DIR}`
     : `\n✗ ui-check FAILED (${failures}) — screenshots in ${OUT_DIR}`,
 );
+if (SECTION_FILTERS.length > 0) {
+  // Say what the green covers. A filtered run's verdict is not a statement about
+  // the suite, and the line that says so is cheaper than the confusion of a plan
+  // step that recorded `--section settings` as proof of the Settings bodies.
+  console.log(
+    `  measured ${ranCount} of ${SECTION_TITLES.length} sections: ${[...SELECTED].join(", ")}`,
+  );
+}
 if (failures > 0) {
   // The names, gathered as they happened. A wall of PASS lines ends in a verdict
   // that says how many failed and nothing about which, and re-running the whole
@@ -5554,8 +5574,9 @@ if (failures > 0) {
   for (const label of failed) console.log(`   - ${label}`);
 }
 if (SECTION_FILTERS.length > 0 && ranCount === 0) {
-  // A filter that matches nothing is the one way this suite can go green while
-  // measuring nothing, which is worse than the red it replaced.
+  // Unreachable today — a filter that names no section is refused before the browser
+  // launches. It stays because it is the one way this suite could go green while
+  // measuring nothing, and the check costs nothing to keep.
   console.error(
     `\n✗ --section ${SECTION_FILTERS.join(",")} selected nothing. Sections are:\n` +
       seenTitles.map((title) => `   - ${title}`).join("\n"),
