@@ -6,14 +6,18 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
+- **`bun run ui-check` says what it measured.** `--section` names a whole title now — a word inside one matches nothing, and a filter that matches nothing fails where it stands instead of printing green over two unrelated sections. And a section no longer inherits the state the one before left: it waits the stack back to quiet, opens a conversation that really holds your message and the agent's answer, and prints the agent, conversation and message counts it is measuring, so a failure says whether the app broke or the machine was busy.
+
+## [v0.65.4-letta_0.34.110] - 2026-12-20
+
 ### Changed
 - **A Google fixture bump is one command now.** `bun scripts/record-google-fixtures.ts` builds the pinned sidecar, records both `tools/list` levels and rewrites the JSONs — the hand-assembled recipe is gone. And host Python diagnostics no longer report the sidecar's image-only imports as blockers.
 - **A GitHub watch now says when it cannot run.** Settings → About marks the GitHub CLI row `… · not signed in` on a machine whose app-server container nobody signed `gh` into, and the README and configuration docs name the one-time sign-in as the fix. Beside it: the flow guards' compose exemptions are keyed on the exec'd command itself now (a comment or path can no longer talk a lifecycle stop past its confirm), and a malformed reply in the persistence smoke suite fails its own check instead of stopping the run.
 - **The dev-flow playbook folded in 19 repeated lessons.** flow-verify step names and coverage, worker-brief timeouts, scratch-probe and revert safety, the release tail for non-`bff` image moves, and a guard on printing the review password are stated rules now.
 - **The release gates stopped biting their own flows.** A design catalog that still prints an old version now fails the checks naming the command that regenerates it; a dated Docker pin is judged by when it was published, not by its build suffix; and an unversioned change can file its changelog line under `bump:none` without a warning.
-- **`bun run ui-check` says what it measured.** `--section` names a whole title now — a word inside one matches nothing, and a filter that matches nothing fails where it stands instead of printing green over two unrelated sections. And a section no longer inherits the state the one before left: it waits the stack back to quiet, opens a conversation that really holds your message and the agent's answer, and prints the agent, conversation and message counts it is measuring, so a failure says whether the app broke or the machine was busy.
 
 ### Fixed
+- **letta-code 0.34.110: Stop now parks a waiting queue.** A stop with work queued pauses it (subagent task notifications included) instead of letting it run; a new message drains it.
 - **`bun run sync-upstream` finds the one letta-code checkout from anywhere.** Run from a flow worktree it no longer clones a second multi-hundred-MB copy of upstream under `.dev-flow/`; the default sibling follows the repo, and a path under `.dev-flow/` is refused outright. `scripts/sync-upstream.sh --report v<x.y.z>` is a new read-only mode: the moved watched files and the two version lines, with nothing fetched or applied — the plan-stage count no longer needs hand-parsed watch lists.
 
 ## [v0.65.3-letta_0.34.108] - 2026-12-19

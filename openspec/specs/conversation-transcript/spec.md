@@ -175,8 +175,7 @@ accumulated in one browser's local storage.
 
 ### Requirement: Stop says what it cannot do
 
-Pressing Stop SHALL report honestly that a local generation cannot be cancelled mid-flight, and the app
-SHALL correlate the abort so a press with nothing to stop is visible rather than silent.
+Pressing Stop SHALL report honestly that a local generation cannot be cancelled mid-flight, and the app SHALL correlate the abort so a press with nothing to stop is visible rather than silent. Since 0.34.110 an abort with no current turn and no pending approval pauses queued items (subagent task notifications included) instead of no-opping; the app SHALL surface that parked queue state.
 
 #### Scenario: Stop during prefill
 
@@ -189,6 +188,12 @@ SHALL correlate the abort so a press with nothing to stop is visible rather than
 - **WHEN** Stop is pressed and the app-server answers that there is no active turn or pending approval
 - **THEN** the UI shows `Nothing to stop — the agent is not running.` and clears its "processing" state
   instead of waiting for frames that will never come
+
+#### Scenario: Stop with only queued work since 0.34.110
+
+- **WHEN** the operator presses Stop with no turn running and queue items still waiting
+- **THEN** the queue is paused and its chip shows the parked items
+- **AND** the transcript does not claim `Nothing to stop — the agent is not running.`
 
 ### Requirement: A turn notification settles before it arrives, and is dropped while the user watches
 
