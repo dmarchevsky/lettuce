@@ -153,12 +153,21 @@ async function seedProvider(): Promise<string | null> {
   const probeUrl = `${hostForm(containerUrl).replace(/\/$/, "")}/models`;
   const served = await fetch(probeUrl, { signal: AbortSignal.timeout(5000) })
     .then((r) => (r.ok ? r.json() : null))
-    .then((body) =>
-      (Array.isArray(body?.data) ? body.data : [])
-        .map((m: { id?: unknown }) => (typeof m.id === "string" ? m.id : ""))
-        // A handle is `<prefix>/<model>`, so a served id carrying `/` cannot be a handle.
-        .filter((id: string) => id !== "" && !id.includes("/")),
-    )
+    .then((body) => {
+      // Endpoints differ in their answer shape; the BFF's own registry accepts
+      // `data` or `models` (bff/src/providers/registry.ts), and so does this probe.
+      const raw = Array.isArray(body?.data)
+        ? body.data
+        : Array.isArray(body?.models)
+          ? body.models
+          : [];
+      return (
+        raw
+          .map((m: { id?: unknown }) => (typeof m.id === "string" ? m.id : ""))
+          // A handle is `<prefix>/<model>`, so a served id carrying `/` cannot be a handle.
+          .filter((id: string) => id !== "" && !id.includes("/"))
+      );
+    })
     .catch(() => null);
   if (!served || served.length === 0) {
     console.log(`  no model endpoint answers at ${probeUrl} — seeding without a provider`);
@@ -238,7 +247,15 @@ async function seedAgent(modelHandle: string | null): Promise<void> {
   }
 }
 
-const modelHandle = await seedProvider();
+// A provider the seed cannot register is a soft failure by contract — but that
+// includes the throwing paths (ECONNREFUSED, the timeout abort), not just the
+// non-OK responses handled inside.
+const modelHandle = await seedProvider().catch((error) => {
+  console.log(
+    `  provider seeding failed outright — seeding an agent anyway: ${error instanceof Error ? error.message : error}`,
+  );
+  return null;
+});
 try {
   await seedAgent(modelHandle);
 } catch (error) {

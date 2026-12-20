@@ -27,21 +27,30 @@ instance_port_collisions() {
 }
 
 channel_accounts_present() {
-  local data=$1 channel file
+  local data=$1 channel file rc
   for channel in telegram slack whatsapp; do
     file="$data/letta-home/channels/$channel/accounts.json"
     [ -f "$file" ] || continue
     # The file is upstream's (`bff/src/channels/state.ts`): `{"accounts":[…]}`.
-    # An unparseable file counts as present — refusing is the safe side of a guess.
-    if bun -e '
-      const text = require("node:fs").readFileSync(process.argv[1], "utf8");
+    # Anything other than a clean "no accounts" answer counts as present —
+    # refusing is the safe side of a guess, for a corrupt file and for a missing
+    # or failing bun (exit 127 and friends) alike.
+    rc=0
+    bun -e '
       let accounts;
-      try { accounts = JSON.parse(text)?.accounts; } catch { process.exit(0); }
+      try {
+        accounts = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))?.accounts;
+      } catch { process.exit(0); }
       process.exit(Array.isArray(accounts) && accounts.length > 0 ? 0 : 1);
-    ' "$file" 2>/dev/null; then
-      echo "$file"
-      return 0
-    fi
+    ' "$file" 2>/dev/null || rc=$?
+    case $rc in
+      0) echo "$file"; return 0 ;;
+      1) ;;
+      *)
+        echo "$file (could not be read: bun exited $rc)"
+        return 0
+        ;;
+    esac
   done
   return 1
 }

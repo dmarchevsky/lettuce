@@ -61,29 +61,41 @@ fi
 export AGENT_APP_PORTS=${block%% *}
 export AGENT_APPS_HOST_PORTS=${block##* }
 . "$(dirname "${BASH_SOURCE[0]}")/review-instance-checks.sh"
-# the machine's everyday profiles (or REVIEW_PROFILES in their place) plus what the
-# plan asked for — never `cloudflared`: a second tunnel steals the machine's own traffic.
-profiles="${REVIEW_PROFILES:-search,pi,images}${DEV_FLOW_PROFILES:+,$DEV_FLOW_PROFILES}"
-profiles="${profiles#,}"
-case ",$profiles," in
-  *,cloudflared,*)
-    echo "  a review instance never runs cloudflared (it would take over the machine's tunnel) — drop it from the plan's profiles" >&2
-    exit 1
-    ;;
-esac
-# `telegram` is allowed when nothing can be stolen: a poller needs an account, and
-# accounts live in the channel store under the instance's OWN throwaway state
-# (`$DEV_FLOW_DATA/letta-home/channels/<channel>/accounts.json`), never in env —
-# a fresh instance starts the gateway with no poller, which is what a channels
-# flow needs to review. Once that store holds an account, the second poller
-# would steal that bot, so the refusal stands.
-if [[ ",$profiles," == *,telegram,* ]]; then
-  if stolen=$(channel_accounts_present "$DEV_FLOW_DATA"); then
-    echo "  a review instance never runs telegram while a channel account is configured ($stolen) — a second gateway poller would steal that bot" >&2
-    exit 1
+# Profiles are assembled and refused for `up`/`full` ONLY. `down` must always be able
+# to bring the instance down — dev-flow hands devDown the plan's DEV_FLOW_PROFILES
+# too, and pairing a channel mid-flow writes an account into the instance's own
+# state: an instance whose sanctioned `down` then refuses is worse than no gate.
+# Stopping is profile-independent, and `compose exec` needs no profiles at all.
+set_profiles() {
+  # the machine's everyday profiles (or REVIEW_PROFILES in their place) plus what
+  # the plan asked for. Compose trims whitespace inside COMPOSE_PROFILES, so the
+  # guards match that reading — a " cloudflared" that slips them takes the tunnel.
+  local profiles
+  profiles="${REVIEW_PROFILES:-search,pi,images}${DEV_FLOW_PROFILES:+,$DEV_FLOW_PROFILES}"
+  profiles="${profiles//[[:space:]]/}"
+  profiles="${profiles#,}"
+  # never `cloudflared`: a second tunnel steals the machine's own traffic.
+  case ",$profiles," in
+    *,cloudflared,*)
+      echo "  a review instance never runs cloudflared (it would take over the machine's tunnel) — drop it from the plan's profiles" >&2
+      exit 1
+      ;;
+  esac
+  # `telegram` is allowed when nothing can be stolen: a poller needs an account, and
+  # accounts live in the channel store under the instance's OWN throwaway state
+  # (`$DEV_FLOW_DATA/letta-home/channels/<channel>/accounts.json`), never in env —
+  # a fresh instance starts the gateway with no poller, which is what a channels
+  # flow needs to review. Once that store holds an account, the second poller
+  # would steal that bot, so the refusal stands.
+  if [[ ",$profiles," == *,telegram,* ]]; then
+    local stolen
+    if stolen=$(channel_accounts_present "$DEV_FLOW_DATA"); then
+      echo "  a review instance never runs telegram while a channel account is configured ($stolen) — a second gateway poller would steal that bot" >&2
+      exit 1
+    fi
   fi
-fi
-export COMPOSE_PROFILES="$profiles"
+  export COMPOSE_PROFILES="$profiles"
+}
 compose=(docker compose -f docker/compose.yml)
 
 # A half-created instance is worse than a failed deploy: compose can fail on one
@@ -117,6 +129,7 @@ precheck_ports() {
 case "${1:-}" in
   up)
     mkdir -p "$DEV_FLOW_DATA"
+    set_profiles
     precheck_ports
     bun run build:bff
     if ! "${compose[@]}" up -d; then
@@ -127,6 +140,7 @@ case "${1:-}" in
     ;;
   full)
     mkdir -p "$DEV_FLOW_DATA"
+    set_profiles
     precheck_ports
     export STACK_IMAGE_TAG="dev$DEV_FLOW_SUFFIX"
     bun run build:bff
