@@ -549,6 +549,11 @@ export async function requireServedBuild(
  * The origin stays the positional argument, because `bun run ui-check 127.0.0.1:9999`
  * already reads that way in the docs — but a flag value must not be mistaken for it,
  * which is why `--section` takes its own argument.
+ *
+ * A run carrying `DEV_FLOW_PORT` is a per-flow run, and silently falling back to the
+ * machine's own stack there measures the operator's app: the stale-build refusal that
+ * follows aims `build:bff` + `up -d bff` at a stack that was never the subject. So the
+ * fallback is refused there, and the run must name its own instance.
  */
 export interface HarnessArgs {
   origin: string;
@@ -565,9 +570,11 @@ export interface HarnessArgs {
   seed: boolean;
 }
 
-export function parseArgs(argv: string[], fallbackOrigin = "http://127.0.0.1:8090"): HarnessArgs {
+export function parseArgs(argv: string[], fallbackOrigin?: string): HarnessArgs {
+  const defaulted = fallbackOrigin === undefined;
+  const fallback = fallbackOrigin ?? "http://127.0.0.1:8090";
   const args: HarnessArgs = {
-    origin: fallbackOrigin,
+    origin: fallback,
     positional: "",
     sections: [],
     list: false,
@@ -617,6 +624,14 @@ export function parseArgs(argv: string[], fallbackOrigin = "http://127.0.0.1:809
       args.positional = arg;
       args.origin = arg;
     }
+  }
+  if (!args.positional && defaulted && process.env.DEV_FLOW_PORT) {
+    console.error(
+      `  DEV_FLOW_PORT=${process.env.DEV_FLOW_PORT} is set — this is a per-flow run, and with no origin it would ` +
+        `measure the machine's own stack on ${fallback}. Name your instance instead: ` +
+        `pass http://127.0.0.1:${process.env.DEV_FLOW_PORT} as the first argument`,
+    );
+    process.exit(1);
   }
   return args;
 }
