@@ -133,7 +133,7 @@ describe("parseArgs", () => {
     expect(args.positional).toBe("");
   });
 
-  test("--section takes a comma list, lowercased for substring matching", () => {
+  test("--section takes a comma list, lowercased for whole-title matching", () => {
     const args = parseArgs(["--section", "Phone, Settings deep"]);
     expect(args.sections).toEqual(["phone", "settings deep"]);
   });
@@ -149,7 +149,7 @@ describe("parseArgs", () => {
   });
 
   test("--fixture keeps its path verbatim and never becomes the positional", () => {
-    // `--section` and `--shot` lowercase their value for substring matching; a path
+    // `--section` and `--shot` lowercase their value for whole-title matching; a path
     // is case-bearing, and a fixture that lands in `positional` becomes an output
     // directory (or a shot name) instead of data.
     const args = parseArgs(["--fixture", "/tmp/Fixtures/Memory Tree.json"]);
@@ -168,6 +168,48 @@ describe("parseArgs", () => {
   test("--allow-stale-build is the escape hatch, and the env sets it too", () => {
     expect(parseArgs([]).staleBuild).toBe(false);
     expect(parseArgs(["--allow-stale-build"]).staleBuild).toBe(true);
+  });
+
+  // The DEV_FLOW_PORT refusal exits the process, so these run in a child.
+  const harnessPath = join(import.meta.dir, "..", "scripts", "harness.ts");
+  const spawnParse = (argv: string[], fallback: string | null, env: Record<string, string>) =>
+    Bun.spawnSync({
+      cmd: [
+        "bun",
+        "-e",
+        `const { parseArgs } = await import(${JSON.stringify(`file://${harnessPath}`)});` +
+          `const a = parseArgs(${JSON.stringify(argv)}${fallback === null ? "" : `, ${JSON.stringify(fallback)}`});` +
+          `console.log("origin=" + a.origin);`,
+      ],
+      env: { ...process.env, ...env },
+    });
+
+  test("a per-flow run without an origin is refused by name, not quietly measured at 8090", () => {
+    // The r95 shape: a plan run step (or a hand run) that forgets the instance URL
+    // measures the operator's stack and takes its stale-build refusal.
+    const r = spawnParse([], null, { DEV_FLOW_PORT: "8091" });
+    expect(r.exitCode).toBe(1);
+    const err = r.stderr.toString();
+    expect(err).toContain("per-flow");
+    expect(err).toContain("http://127.0.0.1:8091");
+    expect(r.stdout.toString()).toBe("");
+  });
+
+  test("a per-flow run that names its own origin is not touched", () => {
+    const r = spawnParse(["http://127.0.0.1:8092"], null, { DEV_FLOW_PORT: "8091" });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.toString()).toContain("origin=http://127.0.0.1:8092");
+  });
+
+  test("the guard belongs to the default fallback — screenshots pass their own and stays free", () => {
+    const r = spawnParse([], "", { DEV_FLOW_PORT: "8091" });
+    expect(r.exitCode).toBe(0);
+  });
+
+  test("without DEV_FLOW_PORT the machine-stack fallback still works", () => {
+    const r = spawnParse([], null, { DEV_FLOW_PORT: "" });
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout.toString()).toContain("origin=http://127.0.0.1:8090");
   });
 });
 

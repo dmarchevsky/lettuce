@@ -65,7 +65,8 @@ On the flow's review instance (and again on the merged artifact if the bundle ch
 operator's test:
 1. Capture every changed surface at both widths: `bun run ui-check` (`.ui-check/`), or Playwright on the
    live stack when the state needs real data (drive a real turn; a ~250 ms DOM-text sampler catches
-   transient states). One section: `bun scripts/ui-check.ts --list` / `--section <name>`; one README image:
+   transient states). One section: `bun scripts/ui-check.ts --list` / `--section <whole title>` (a word
+   inside a title matches nothing, and a filter that matches nothing fails where it stands); one README image:
    `bun scripts/screenshots.ts --shot <name>` (the hero GIF is `--shot demo`; a UI change that shows in
    it gets it re-recorded).
 2. Review holistically:

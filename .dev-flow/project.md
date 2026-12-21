@@ -178,8 +178,11 @@ specs = openspec
 - `deploy = none | app | full`. `full` = anything the app-server image builds (an upstream or CLI pin,
   `docker/codex/`, compose); dev-flow raises to `full` itself on `fullDeployPaths`. `none` = a host script,
   a pin proved read-only (`docker run --rm <image> --version`), or docs.
-- `profiles = google` adds a compose profile to the flow's own instance. `cloudflared` and `telegram` never
-  run on one (they would take the machine's tunnel or bot): `defer` them. When the operator asks mid-flow to run
+- `profiles = google` adds a compose profile to the flow's own instance. `cloudflared` never
+  runs on one (it would take the machine's tunnel): `defer` it. `telegram` runs only while the
+  instance's own throwaway state holds no channel account — an unconfigured profile starts no poller,
+  which is what a channels flow reviews; once one is configured the script refuses again, because a
+  second poller steals that bot. When the operator asks mid-flow to run
   one, that rule is the answer — say so rather than editing the plan's `profiles`. If dev-flow reports the
   refused profile as `dev deploy FAILED` with `checks dev ✗`, that is a refusal wearing a deploy fault's
   clothes, not a broken stack.
@@ -349,8 +352,9 @@ worktree, or `main`):
   `MemAvailable` in `/proc/meminfo` covers `instanceMem` first. Verify skips the port while your instance holds
   it, so bring yours down before you ask for `flow verify`, or a full machine makes verify wait.
 - Profiles: `REVIEW_PROFILES` replaces the usual `search,pi,images` (e.g. `REVIEW_PROFILES=search,google`),
-  and `DEV_FLOW_PROFILES` adds to it. Never `cloudflared` or `telegram`: the script refuses them because they
-  would take the machine's tunnel or bot.
+  and `DEV_FLOW_PROFILES` adds to it. Never `cloudflared`: the script refuses it because a second tunnel
+  takes the machine's traffic. `telegram` is allowed only while the instance's own state holds no channel
+  account — an unconfigured profile starts no poller; with a configured bot the refusal stands.
 - It is a test instance, not the release check. `deploy-check` against it proves the build it serves, not the
   operator's stack.
 
