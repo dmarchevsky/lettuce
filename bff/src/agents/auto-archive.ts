@@ -255,6 +255,8 @@ export interface AutoArchiveSweepSummary {
   swept: number;
   archived: number;
   perAgent: { agentId: string; days?: number; keepOpen?: number; archived: number }[];
+  /** True only on the manual sweep route's answer when a pass was already running. */
+  skipped?: boolean;
 }
 
 interface ConversationListRow {

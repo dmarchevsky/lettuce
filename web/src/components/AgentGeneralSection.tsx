@@ -371,7 +371,7 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
           staged toggle is on, and the toggle-off save clears the record. */}
       <ToggleRow
         title="Auto-archive old conversations"
-        description="Archive the oldest when more conversations are open than the limit"
+        description="Archive conversations automatically when they are old or too many are open"
         checked={autoOn}
         disabled={autoArchiveError !== null}
         onChange={setAutoOn}
