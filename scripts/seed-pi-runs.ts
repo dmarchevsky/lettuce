@@ -176,10 +176,15 @@ function run(cmd: string[], cwd?: string): { code: number; out: string } {
  * fixture files in the OPERATOR's bff while its GET checks its own, and the
  * section can only fail. With nothing set the behavior is exactly as before. */
 function composeArgs(args: string[], composeFile: string): string[] {
+  return ["docker", "compose", ...projectFlag(), "-f", composeFile, ...args];
+}
+
+/** Exported for its own test — the same derivation `review-instance.sh` uses. */
+export function projectFlag(): string[] {
   const project =
     process.env.COMPOSE_PROJECT_NAME ||
     (process.env.DEV_FLOW_SUFFIX ? `lettuce${process.env.DEV_FLOW_SUFFIX}` : "");
-  return ["docker", "compose", ...(project ? ["-p", project] : []), "-f", composeFile, ...args];
+  return project ? ["-p", project] : [];
 }
 
 /** Delete every run whose meta names a fixture prompt. Never touches a real run. */
