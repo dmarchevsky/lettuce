@@ -423,7 +423,11 @@ proving the served bundle — a phone in browser desktop-site mode keeps desktop
 
 **Offline gate and machine fixes.** `bun run verify` is the whole offline half. `bun: command not found` →
 `ln -s ~/.bun/bin/bun ~/.local/bin/bun`. A tier-1 test asserts the count the code enforces, never a tight
-millisecond budget (only a loose ceiling that goes red if the bound is deleted). A fresh worktree's `ui-check`
+millisecond budget (only a loose ceiling that goes red if the bound is deleted) — the `test-assertions` stage
+now greps that class (matcher-less `expect`, `querySelectorAll().forEach`, stacked sub-50 ms sleep barriers).
+A vanished platform dep (`sharp` disappearing from `node_modules`, `bun install` answering "no changes")
+needs no diagnosis: the `deps` stage probes it and heals with one `bun install --force` before typecheck can
+blame it. A fresh worktree's `ui-check`
 may want another Chromium: `npx playwright install chromium`, or set `PLAYWRIGHT_CHROMIUM` to the cached
 `~/.cache/ms-playwright/chromium_headless_shell-<build>/chrome-headless-shell-linux64/chrome-headless-shell`.
 

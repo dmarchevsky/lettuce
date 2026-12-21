@@ -51,6 +51,21 @@ const STAGES: Stage[] = [
     cmd: ["bun", "scripts/check-docs.ts"],
     why: "AGENTS.md and .agents/skills point at things that exist",
   },
+  {
+    name: "test-assertions",
+    cmd: ["bun", "scripts/check-test-assertions.ts"],
+    why: "no matcher-less expects, vacuous selector loops or stacked sleep barriers",
+  },
+  {
+    name: "secrets",
+    cmd: ["bun", "scripts/check-secrets.ts"],
+    why: "no credential-shaped fake CI gitleaks would reject at PR open",
+  },
+  {
+    name: "deps",
+    cmd: ["bun", "scripts/check-deps.ts"],
+    why: "every workspace dependency resolves; a vanished one is healed before typecheck blames it",
+  },
   { name: "lint", cmd: ["bun", "run", "lint"], why: "biome check" },
   {
     name: "typecheck",

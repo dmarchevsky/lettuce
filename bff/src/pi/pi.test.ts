@@ -523,7 +523,10 @@ test("progress reaches the store while the run streams — throttled, and never 
   expect((await store.read(meta.runId))?.eventCount).toBe(0);
   setNow(new Date("2026-10-05T12:00:03.000Z")); // past the flush interval
   child.emit(`{"type":"message_update","i":3}\n`);
-  await Bun.sleep(20);
+  await waitFor(
+    "the interval flush on disk",
+    async () => (await store.read(meta.runId))?.eventCount === 4,
+  );
   const disk = await store.read(meta.runId);
   expect(disk?.eventCount).toBe(4);
   expect(disk?.bytesCaptured).toBeGreaterThan(0);
@@ -560,11 +563,12 @@ test("the progress feed fires on the throttled flushes and exactly once at settl
   expect(frames.length).toBe(0);
   now = new Date("2026-10-05T12:00:03.000Z"); // past the flush interval
   child.emit(`{"type":"message_update","i":3}\n`);
-  await Bun.sleep(20);
+  await waitFor("the interval flush frame", () => frames.length === 1);
   expect(frames).toEqual([{ state: "running", events: 4 }]);
   child.finish(0);
-  await Bun.sleep(20);
-  expect(frames.length).toBe(2);
+  // === 2 is the assertion itself: a second settle frame past the terminal one
+  // never arrives, and a waiter stuck below it fails at the loose ceiling.
+  await waitFor("the terminal frame, exactly once", () => frames.length === 2);
   // A clean ssh exit is the finish line even with no `agent_settled` line in the
   // stream: pi exits when its prompts are done, and treating that one event as
   // the only completion signal left runs unreported. What matters here is that
@@ -1439,7 +1443,10 @@ test("stopping a run kills the remote pi and records cancelled — later, never 
   const runChild = spawnedChild(spawned, 0);
   runChild.emit(`{"type":"session","version":3,"id":"${SESSION}","timestamp":"t","cwd":"/w"}\n`);
   runChild.emitErr?.("lettuce-remote-pid 4711\n");
-  await Bun.sleep(20);
+  await waitFor(
+    "the remote pid to reach the durable meta",
+    async () => (await service.getRun(meta.runId))?.remotePid === 4711,
+  );
 
   const stopping = service.piStop({ run: meta.runId });
   const killChild = await waitForSpawns(spawned, 2); // the kill ssh spawns async
@@ -1994,8 +2001,7 @@ test("the run budget cancels a runaway: by events, and by wall clock", async () 
   const child = only(children);
   child.emit(`{"type":"session","id":"${SESSION}"}\n`);
   for (let i = 0; i < 6; i++) child.emit(`{"type":"thinking","n":${i}}\n`);
-  await Bun.sleep(30);
-  expect(meta.state).toBe("cancelled");
+  await waitFor("the event-budget cancel", () => meta.state === "cancelled");
   expect(meta.error).toContain("budget exceeded (3 events)");
 
   // Runtime budget: the clock is fake-past by more than the one-minute cap,
@@ -2007,7 +2013,6 @@ test("the run budget cancels a runaway: by events, and by wall clock", async () 
     { keyFile: "/k", knownHostsFile: "/kh" },
     { kind: "run", prompt: "slowpoke", maxRuntimeMinutes: 1 },
   );
-  await Bun.sleep(50);
-  expect(timed.state).toBe("cancelled");
+  await waitFor("the runtime-budget cancel", () => timed.state === "cancelled");
   expect(timed.error).toContain("budget exceeded (1 min runtime)");
 });

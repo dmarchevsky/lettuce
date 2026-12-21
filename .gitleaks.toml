@@ -31,4 +31,9 @@ regexes = [
   # guards nothing (the test only asserts the value round-trips into the file), and it lives in
   # a landed commit's history, so the scan will read that line forever.
   '''CF_TUNNEL_TOKEN: "tok123456789"''',
+  # The marker the local `check-secrets` gate already understands: a line ending in
+  # `check-secrets: allow` is a proven-fake fixture the generic or vendor rules would still
+  # fire on (tests/secrets.test.ts feeds gitleaks-shaped fakes to its own detector on purpose).
+  # One marker for both gates: grep `check-secrets: allow` to audit every line it silences.
+  '''check-secrets: allow''',
 ]
