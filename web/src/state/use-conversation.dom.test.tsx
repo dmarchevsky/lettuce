@@ -60,6 +60,7 @@ function Probe() {
       turnStarts: starts,
       activeAgentIds: new Set<string>(),
       deletionPulse: 0,
+      archivalNotice: null,
     }),
     [link, starts],
   );

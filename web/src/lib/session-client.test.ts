@@ -105,6 +105,7 @@ function setup(probeResult: AuthProbe, timings?: WatchdogTimings) {
     onActivity: noop,
     onPiProgress: noop,
     onConversationDeleted: noop,
+    onConversationArchived: noop,
     onAuthExpired,
   } satisfies SessionClientEvents;
   const client = new SessionClient("ws://test/ws", events, probe, timings);
@@ -232,6 +233,7 @@ describe("SessionClient request failures", () => {
       onActivity: noop,
       onPiProgress: noop,
       onConversationDeleted: noop,
+      onConversationArchived: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -268,6 +270,7 @@ describe("SessionClient upstream-state frames", () => {
       onActivity: noop,
       onPiProgress: noop,
       onConversationDeleted: noop,
+      onConversationArchived: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -311,6 +314,7 @@ describe("the deletion nudge", () => {
       onActivity: noop,
       onPiProgress: noop,
       onConversationDeleted: (id: string) => deleted.push(id),
+      onConversationArchived: noop,
       onAuthExpired: noop,
     } satisfies SessionClientEvents;
     const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
@@ -327,6 +331,43 @@ describe("the deletion nudge", () => {
     await tick();
     // A frame without an id is not news about some other conversation.
     expect(deleted).toEqual(["local-conv-7"]);
+    client.stop();
+  });
+});
+
+describe("the archive nudge", () => {
+  test("__bff_conversation_archived reaches the consumer with its id", async () => {
+    const archived: string[] = [];
+    const events = {
+      onFrame: noop,
+      onStateChange: noop,
+      onResyncRequired: noop,
+      onHello: noop,
+      onAppServerInfo: noop,
+      onError: noop,
+      onActivity: noop,
+      onPiProgress: noop,
+      onConversationDeleted: noop,
+      onConversationArchived: (id: string) => archived.push(id),
+      onAuthExpired: noop,
+    } satisfies SessionClientEvents;
+    const client = new SessionClient("ws://test/ws", events, async () => "ok" as AuthProbe);
+    client.start();
+    const socket = FakeSocket.instances.at(-1)!;
+    socket.onopen?.();
+    // A control frame like the deletion's: no `__seq`, nothing to do with the buffer.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "__bff_conversation_archived",
+        conversation_id: "local-conv-9",
+      }),
+    });
+    await tick();
+    expect(archived).toEqual(["local-conv-9"]);
+    socket.onmessage?.({ data: JSON.stringify({ type: "__bff_conversation_archived" }) });
+    await tick();
+    // A frame without an id is not news about some other conversation.
+    expect(archived).toEqual(["local-conv-9"]);
     client.stop();
   });
 });

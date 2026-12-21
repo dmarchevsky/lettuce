@@ -408,6 +408,41 @@ export function useAgents(session: SessionApi): AgentsApi {
     if (agentIdRef.current) void refreshConversations(agentIdRef.current).catch(() => undefined);
   }, [session.deletionPulse, refreshConversations]);
 
+  // The auto-archive sweep archived one of this agent's conversations: refetch
+  // through the same path the deletion nudge uses — it flashes the list's own
+  // loading state for a moment but keeps the selection — so the row leaves the
+  // open list without a reload. An archive of another agent's conversation is
+  // not news here — the frame names only a conversation id, so the current
+  // list is what says whether it was ours.
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  const autoRefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const notice = session.archivalNotice;
+    if (!notice || !agentIdRef.current) return;
+    if (!conversationsRef.current.some((c) => c.id === notice.conversationId)) return;
+    // One sweep nudges once per archived conversation; the debounce makes the
+    // whole sweep one refetch instead of one per row, on every browser holding
+    // the list. The timer lives in a ref, not in this effect's cleanup: a later
+    // nudge for another agent fails the filter above and must not cancel the
+    // refetch this agent already armed. Fire-time, the agent may have been
+    // switched — refreshing for the old one would race the switch's own refetch.
+    const agentIdAtNotice = agentIdRef.current;
+    if (autoRefetchTimer.current) clearTimeout(autoRefetchTimer.current);
+    autoRefetchTimer.current = setTimeout(() => {
+      autoRefetchTimer.current = null;
+      if (agentIdRef.current === agentIdAtNotice) {
+        void refreshConversations(agentIdAtNotice).catch(() => undefined);
+      }
+    }, 500);
+  }, [session.archivalNotice, refreshConversations]);
+  useEffect(
+    () => () => {
+      if (autoRefetchTimer.current) clearTimeout(autoRefetchTimer.current);
+    },
+    [],
+  );
+
   const setPinned = useCallback(
     async (target: string, pinned: boolean) => {
       // Optimistic, so the row moves on tap; the server's answer is the truth.

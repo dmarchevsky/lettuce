@@ -20,6 +20,7 @@ interface Calls {
   saveAgentCompaction: Array<{ id: string; record: Record<string, unknown> }>;
   setAvatar: Array<{ id: string; pref: unknown }>;
   stepLimitWrites: Array<number | null>;
+  autoArchiveWrites: Array<{ days: number | null; keepOpen: number | null }>;
 }
 
 interface Fixture {
@@ -29,6 +30,9 @@ interface Fixture {
   field(label: string): HTMLElement;
   save(): HTMLButtonElement | null;
   toast(): string;
+  /** The Auto-archive toggle-row button. */
+  toggleRow(): HTMLButtonElement;
+  hasField(label: string): boolean;
 }
 
 function detail(over: Partial<AgentDetail> = {}): AgentDetail {
@@ -48,13 +52,18 @@ function detail(over: Partial<AgentDetail> = {}): AgentDetail {
 
 /** Mount the screen with every write recorded; `save` and `stepLimit` decide what fails. */
 async function setup(
-  options: { saveFails?: boolean; stepLimit?: number | null } = {},
+  options: {
+    saveFails?: boolean;
+    stepLimit?: number | null;
+    autoArchive?: { days: number | null; keepOpen: number | null };
+  } = {},
 ): Promise<Fixture> {
   const calls: Calls = {
     updateAgent: [],
     saveAgentCompaction: [],
     setAvatar: [],
     stepLimitWrites: [],
+    autoArchiveWrites: [],
   };
   const agents = {
     agents: [],
@@ -95,9 +104,21 @@ async function setup(
   } as unknown as SessionApi;
 
   const previousFetch = globalThis.fetch;
-  // One route answers for the whole screen: the step-limit setting, GET to read and PUT to write.
-  globalThis.fetch = (async (_url: unknown, init?: { method?: string; body?: string }) => {
+  // Two routes answer for the whole screen: the step-limit setting and the
+  // auto-archive rule, each GET to read and PUT to write.
+  globalThis.fetch = (async (url: unknown, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? "GET";
+    if (String(url).includes("/api/agents/auto-archive/")) {
+      if (method === "PUT") {
+        const sent = JSON.parse(String(init?.body)) as {
+          days: number | null;
+          keepOpen: number | null;
+        };
+        calls.autoArchiveWrites.push(sent);
+        return Response.json(sent);
+      }
+      return Response.json(options.autoArchive ?? { days: null, keepOpen: null });
+    }
     if (method === "PUT") {
       const sent = JSON.parse(String(init?.body)) as { limit: number | null };
       calls.stepLimitWrites.push(sent.limit);
@@ -127,6 +148,14 @@ async function setup(
       })(),
     save: () => handle.button("Save"),
     toast: () => handle.find(".toast")?.textContent?.trim() ?? "",
+    toggleRow: () =>
+      handle
+        .all("button.menu-row")
+        .find((el) =>
+          (el.textContent ?? "").includes("Auto-archive old conversations"),
+        ) as HTMLButtonElement,
+    hasField: (label) =>
+      handle.all("label.field, div.field").some((el) => (el.textContent ?? "").startsWith(label)),
   };
 }
 
@@ -227,5 +256,101 @@ test("a mode switch that hides the percentage writes the loaded fraction, not ju
   const record = f.calls.saveAgentCompaction[0]?.record ?? {};
   expect(record.mode).toBe("all");
   expect(record.sliding_window_percentage).toBeCloseTo(0.3, 5);
+  f.handle.unmount();
+});
+
+/**
+ * The Auto-archive group (Agent → General): staged like the step limit, but its
+ * fields only exist while the staged toggle is on, and the toggle itself is the
+ * chip-box `ToggleRow` — never a native checkbox (`lettuce-ui-conventions`).
+ */
+test("Auto-archive renders off and shows both rule fields when toggled on", async () => {
+  const f = await setup();
+  expect(f.handle.find(".toggle-row")).toBeDefined();
+  expect(f.toggleRow().getAttribute("aria-pressed")).toBe("false");
+  expect(f.hasField("Older than (days)")).toBe(false);
+  expect(f.hasField("Keep open (at most)")).toBe(false);
+  // Nothing staged: an untouched form offers no Save.
+  expect(f.save()).toBeNull();
+
+  await click(f.toggleRow());
+  await settle();
+  expect(f.toggleRow().getAttribute("aria-pressed")).toBe("true");
+  expect(f.hasField("Older than (days)")).toBe(true);
+  expect(f.hasField("Keep open (at most)")).toBe(true);
+  f.handle.unmount();
+});
+
+test("Auto-archive with both rules empty blocks Save and asks for a number or the toggle off", async () => {
+  const f = await setup();
+  await click(f.toggleRow());
+  await settle();
+
+  const save = f.save();
+  expect(save).not.toBeNull();
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  expect(f.handle.text("p.muted.small")).toContain(
+    "Give one rule a number, or turn Auto-archive off.",
+  );
+
+  // One number is a rule: the empty side saves as off (null), not as junk.
+  const days = f.field("Older than (days)").querySelector("input") as HTMLInputElement;
+  await type(days, "10");
+  expect((f.save() as HTMLButtonElement).disabled).toBe(false);
+
+  await click(f.save()!);
+  await settle();
+  expect(f.calls.autoArchiveWrites).toEqual([{ days: 10, keepOpen: null }]);
+  expect(f.toast()).toBe("Saved");
+  f.handle.unmount();
+});
+
+test("a stored rule comes back staged: the toggle on with its numbers", async () => {
+  const f = await setup({ autoArchive: { days: 10, keepOpen: 20 } });
+  expect(f.toggleRow().getAttribute("aria-pressed")).toBe("true");
+  expect((f.field("Older than (days)").querySelector("input") as HTMLInputElement).value).toBe(
+    "10",
+  );
+  expect((f.field("Keep open (at most)").querySelector("input") as HTMLInputElement).value).toBe(
+    "20",
+  );
+  // Loaded, not dirty: Save is not offered until something is staged again.
+  expect(f.save()).toBeNull();
+  f.handle.unmount();
+});
+
+test("a bad number blocks Save and names the shape while it shows", async () => {
+  const f = await setup({ autoArchive: { days: 10, keepOpen: null } });
+  const days = f.field("Older than (days)").querySelector("input") as HTMLInputElement;
+
+  // "0" is not a rule: Save waits instead of writing it as "off".
+  await type(days, "0");
+  expect((f.save() as HTMLButtonElement).disabled).toBe(true);
+  expect(f.field("Older than (days)").textContent ?? "").toContain(
+    "A whole number 1–365, or empty to turn this rule off.",
+  );
+  f.handle.unmount();
+});
+
+test("junk left in the hidden fields does not block the clearing save", async () => {
+  // The review's invisible-Save-blocker case: junk typed while the toggle was
+  // on, then the toggle off. The fields are gone; the only visible truth must
+  // be that Save is offered and sends the clear, not the junk.
+  const f = await setup({ autoArchive: { days: 10, keepOpen: null } });
+  const days = f.field("Older than (days)").querySelector("input") as HTMLInputElement;
+  await type(days, "abc");
+  expect((f.save() as HTMLButtonElement).disabled).toBe(true);
+
+  await click(f.toggleRow());
+  await settle();
+  expect(f.hasField("Older than (days)")).toBe(false);
+  const save = f.save();
+  expect(save).not.toBeNull();
+  expect((save as HTMLButtonElement).disabled).toBe(false);
+
+  await click(save!);
+  await settle();
+  expect(f.calls.autoArchiveWrites).toEqual([{ days: null, keepOpen: null }]);
+  expect(f.toast()).toBe("Saved");
   f.handle.unmount();
 });

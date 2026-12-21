@@ -38,6 +38,8 @@ export interface SessionClientEvents {
   onActivity: (active: ActivityScope[]) => void;
   /** A conversation was deleted, here or on another device; the record is re-read, not assumed. */
   onConversationDeleted: (conversationId: string) => void;
+  /** The auto-archive sweep archived this conversation; open lists refetch quietly. */
+  onConversationArchived: (conversationId: string) => void;
   /** One remote-pi run's pushed facts — feeds `web/src/lib/pi-live.ts`. */
   onPiProgress: (facts: PiRunFacts) => void;
   /**
@@ -475,6 +477,12 @@ export class SessionClient {
         case "__bff_conversation_deleted":
           if (typeof raw.conversation_id === "string") {
             this.events.onConversationDeleted(raw.conversation_id);
+          }
+          return;
+
+        case "__bff_conversation_archived":
+          if (typeof raw.conversation_id === "string") {
+            this.events.onConversationArchived(raw.conversation_id);
           }
           return;
 

@@ -25,6 +25,13 @@ import {
 } from "./agent-skills.ts";
 import { AgentAncestry } from "./agents/ancestry.ts";
 import {
+  AgentAutoArchiveStore,
+  type AutoArchiveSweepDeps,
+  type AutoArchiveSweepSummary,
+  parseAutoArchiveSetting,
+  runAutoArchiveSweep,
+} from "./agents/auto-archive.ts";
+import {
   AvatarImageLibrary,
   AvatarRecentGlyphs,
   declaredAvatarSizeViolation,
@@ -121,7 +128,7 @@ import { IMAGES_MOD_PATH, renderImagesMod } from "./images/mod.ts";
 import { registerImagesRoutes } from "./images/routes.ts";
 import { generateImageTool, ImagesSettingsStore, imageModelsTool } from "./images/service.ts";
 import { imagesConfigured } from "./images/settings.ts";
-import { handleInternalTools } from "./internal-tools/http.ts";
+import { handleInternalTools, isLoopback } from "./internal-tools/http.ts";
 import { type ModsIo, type RenderedMod, syncMods } from "./internal-tools/install.ts";
 import { readRenamed } from "./internal-tools/legacy.ts";
 import { MODS_DIR, renderToolsMod } from "./internal-tools/mod.ts";
@@ -238,6 +245,9 @@ const agentToolAccess = new AgentToolAccessStore(config.agentToolAccessFile, (er
 );
 const agentStepLimits = new AgentStepLimitStore(config.agentStepLimitFile, (error) =>
   log(`Agent step limit persist failed: ${errorMessage(error)}`),
+);
+const agentAutoArchive = new AgentAutoArchiveStore(config.agentAutoArchiveFile, (error) =>
+  log(`Agent auto-archive persist failed: ${errorMessage(error)}`),
 );
 const agentAvatars = new AgentAvatarStore(config.avatarPrefsFile, (error) =>
   log(`Agent avatar preferences persist failed: ${errorMessage(error)}`),
@@ -461,6 +471,8 @@ const upstream = new UpstreamConnection({
       void checkCodingMarker().catch((error) =>
         log(`Coding CLIs: could not read the install marker: ${errorMessage(error)}`),
       );
+      // Arm the auto-archive schedule (idempotent: a reconnect never stacks timers).
+      armAutoArchiveSweeper();
       // Last of the connect passes: it reads the agents as they now are and
       // writes each one's context window. Off the critical path on purpose — the
       // caps it works from come from this process's own store, not from the mod,
@@ -516,6 +528,71 @@ stepLimitWatchdog = new StepLimitWatchdog({
   upstream,
   log,
 });
+
+// Auto-archive (`agents/auto-archive.ts`): archive each configured agent's
+// past-age / over-cap open conversations. The BFF runs it because it owns the
+// one always-up upstream socket the list and the archive verb ride on; the
+// busy skip reuses the registry's activity snapshot, the same one the
+// deletion guard reads.
+const autoArchiveSweep: AutoArchiveSweepDeps = {
+  upstream: {
+    isReady: () => upstream.isReady(),
+    request: (command, timeoutMs) => upstream.request(command, timeoutMs),
+  },
+  rules: () => agentAutoArchive.all(),
+  busyConversationIds: (agentId) =>
+    new Set(
+      registry
+        .activeScopes()
+        .filter((scope) => scope.agent_id === agentId)
+        .map((scope) => scope.conversation_id),
+    ),
+  onArchived: (conversationId) => registry.broadcastConversationArchived(conversationId),
+  log,
+};
+
+let autoArchivePassRunning = false;
+async function runAutoArchivePass(why: string): Promise<AutoArchiveSweepSummary | null> {
+  // A slow pass plus a route hit must not run two sweeps at once: the counts
+  // would double and every nudge would fire twice. The flag guards the one
+  // door every caller enters — the timers and the loopback route alike.
+  if (autoArchivePassRunning) {
+    log(`Auto-archive (${why}): a pass is already running — skipped`);
+    return null;
+  }
+  autoArchivePassRunning = true;
+  try {
+    const summary = await runAutoArchiveSweep(autoArchiveSweep);
+    if (summary.swept > 0 || summary.archived > 0) {
+      log(
+        `Auto-archive (${why}): swept ${summary.swept} agent(s), ` +
+          `archived ${summary.archived} conversation(s)`,
+      );
+    }
+    return summary;
+  } catch (error) {
+    log(`Auto-archive (${why}): ${errorMessage(error)}`);
+    return null;
+  } finally {
+    autoArchivePassRunning = false;
+  }
+}
+
+/**
+ * One timer pair, created once: a reconnect must not stack intervals on the
+ * one schedule. The first pass waits 30 s after the connection is first ready
+ * — long enough that the connect-time passes above have settled — and the
+ * hourly one rides the same arm.
+ */
+let autoArchiveArmed = false;
+function armAutoArchiveSweeper(): void {
+  if (autoArchiveArmed) return;
+  autoArchiveArmed = true;
+  setTimeout(() => {
+    void runAutoArchivePass("first pass after connect");
+    setInterval(() => void runAutoArchivePass("hourly"), 60 * 60 * 1000);
+  }, 30_000);
+}
 
 // Context sizes the operator typed, and the window they imply for letta-code.
 // Everything the Context sheet shows about compaction comes from this pair —
@@ -1781,6 +1858,29 @@ app.put("/api/agents/step-limit/:agentId", async (c) => {
   return c.json({ limit: agentStepLimits.get(agentId) });
 });
 
+// Agent → General's auto-archive rules (Agent tab; `agents/auto-archive.ts`).
+// Neither number is checked against the sweep here: the sweeper re-reads the
+// store at every pass, so a change applies to the next one without a nudge.
+app.get("/api/agents/auto-archive/:agentId", (c) => {
+  const agentId = c.req.param("agentId");
+  if (!isAgentId(agentId)) return c.text("Not an agent id", 400);
+  const rule = agentAutoArchive.get(agentId);
+  return c.json({ days: rule?.days ?? null, keepOpen: rule?.keepOpen ?? null });
+});
+
+app.put("/api/agents/auto-archive/:agentId", async (c) => {
+  const agentId = c.req.param("agentId");
+  if (!isAgentId(agentId)) return c.text("Not an agent id", 400);
+  const body = (await c.req.json().catch(() => null)) as unknown;
+  const setting = parseAutoArchiveSetting(body);
+  if (setting === undefined) {
+    return c.text("Body must be { days: 1-365 | null, keepOpen: 1-999 | null }", 400);
+  }
+  agentAutoArchive.set(agentId, setting);
+  const rule = agentAutoArchive.get(agentId);
+  return c.json({ days: rule?.days ?? null, keepOpen: rule?.keepOpen ?? null });
+});
+
 // The Tasks tab's read-only cron jobs (`system-cron.ts`), every agent's: the tab
 // picks which to show. Read by the BFF itself, so the browser never names a path
 // outside the workspace.
@@ -2577,6 +2677,29 @@ const server = Bun.serve<SocketData>({
       });
       if (upgraded) return undefined;
       return hardenedResponse(hardened, "WebSocket upgrade failed", {}, 400);
+    }
+
+    // The auto-archive sweep's ops handle: the same loopback rule as the mods
+    // surface (`internal-tools/http.ts`) — browsers never arrive on loopback,
+    // and a same-host proxy forward carries `Origin`.
+    if (url.pathname === "/internal/auto-archive/sweep") {
+      if (
+        request.method !== "POST" ||
+        !isLoopback(bunServer.requestIP(request)?.address) ||
+        request.headers.get("origin")
+      ) {
+        return new Response("Not found", { status: 404 });
+      }
+      // One door with the timers: the flag inside `runAutoArchivePass` is what
+      // keeps a route hit off the back of a slow scheduled pass. A skipped
+      // pass answers with zeroes and the flag's reason, not a fake swept count.
+      const summary = await runAutoArchivePass("manual");
+      return new Response(
+        JSON.stringify(summary ?? { swept: 0, archived: 0, perAgent: [], skipped: true }),
+        {
+          headers: { "content-type": "application/json" },
+        },
+      );
     }
 
     // The web-tools mod's calls: loopback only, before Hono's session layer.

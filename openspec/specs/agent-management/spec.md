@@ -225,3 +225,83 @@ not handed out wholesale.
 - **WHEN** a browser session sends a command type that is not on `ALLOWED_SESSION_COMMANDS`
 - **THEN** the BFF answers `Command "<type>" is not permitted from a browser session` and nothing
   reaches the app-server
+
+### Requirement: Auto-archive is a per-agent setting
+
+The Agent tab's General section SHALL offer an Auto-archive group for this agent: a toggle, an
+optional age in whole days (1–365) and an optional keep-open count (1–999). A number applies only
+while it is filled in; both numbers empty with the toggle on SHALL block Save. The fields SHALL
+stage and commit with the section's existing Save, like the Model call limit does, and an invalid
+number SHALL block Save. Each agent's choice SHALL survive a BFF restart.
+
+#### Scenario: On with both numbers, remembered
+
+- **WHEN** the operator turns Auto-archive on, sets 10 and 20, saves, and reloads the page
+- **THEN** the General section shows Auto-archive on with 10 and 20
+
+#### Scenario: One rule alone
+
+- **WHEN** the operator fills only "Older than (days)" and leaves "Keep open (at most)" empty
+- **THEN** Save succeeds and the saved rule is the age rule alone
+
+#### Scenario: A bad number cannot be saved
+
+- **WHEN** the operator types 0 or a word into a filled field while the toggle is on
+- **THEN** Save is blocked and the field says what a valid value looks like
+
+#### Scenario: An empty rule set cannot be saved
+
+- **WHEN** the toggle is on and both numbers are empty
+- **THEN** Save is blocked and the form asks for one number or the toggle off
+
+### Requirement: Old conversations are archived automatically
+
+For each agent with Auto-archive on, the BFF SHALL sweep once after it connects and hourly after
+that. The archive candidates are the agent's open conversations; when an age rule is set, only
+ones whose last message is older than its days. With a keep-open rule, the sweep SHALL archive
+candidates oldest-first until at most its count remain; without one, it SHALL archive every
+candidate. A conversation with a response in progress SHALL never be archived.
+
+#### Scenario: Both rules trim the excess
+
+- **WHEN** an agent with 10 days and keep-open 5 holds 8 open conversations and 6 of them last
+  heard from more than 10 days ago
+- **THEN** the sweep archives the three oldest of those six and leaves five open
+
+#### Scenario: Recent work is never touched under a combined rule
+
+- **WHEN** an agent with both rules is over its keep-open count but the excess conversations all
+  have a message from this week
+- **THEN** the sweep archives nothing
+
+#### Scenario: Count alone trims any excess
+
+- **WHEN** an agent with keep-open 5 and no age rule holds 7 open conversations
+- **THEN** the sweep archives the two oldest of them
+
+#### Scenario: Age alone archives everything past it
+
+- **WHEN** an agent with a 10-day rule and no keep-open rule holds three conversations that last
+  heard from a month ago
+- **THEN** the sweep archives those three and leaves recent ones open
+
+#### Scenario: A responding conversation is skipped
+
+- **WHEN** an eligible conversation has a turn in progress when the sweep runs
+- **THEN** the sweep leaves it open
+
+#### Scenario: A sweep can be run now
+
+- **WHEN** a process on the BFF's own loopback posts to its sweep route
+- **THEN** a sweep runs at once and the reply counts the agents swept and the conversations archived
+
+### Requirement: Open lists notice an automatic archive
+
+When the sweep archives conversations, the BFF SHALL tell the connected browser sessions, and a
+list showing one of those conversations SHALL drop it without a reload. The archived conversation
+itself SHALL stay readable through the existing archived view.
+
+#### Scenario: A tab updates itself
+
+- **WHEN** the sweep archives a conversation of the agent whose list the operator has open
+- **THEN** that conversation leaves the open list without a reload
