@@ -17,7 +17,6 @@ import { collectFileTokens } from "../lib/file-links.ts";
 import { fullSizeSources } from "../lib/generated-images.ts";
 import {
   groupTranscript,
-  isNarration,
   pendingCompactStartedAt,
   type TranscriptEntry,
   type TranscriptFile,
@@ -82,7 +81,7 @@ interface Props {
   /** Label entries with their time; toggled in the filter sheet. */
   showTimestamps: boolean;
   /**
-   * Compact (the default): a live run stays folded to its single activity
+   * Collapsed (the default): a live run stays folded to its single activity
    * line; off, it streams one step per row as before. The Filter sheet's one
    * Display switch.
    */
@@ -120,7 +119,7 @@ interface Props {
    *
    * `--agent` is declared at the root and set per-agent by exactly one surface —
    * the nav rail — so every other consumer of it (this transcript's answer rail,
-   * the agent's name, the narration rule) rendered the default green whatever the
+   * the agent's name) rendered the default green whatever the
    * user had picked, two colours for one agent. Passing it here makes the
    * transcript read the same choice the avatar already shows.
    */
@@ -163,14 +162,6 @@ function firstLine(text: string | undefined): string {
     if (trimmed) return trimmed;
   }
   return "";
-}
-
-/** A narration line as plain text for a one-line heading: no markdown marks. */
-function plainLine(text: string): string {
-  return firstLine(text)
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, "$1$2")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
 }
 
 /** Clip to n characters with an ellipsis. */
@@ -403,7 +394,7 @@ export function MessageList({
   const toggleSteps = (id: string, open: boolean) =>
     setOpenSteps((current) => new Map(current).set(id, !open));
 
-  // The newest live run carries the activity line in compact mode: the fold
+  // The newest live run carries the activity line in collapsed mode: the fold
   // exists by then, so the line rides its head rather than repeating as a row.
   const liveStepsHost = useMemo(() => {
     let id: string | null = null;
@@ -463,7 +454,7 @@ export function MessageList({
     if (s.status === "running" && s.toolCallId) liveByCall.set(s.toolCallId, { id, child: s });
   }
 
-  const renderEntry = (entry: TranscriptEntry, inRun = false) => {
+  const renderEntry = (entry: TranscriptEntry) => {
     // Resolve each row's own live child HERE, once per frame: a row without a
     // live child must receive a stable null, or every snapshot frame would
     // re-render — and re-parse the markdown of — the whole transcript.
@@ -476,7 +467,6 @@ export function MessageList({
       <MessageItem
         key={entry.id}
         entry={entry}
-        narration={inRun && isNarration(entry)}
         retn={
           (entry.kind === "tool_call" || entry.kind === "approval_request") && entry.toolCallId
             ? (returnByCall.get(entry.toolCallId) ?? null)
@@ -510,7 +500,7 @@ export function MessageList({
         className="messages"
         ref={containerRef}
         // One --agent value for the whole conversation, so the rails, the name
-        // and the narration agree with the avatar in the header.
+        // and the agent's name agree with the avatar in the header.
         style={agentTint ? ({ "--agent": agentTint } as CSSProperties) : undefined}
       >
         {entries.length === 0 && !processing ? (
@@ -545,7 +535,7 @@ export function MessageList({
         {items.map((item) => {
           if (item.kind !== "steps") return renderEntry(item.entry);
           const isLive = liveStepsIds.has(item.id);
-          // Compact, the live run stays closed — its head *is* the activity
+          // Collapsed, the live run stays closed — its head *is* the activity
           // line, and the step rows stay hidden until you tap. Extended, it
           // streams open, one step per row, as it always did.
           const open = openSteps.get(item.id) ?? (isLive && !compactSteps);
@@ -560,7 +550,7 @@ export function MessageList({
               live={isHost}
               head={isHost ? liveLine : undefined}
             >
-              {open ? item.entries.map((entry) => renderEntry(entry, true)) : null}
+              {open ? item.entries.map((entry) => renderEntry(entry)) : null}
             </StepsGroup>
           );
         })}
@@ -611,7 +601,6 @@ const MessageItem = memo(function MessageItem({
   showTimestamps,
   onEdit,
   onResend,
-  narration = false,
   liveChild: liveChildProp,
   liveSubagentId,
   liveWorkers,
@@ -636,8 +625,6 @@ const MessageItem = memo(function MessageItem({
    * Undefined for every other row, so an undelivered state can never be rendered without its way out.
    */
   onResend?: (clientMessageId: string) => void;
-  /** The agent's text between steps: a caption inside the run, not a bubble. */
-  narration?: boolean;
   /** The running child this very call delegated to, resolved by the parent — null for every
    * row without one, so an unrelated row never re-renders on a snapshot frame. */
   liveChild?: LiveSubagent | null;
@@ -687,15 +674,6 @@ const MessageItem = memo(function MessageItem({
       streaming={Boolean(entry.streaming)}
     />
   );
-
-  if (narration) {
-    return (
-      <div className="entry narration">
-        <div className="bubble narration">{md(entry.text)}</div>
-        {showTimestamps ? <EntryTime date={entry.date} /> : null}
-      </div>
-    );
-  }
 
   if (entry.kind === "notice") {
     return (
@@ -1145,7 +1123,6 @@ function StepsGroup({
       {summary ? <span className="steps-summary">· {summary}</span> : null}
     </>
   );
-  const headline = item.headline ? plainLine(item.headline) : "";
   const headRow = head ? (
     // The live head: a row, not a button — see the component's note.
     <div className="steps-head">
@@ -1163,23 +1140,13 @@ function StepsGroup({
     <button type="button" className="steps-head" aria-expanded={open} onClick={onToggle}>
       <>
         <Icon name={open ? "chevron-down" : "chevron-right"} className="chevron" />
-        {headline ? (
-          // The turn's latest narration names the run; the counts go under it.
-          <span className="steps-stack">
-            <span className="steps-headline">{headline}</span>
-            <span className="steps-line">{counts}</span>
-          </span>
-        ) : (
-          counts
-        )}
+        {counts}
       </>
       {showTimestamps ? <EntryTime date={item.date} /> : null}
     </button>
   );
   return (
-    <div
-      className={`steps${open ? " open" : ""}${headline ? " headed" : ""}${live ? " live" : ""}`}
-    >
+    <div className={`steps${open ? " open" : ""}${live ? " live" : ""}`}>
       {headRow}
       {children}
     </div>

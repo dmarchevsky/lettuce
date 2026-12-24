@@ -6,6 +6,7 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ## [Unreleased]
 
 ### Changed
+- **Only steps fold in a transcript now.** Text the agent wrote between tool calls — "All set — verifying it now, one event found" — used to hide inside the closed fold as its heading, and read as your message or the answer being collapsed. Every message you send and every line the agent writes now shows as its own bubble wherever it falls, and each block of consecutive steps folds to its own `N steps` line. The Filter sheet's Display row says `Collapsed steps`, matching what it actually folds.
 - **letta-code 0.34.111: memory notes carry their date, and one oversized stream update no longer kills your turn.** A `Memory` read now shows when its lines were last edited — `[2026-12-22, today]`-style markers and `last_edited` stamps — with broader guidance to verify a note before repeating it. And a stream update too big for the wire now arrives trimmed with a warning instead of cancelling the running turn. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 
 ## [v0.66.0-letta_0.34.110] - 2026-12-21

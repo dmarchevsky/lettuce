@@ -13,8 +13,9 @@ closing, a reload, a device switch, or the whole BFF restarting.
 
 ## Where it lives
 
-- `web/src/lib/messages.ts` — `groupTranscript` (blank text dropped, narration folded into one run per
-  turn, only a turn's last text is an answer), the `return:<tool_call_id>` key for tool returns,
+- `web/src/lib/messages.ts` — `groupTranscript` (blank text dropped; every non-blank agent text is a
+  visible message; only steps — reasoning, tool calls, reminders, subagent replies — fold into a run;
+  a filter runs before grouping, so a fold never renders empty), the `return:<tool_call_id>` key for tool returns,
   `readQuestionReceipt`, `promoteChannelSends`, `splitErrorDetail`, `mergeTurnErrors`,
   `mergeStreamIntoHistory` (retires the local echo by `otid`).
 - `web/src/components/QuestionCard.tsx` and `web/src/components/ApprovalSheet.tsx` — the question form
@@ -32,7 +33,7 @@ closing, a reload, a device switch, or the whole BFF restarting.
 - `bff/src/session/inflight.ts` + `web/src/lib/delivery.ts` — the delivery note under a message that
   never got an answer (`not_sent` vs `delivery_uncertain`, and `Send again`).
 - `web/src/lib/send-outbox.ts` — the per-conversation hold for messages whose delivery is unconfirmed,
-  in `sessionStorage`: write, forget, prune past `OUTBOX_TTL_MS`, and reconcile against loaded history
+  in `sessionStorage`: write, forget, prune past `OUTBOX_TTL_MS`, and reconcile against history
   by `otid`.
 - `web/src/lib/auth-probe.ts` and `bff/src/index.ts` — signed-out versus offline: the `4401` close after
   `__bff_auth_required`, and `GET /api/status` with `redirect: "manual"`.
@@ -57,28 +58,6 @@ closing, a reload, a device switch, or the whole BFF restarting.
   See `docs/upstream-notes.md#stop-cancellation-call-chain`.
 
 ## Requirements
-
-### Requirement: Text between tool calls folds into the turn's work
-
-The transcript SHALL drop blank assistant text, treat text that more work follows within the same turn
-as narration, and present a turn's steps as one run headed by its latest narration line, so that only
-the turn's last text reads as an answer.
-
-#### Scenario: A local model that narrates between calls
-
-- **WHEN** a turn arrives as thinking, a tool call, a newline, another tool call, then a final sentence
-- **THEN** the newline is not rendered, the tool calls are one run, and only the final sentence is
-  shown as the answer
-
-#### Scenario: The newest text while a turn is still working
-
-- **WHEN** a text part has just arrived live and no step has followed it yet
-- **THEN** it is shown as the answer, and is re-folded into narration as soon as a step follows it
-
-#### Scenario: A run with nothing left in it
-
-- **WHEN** a filter hides a turn's whole run of steps, or its narration was the only content
-- **THEN** what renders is those messages themselves, not an empty fold headed "0 steps"
 
 ### Requirement: Every tool call is a transcript step; only a real approval opens the sheet
 
@@ -545,7 +524,7 @@ shows the same continuing timer instead of restarting it.
 
 ### Requirement: Steps compact by default, extended one switch away
 
-The Filter sheet's Display section SHALL offer a `Compact steps` choice, on by default and remembered.
+The Filter sheet's Display section SHALL offer a `Collapsed steps` choice, on by default and remembered.
 With it on, a live run renders as the activity line; with it off, a live run shows its steps one by one
 as today. A finished run folds identically either way.
 
@@ -556,7 +535,7 @@ as today. A finished run folds identically either way.
 
 #### Scenario: One switch restores the extended reading
 
-- **WHEN** the operator unticks `Compact steps` in Filter → Display and runs another turn
+- **WHEN** the operator unticks `Collapsed steps` in Filter → Display and runs another turn
 - **THEN** the live steps stream one per row again, and the choice survives a reload
 
 ### Requirement: A momentary link drop leaves no stale banner
@@ -574,3 +553,26 @@ keeps its banner until dismissed.
 
 - **WHEN** the app-server refused something and named the reason
 - **THEN** that banner stays until the operator dismisses it
+
+### Requirement: Agent text is never folded; a run folds only its steps
+
+The transcript SHALL render every non-blank main-agent text and every user message as its own visible
+bubble, wherever it falls in a turn, and SHALL fold only consecutive steps — reasoning, tool calls,
+reminders, subagent replies — into a run of `N steps`. A step run ends at a message; a turn that works,
+speaks, and works again renders as fold, bubble, fold.
+
+#### Scenario: Narration between tool calls stays visible
+
+- **WHEN** a turn arrives as thinking, a tool call, a sentence, another tool call, then a final sentence
+- **THEN** both sentences render as ordinary agent messages and each run of consecutive steps is its
+  own folded `N steps` line — no sentence sits hidden as a fold's headline
+
+#### Scenario: Live text followed by a step stays visible
+
+- **WHEN** a live turn streams text and then starts another tool call
+- **THEN** the text stays a visible bubble and the following steps fold into a new run below it
+
+#### Scenario: A run with nothing left in it
+
+- **WHEN** a filter hides a turn's whole run of steps
+- **THEN** no empty fold renders where the run was
