@@ -271,7 +271,7 @@ After an upstream sync, the app-server container's own installed `@letta-ai/lett
 #### Scenario: The container reports the synced release
 
 - **WHEN** the flow's review instance is deployed after the sync
-- **THEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` inside the app-server container names the synced release
+- **THEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` inside the app-server container carries the synced release as its `version` field value — the proof is the version field itself, grepped, not a version string seen somewhere in the file
 
 #### Scenario: About shows it
 
@@ -377,3 +377,22 @@ Since 0.34.112 the letta-code CLI refuses Node below 22 at startup (`src/runtime
 
 - **WHEN** the flow's review instance is deployed after the sync
 - **THEN** `node -p process.versions.node` inside the app-server container answers a major version of 22 or higher
+
+### Requirement: An apply_patch call is judged by the files its hunks touch
+
+Since v0.34.118 upstream's checker SHALL judge an `apply_patch` call as an `ApplyPatch` permission family:
+its patch-hunk file paths SHALL match the same allow/deny rules as any other tool, and a `git` call SHALL be
+unwrapped past global options that take values before shell rules match it. This stack ships both as is:
+deny rules come only from per-agent tool access and mode, and no policy file is written here.
+
+#### Scenario: The matcher ships in the pinned build
+
+- **WHEN** the flow's review instance is deployed after the sync and the app-server container's `letta.js`
+  is grepped for the canonical family name
+- **THEN** the literal `ApplyPatch` is found — upstream's `patchRuleMatcher` and its `git` option unwrapping
+  (`-C`, `-c`, `--git-dir`, …) are in the shipped bundle
+
+#### Scenario: No policy file appeared with the move
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** none of `/root/.letta/command-policy.json`, `/root/.letta/file-policy.json`, `/root/.letta/policy/command-policy.json` or `/root/.letta/policy/file-policy.json` exists inside the app-server container, so the new matcher has only the stack's own deny rules to match against

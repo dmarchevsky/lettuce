@@ -235,4 +235,17 @@ describe("parseFrontmatter", () => {
     expect(frontmatter.tags).toEqual(["a", "b"]);
     expect(frontmatter.name).toBe('"quoted"');
   });
+
+  test("parses an empty frontmatter block like upstream", () => {
+    // v0.34.118 upstream: an empty `---` block is empty frontmatter, not no frontmatter.
+    const { frontmatter, body } = parseFrontmatter("---\n---\nbody text");
+    expect(frontmatter).toEqual({});
+    expect(body).toBe("body text");
+    // A bare header with no body parses the same way (upstream's own test shape).
+    expect(parseFrontmatter("---\n---")).toEqual({ frontmatter: {}, body: "" });
+    // A body whose first line looks like a frontmatter key stays the body.
+    const titled = parseFrontmatter("Title: not frontmatter\n---\nmore");
+    expect(titled.frontmatter).toEqual({});
+    expect(titled.body).toBe("Title: not frontmatter\n---\nmore");
+  });
 });

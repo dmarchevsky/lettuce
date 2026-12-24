@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.68.0-letta_0.34.120] - 2026-12-24
+
+### Changed
+- **letta-code 0.34.120: patch approvals read the files they touch, and Slack says what it is asking.** An `apply_patch` request is now judged by the file paths its hunks touch against the same allow and deny rules as any other tool. The Slack approval prompt lists the tool's input and flags a truncated one (approving still runs the full call), and channel replies keep their Markdown and Unicode instead of escaping them. A task's result reminder now arrives only when the task really completed, and a zero-length cron delay is rejected instead of firing at once. A skill file opening with an empty `---` block now reads in Settings → Global skills the way the agent's own reader reads it. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
+
 ## [v0.67.1-letta_0.34.117] - 2026-12-24
 
 ### Added

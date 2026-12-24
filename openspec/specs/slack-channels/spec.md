@@ -193,3 +193,17 @@ start is unchanged when no Slack account exists.
 - **WHEN** the container has no outbound access at that moment
 - **THEN** the gateway logs that Slack support is not installed and keeps running — the Telegram bot is
   unaffected — and the next start retries
+
+### Requirement: A Slack approval prompt shows the tool's input
+
+Slack's presentation SHALL show a person the input of the call they approve: an approval prompt SHALL list
+the tool's input and flag how much of it is truncated (upstream #6458 — approving runs the full input), and
+channel replies SHALL preserve the message's Markdown and Unicode (upstream #6460). This stack ships that
+upstream rendering unchanged: the gateway formats, the BFF still only writes the account record.
+
+#### Scenario: The prompt shows the input
+
+- **WHEN** the operator triggers a tool approval against their Slack app
+- **THEN** the prompt lists the tool's input and, when it is too long, states how many characters were
+  omitted while approving runs the full input, and a reply carrying Markdown or Unicode arrives formatted
+  rather than escaped
