@@ -83,7 +83,9 @@ test("a TrustWorkspace approval reads its settings preview as text", async () =>
   );
   expect(handle.text(".sheet-head")).toContain("Approve TrustWorkspace?");
   expect(handle.text(".approval-preview")).toContain('Trust "/work/Review"?');
-  expect(handle.text(".approval-preview")).toContain('hooks.post_turn = {"command":"summarize.sh"}');
+  expect(handle.text(".approval-preview")).toContain(
+    'hooks.post_turn = {"command":"summarize.sh"}',
+  );
   // The preview replaced the JSON block; it did not sit beside it.
   expect(handle.find(".tool-args")).toBeNull();
   expect(handle.button("Approve")).not.toBeNull();
