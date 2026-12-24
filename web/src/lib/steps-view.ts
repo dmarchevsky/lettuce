@@ -1,7 +1,8 @@
 /**
  * How the live turn's steps are shown: folded into the one activity line
- * (compact, the default), or one step per row (extended). A reading preference
+ * (collapsed, the default), or one step per row (extended). A reading preference
  * like the timestamps — remembered per browser, nothing server-side needs it.
+ * The storage key keeps the old `compact` name; the switch reads "Collapsed steps".
  */
 import { defaultStorage, type MaybeStorage, readStored } from "./storage.ts";
 

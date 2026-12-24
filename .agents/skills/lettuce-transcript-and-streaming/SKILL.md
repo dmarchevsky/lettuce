@@ -1,6 +1,6 @@
 ---
 name: lettuce-transcript-and-streaming
-description: 'lettuce wire shapes the UI depends on (several untyped, so typecheck cannot catch drift): tool_return_message''s two shapes, every call as approval_request_message, async AskUserQuestion receipts and the question card, channel_send promotion, narration folding in groupTranscript, provider errors as JSON, why Stop cannot cancel a local generation, the browser socket's own ping/pong watchdog and the hold that keeps an unconfirmed send through a reload, the live-only data the BFF keeps (turn errors, token usage, step limit) and what a deleted conversation drops, turn-push settling, otid echo retirement, signed-out vs offline, the live activity line's phase grammar, and streaming render cost. Read before touching web/src/lib/messages.ts, QuestionCard/ApprovalSheet, web/src/lib/working.ts or LiveActivityLine.tsx, bff/src/session/turn-errors.ts, turn-usage.ts, step-limit-watchdog.ts, inflight.ts, bff/src/push/turn-watcher.ts, web/src/lib/auth-probe.ts or use-conversation.ts.'
+description: 'lettuce wire shapes the UI depends on (several untyped, so typecheck cannot catch drift): tool_return_message''s two shapes, every call as approval_request_message, async AskUserQuestion receipts and the question card, channel_send promotion, groupTranscript folding steps only (messages never fold), provider errors as JSON, why Stop cannot cancel a local generation, the browser socket's own ping/pong watchdog and the hold that keeps an unconfirmed send through a reload, the live-only data the BFF keeps (turn errors, token usage, step limit) and what a deleted conversation drops, turn-push settling, otid echo retirement, signed-out vs offline, the live activity line's phase grammar, and streaming render cost. Read before touching web/src/lib/messages.ts, QuestionCard/ApprovalSheet, web/src/lib/working.ts or LiveActivityLine.tsx, bff/src/session/turn-errors.ts, turn-usage.ts, step-limit-watchdog.ts, inflight.ts, bff/src/push/turn-watcher.ts, web/src/lib/auth-probe.ts or use-conversation.ts.'
 ---
 
 # Transcript shapes, approvals, questions, stop
@@ -74,12 +74,12 @@ description: 'lettuce wire shapes the UI depends on (several untyped, so typeche
   return's `status === "error"` is the **only** failure signal (success text: `Message sent to telegram
   (message_id: N)`, `letta-code/src/channels/message-channel-executor.ts`). No return yet = pending, with **no**
   delivery badge.
-- **Every model text part is an `assistant_message`, even `"\n"`.** `groupTranscript` drops blank text, treats
-  text followed by more work **in the same turn** as narration (boundaries: your message, a task
-  notification, an injected reminder, a notice), and folds a turn's work into one run headed by its latest
-  narration; only the turn's last text is an answer (live: the newest text until a step follows). A run left
-  with no steps renders as its narration messages, not "0 steps" — also what the Filter sheet's `thinking` /
-  `tool_runs` switches leave.
+- **Every model text part is an `assistant_message`, even `"\n"`.** `groupTranscript` drops blank text and
+  folds **only steps** (reasoning, tool calls, reminders, subagent replies): every user message and every
+  non-blank agent text is a visible bubble wherever it falls, and a text ends the current step run — an
+  earlier design folded intermediate text into the run as its headline, which read as a collapsed message.
+  So a turn that works, speaks, and works again renders as fold / bubble / fold. A run the Filter sheet's
+  `thinking` / `tool_runs` switches leave with no steps renders as its messages, not "0 steps".
 - **Provider errors arrive as JSON**: `localProviderErrorDetail` (`local-provider-errors.ts`) appends
   `JSON.stringify()` of `responseBody`/`data`/`body`/`detail`/`code` to the terminal `loop_error`;
   `splitErrorDetail` (`messages.ts`) lifts the payload's `message` as headline and keeps the body behind a

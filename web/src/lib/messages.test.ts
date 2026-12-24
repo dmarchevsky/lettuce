@@ -512,25 +512,31 @@ describe("detail switches (the Filter sheet's Details section)", () => {
   });
 
   test("with Thinking and Tool runs off, no run is left to fold anything into", () => {
-    const runOf = (hidden: FilterDetail[]) => {
-      const items = groupTranscript(filterEntries(entries, ALL, new Set(hidden)));
-      const run = items.find((i) => i.kind === "steps");
-      return run && run.kind === "steps" ? run.counts : null;
-    };
-    // A call and its return are two steps under one label, and the Telegram call
-    // is the last step before its card splits the run.
-    expect(runOf([])).toEqual([
-      ["Thinking", 1],
-      ["Bash", 2],
-      ["MessageChannel", 1],
+    const countsOf = (hidden: FilterDetail[]) =>
+      groupTranscript(filterEntries(entries, ALL, new Set(hidden))).flatMap((item) =>
+        item.kind === "steps" ? [item.counts] : [],
+      );
+    // The agent's "On it." is a message, so it splits the work: thinking alone,
+    // then the Bash call with its return (two steps, one label) and the
+    // Telegram call as one run, the card, then the return that follows it.
+    expect(countsOf([])).toEqual([
+      [["Thinking", 1]],
+      [
+        ["Bash", 2],
+        ["MessageChannel", 1],
+      ],
+      [["MessageChannel", 1]],
     ]);
-    expect(runOf(["thinking"])).toEqual([
-      ["Bash", 2],
-      ["MessageChannel", 1],
+    expect(countsOf(["thinking"])).toEqual([
+      [
+        ["Bash", 2],
+        ["MessageChannel", 1],
+      ],
+      [["MessageChannel", 1]],
     ]);
-    // Both off: the turn's narration is all that is left, and that is a message,
-    // not a fold headed "0 steps".
-    expect(runOf(["thinking", "tool_runs"])).toBeNull();
+    // Both off: the agent's own line is all that is left, and that is a
+    // message, not a fold headed "0 steps".
+    expect(countsOf(["thinking", "tool_runs"])).toEqual([]);
     const items = groupTranscript(filterEntries(entries, ALL, new Set(["thinking", "tool_runs"])));
     expect(items.map((i) => i.kind)).toEqual(["message", "message", "message"]);
   });
@@ -1608,33 +1614,39 @@ describe("groupTranscript", () => {
     const steps = items[1];
     if (steps?.kind !== "steps") throw new Error("expected steps");
     expect(steps.steps).toBe(5);
-    expect(steps.headline).toBeUndefined();
   });
 
-  test("narration folds into the turn's one run, headed by the latest line", () => {
+  test("text between tool calls stays a visible message and splits the run", () => {
+    const think = e("reasoning");
     const first = e("assistant", { text: "Evidence loaded. Checking scan:" });
     const second = e("assistant", { text: "Scan done. Selecting the batch:" });
     const answer = e("assistant", { text: "Drafted two resumes." });
     const items = groupTranscript([
       e("user"),
-      e("reasoning"),
+      think,
       first,
       e("tool_call", { toolName: "Bash" }),
       second,
       e("tool_call", { toolName: "Bash" }),
       answer,
     ]);
-    expect(items.map((i) => i.kind)).toEqual(["message", "steps", "message"]);
-    const steps = items[1];
-    if (steps?.kind !== "steps") throw new Error("expected steps");
-    expect(steps.entries.map((x) => x.id)).toContain(first.id);
-    expect(steps.steps).toBe(3);
-    expect(steps.counts).toEqual([
-      ["Thinking", 1],
-      ["Bash", 2],
+    // Only steps fold. Each block of work is its own run, and nothing the agent
+    // wrote hides inside one.
+    expect(items.map((i) => i.kind)).toEqual([
+      "message",
+      "steps",
+      "message",
+      "steps",
+      "message",
+      "steps",
+      "message",
     ]);
-    expect(steps.headline).toBe("Scan done. Selecting the batch:");
-    expect(items[2]).toMatchObject({ kind: "message", entry: { id: answer.id } });
+    const run = items[1];
+    if (run?.kind !== "steps") throw new Error("expected steps");
+    expect(run.entries.map((x) => x.id)).toEqual([think.id]);
+    expect(run.counts).toEqual([["Thinking", 1]]);
+    expect(items[2]).toMatchObject({ kind: "message", entry: { id: first.id } });
+    expect(items[6]).toMatchObject({ kind: "message", entry: { id: answer.id } });
   });
 
   test("an answer stays an answer when the next turn starts with a task or reminder", () => {
@@ -1645,25 +1657,25 @@ describe("groupTranscript", () => {
     }
   });
 
-  test("live, the newest text is an answer until a step follows it", () => {
+  test("live, text followed by a step stays a visible message", () => {
     const text = e("assistant", { text: "Fetching:" });
     const live = groupTranscript([e("user"), e("reasoning"), text]);
     expect(live.at(-1)).toMatchObject({ kind: "message", entry: { id: text.id } });
     const later = groupTranscript([e("user"), e("reasoning"), text, e("tool_call")]);
-    expect(later.map((i) => i.kind)).toEqual(["message", "steps"]);
+    expect(later.map((i) => i.kind)).toEqual(["message", "steps", "message", "steps"]);
   });
 
   test("a run with no steps left is not a run", () => {
-    // What hiding a turn's steps leaves behind: its narration line, and a card
-    // that stands outside the run by itself. A fold headed "0 steps" is a box
-    // around nothing, so what is left reads as the agent's own lines.
-    const narration = e("assistant", { text: "Putting this on Telegram:" });
-    const items = groupTranscript([e("user"), narration, e("channel_send")]);
+    // A fold headed "0 steps" is a box around nothing, so a step-less run
+    // reads as plain messages instead — here the agent's own line before the
+    // Telegram card that stands on its own.
+    const line = e("assistant", { text: "Putting this on Telegram:" });
+    const items = groupTranscript([e("user"), line, e("channel_send")]);
     expect(items.map((i) => i.kind)).toEqual(["message", "message", "message"]);
-    expect(items[1]).toMatchObject({ entry: { id: narration.id } });
+    expect(items[1]).toMatchObject({ entry: { id: line.id } });
   });
 
-  test("a subagent's reply is still a counted step, never narration", () => {
+  test("a subagent's reply is still a counted step, not an agent message", () => {
     const items = groupTranscript([
       e("assistant", { subagentId: "sub-1" }),
       e("tool_call", { toolName: "Bash" }),
@@ -1671,7 +1683,6 @@ describe("groupTranscript", () => {
     const steps = items[0];
     if (steps?.kind !== "steps") throw new Error("expected steps");
     expect(steps.steps).toBe(2);
-    expect(steps.headline).toBeUndefined();
   });
 });
 

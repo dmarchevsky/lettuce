@@ -1311,37 +1311,6 @@ nav.rail.rail-collapsed {
     display: none;
   }
 }
-/* A run headed by the agent's latest narration: that line on top, in the text
-   colour and clipped to one line, the counts muted under it. */
-.steps.headed > .steps-head {
-  align-items: flex-start;
-}
-.steps.headed > .steps-head > .chevron {
-  margin-top: 3px;
-}
-.steps-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0_5);
-  flex: 1;
-  min-width: 0;
-}
-.steps-headline {
-  color: var(--text);
-  font-size: var(--text-ui);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.steps-line {
-  display: flex;
-  gap: var(--space-1_5);
-  min-width: 0;
-}
-.steps-line .steps-count {
-  color: var(--muted);
-  font-weight: 400;
-}
 /* The live run: its head is the activity line (see `LiveActivityLine.tsx`),
    so the counts and the chevron gave way to it — the pulsing dots already
    say that more is coming. The head cannot be the toggle button: the amber
@@ -1380,25 +1349,6 @@ nav.rail.rail-collapsed {
 }
 .steps.live.solo > .steps-head > .working-line {
   padding: 0;
-}
-/* The agent's narration inside an open run: its own words, on the agent's
-   rail colour, without the panel an answer gets. */
-.entry.narration {
-  flex-direction: row;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: var(--space-0_5) 0 var(--space-0_5) var(--space-3);
-  border-left: 2px solid var(--agent);
-}
-.entry.narration .bubble {
-  flex: 1;
-  font-size: var(--text-ui);
-}
-.entry.narration time {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .step-name {
   font-size: var(--text-md);
