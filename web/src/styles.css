@@ -2994,6 +2994,27 @@ button {
 .approval-origin .waiting {
   color: var(--warn);
 }
+
+/* The TrustWorkspace approval carries no arguments: its whole payload is upstream's
+   prose — a title, one warning line, then the settings files and entries it would
+   enable. That reads as text, in the same box treatment .tool-args gives a payload —
+   framed and scrollable, but typed like prose, not code. */
+.approval-preview {
+  padding: var(--space-2_5) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow: auto;
+}
+.approval-preview p {
+  margin: 0 0 var(--space-2);
+}
+.approval-preview p:last-child {
+  margin-bottom: 0;
+}
 /* A tall textarea the sheet or form hands its whole width to: the Deny-reason box in
    the approval sheet and the base system prompt in the agent form. Named for what it
    is, so neither one's redesign can move the other. */

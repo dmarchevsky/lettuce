@@ -249,6 +249,13 @@ export function summarizeToolCall(
       };
     }
 
+    // letta-code 0.34.113: ask to trust this workspace and enable its project hooks and
+    // permissions. The tool takes no arguments (its schema is an empty object), so the
+    // object of the line is fixed prose, not an argument.
+    case "TrustWorkspace": {
+      return { headline: "this workspace", mono: false };
+    }
+
     case "Wake": {
       const action = str(args, "action");
       if (!action) return null;

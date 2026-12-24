@@ -70,3 +70,29 @@ test("a queue the agent raised itself still says how long it is", async () => {
   expect(handle.text(".approval-origin")).not.toContain("Code Mode script");
   handle.unmount();
 });
+
+test("a TrustWorkspace approval reads its settings preview as text", async () => {
+  const handle = await sheet(
+    approval({
+      toolName: "TrustWorkspace",
+      input: {
+        description:
+          'Trust "/work/Review"?\nThis permanently enables project hooks and permissions, including future changes.\n.letta/settings.json\nhooks.post_turn = {"command":"summarize.sh"}',
+      },
+    }),
+  );
+  expect(handle.text(".sheet-head")).toContain("Approve TrustWorkspace?");
+  expect(handle.text(".approval-preview")).toContain('Trust "/work/Review"?');
+  expect(handle.text(".approval-preview")).toContain('hooks.post_turn = {"command":"summarize.sh"}');
+  // The preview replaced the JSON block; it did not sit beside it.
+  expect(handle.find(".tool-args")).toBeNull();
+  expect(handle.button("Approve")).not.toBeNull();
+  handle.unmount();
+});
+
+test("an approval that does have arguments keeps the JSON block", async () => {
+  const handle = await sheet(approval());
+  expect(handle.find(".approval-preview")).toBeNull();
+  expect(handle.text(".tool-args")).toContain("post_payment");
+  handle.unmount();
+});

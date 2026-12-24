@@ -672,4 +672,13 @@ describe("describeTool", () => {
     expect(snap.object).toBe("codemode-3");
     expect(snap.mono).toBe(true);
   });
+
+  test("reads a TrustWorkspace call as one short ask", () => {
+    const call = entry({ kind: "tool_call", toolName: "TrustWorkspace", toolArgs: "{}" });
+    const snap = describeTool(call, null);
+    expect(snap.verb).toBe("Trust");
+    expect(snap.icon).toBe("shield");
+    expect(snap.object).toBe("this workspace");
+    expect(snap.mono).toBeFalsy();
+  });
 });
