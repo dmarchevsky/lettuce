@@ -5,8 +5,13 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.67.0-letta_0.34.117] - 2026-12-24
+
+### Added
+- **A workspace-trust ask reads as one.** When the agent asks to enable a workspace's project hooks and permissions (`TrustWorkspace`), the transcript step reads "Trust this workspace" and the approval card lists what would be enabled as plain lines instead of a JSON blob.
+
 ### Changed
-- **letta-code 0.34.111: memory notes carry their date, and one oversized stream update no longer kills your turn.** A `Memory` read now shows when its lines were last edited — `[2026-12-22, today]`-style markers and `last_edited` stamps — with broader guidance to verify a note before repeating it. And a stream update too big for the wire now arrives trimmed with a warning instead of cancelling the running turn. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
+- **letta-code 0.34.117: memory notes carry their date, and one oversized stream update no longer kills your turn.** A `Memory` read now shows when its lines were last edited — `[2026-12-22, today]`-style markers and `last_edited` stamps — with broader guidance to verify a note before repeating it. And a stream update too big for the wire now arrives trimmed with a warning instead of cancelling the running turn. Upstream also ships two organization guards — a file policy beside the command policy, both inert until a policy file appears — and a llama.cpp model now budgets usage and compaction by the context window its server actually serves. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
 
 ## [v0.66.0-letta_0.34.110] - 2026-12-21
 
