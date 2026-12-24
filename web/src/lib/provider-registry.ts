@@ -352,6 +352,31 @@ export async function fetchServedHandles(handles: string[]): Promise<Set<string>
   return new Set(body.served ?? []);
 }
 
+/**
+ * What the endpoints themselves report as each model's context window — the served
+ * runtime window and, when it differs, the training window
+ * (`bff/src/providers/served-context.ts`). A handle the endpoint cannot answer for
+ * gets no entry; that is "unknown", not an error, and the row keeps its plain number.
+ */
+export interface ServedWindow {
+  /** Tokens the server actually gives one request (`n_ctx`). */
+  served?: number;
+  /** Tokens the model was trained on (`n_ctx_train`), when reported. */
+  train?: number;
+}
+
+export async function fetchServedContext(
+  handles: string[],
+): Promise<Record<string, ServedWindow>> {
+  if (handles.length === 0) return {};
+  const params = new URLSearchParams();
+  for (const handle of handles) params.append("handle", handle);
+  const body = (await (
+    await ok(await fetch(`/api/providers/served-context?${params.toString()}`))
+  ).json()) as { entries?: Record<string, ServedWindow> };
+  return body.entries ?? {};
+}
+
 export async function fetchModelStatus(handle: string): Promise<ModelStatus> {
   const body = (await (
     await ok(await fetch(`/api/providers/model-status?handle=${encodeURIComponent(handle)}`))
