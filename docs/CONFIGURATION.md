@@ -488,6 +488,14 @@ container recreate. A connection the app-server holds itself still discovers its
 own models, and a model of one that reports nothing keeps the same **Edit**
 action.
 
+A model row under a llama.cpp-style endpoint also shows the window the server
+itself reports: the BFF reads its native `/models` (`n_ctx` and `n_ctx_train`) and
+the row reads `served 16k · train 128k` when the two differ, `served 16k` when the
+endpoint reports one window, and today's plain number when it reports none. This is
+a display fact, read through a short-lived cache (and re-read by **Refresh models**);
+what a turn compacts against is still the published window — the declaration above
+remains the one that retunes agents.
+
 ## Refreshing model lists, and the default model
 
 **Refresh models** (Settings → Providers & models) asks every provider's endpoint

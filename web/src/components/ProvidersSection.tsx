@@ -93,9 +93,10 @@ export function servedContextLabel(
   declared: number | undefined,
 ): string {
   if (served?.served !== undefined) {
-    return served.train !== undefined && served.train !== served.served
-      ? `served ${tokenLabel(served.served)} · train ${tokenLabel(served.train)}`
-      : `served ${tokenLabel(served.served)}`;
+    if (served.train !== undefined && served.train !== served.served) {
+      return `served ${tokenLabel(served.served)} · train ${tokenLabel(served.train)}`;
+    }
+    return `served ${tokenLabel(served.served)}`;
   }
   return declared === undefined ? "" : tokenLabel(declared);
 }
