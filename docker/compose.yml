@@ -426,7 +426,7 @@ services:
       # Compose, so these pins are handed over as env — the same literal that
       # picks the tag two services below, never a second copy of it.
       SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.6-410179429}
-      DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.7.0}
+      DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.8.0}
       WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.10.0}
       CLOUDFLARED_VERSION: ${CLOUDFLARED_VERSION:-2026.12.2}
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
@@ -692,7 +692,7 @@ services:
     build:
       context: ddg-mcp
       args:
-        DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.7.0}
+        DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.8.0}
     image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.0-letta_0.34.120}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
