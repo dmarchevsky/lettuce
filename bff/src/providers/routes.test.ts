@@ -9,6 +9,7 @@ import type { FallbackMove } from "./fallback.ts";
 import type { ReconciledProvider } from "./reconcile.ts";
 import { type ProviderRouteDeps, registerProviderRoutes } from "./routes.ts";
 import type { ProviderSight } from "./sight.ts";
+import type { ServedContextCache } from "./served-context.ts";
 import { ModelCapsStore } from "./store.ts";
 import { PROVIDERS_MOD_PATH } from "./vision.ts";
 
@@ -46,6 +47,8 @@ async function setup(
     /** What the refresh pass returns, and what the fallback pass moves. */
     reconcile?: ReconciledProvider[];
     moves?: FallbackMove[];
+    /** What the served-context probe answers per model id (`served-context.ts`). */
+    servedWindows?: Record<string, { served?: number; train?: number }>;
   } = {},
 ) {
   const modelCaps = new ModelCapsStore(
@@ -58,6 +61,7 @@ async function setup(
   /** Why the fallback pass ran, and the handle it was set to. */
   const heals: string[] = [];
   let defaultHandle: string | null = overrides.defaultModel ?? null;
+  let servedContextClears = 0;
   let refreshes = 0;
   const sight = {
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
@@ -105,6 +109,12 @@ async function setup(
       },
     },
     reconcile: async () => overrides.reconcile ?? [],
+    servedContext: {
+      windowsForBase: async () => new Map(Object.entries(overrides.servedWindows ?? {})),
+      clear: () => {
+        servedContextClears += 1;
+      },
+    } as unknown as ServedContextCache,
   };
   const app = new Hono<TestEnv>();
   registerProviderRoutes(app, deps);
@@ -115,6 +125,7 @@ async function setup(
     calls,
     heals,
     refreshes: () => refreshes,
+    servedContextClears: () => servedContextClears,
     defaultModel: () => defaultHandle,
   };
 }
@@ -898,5 +909,36 @@ describe("Nothing is known yet — an empty served mirror", () => {
     const saved = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/unsure" });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toMatchObject({ default: "llm/unsure" });
+  });
+});
+
+describe("GET /api/providers/served-context", () => {
+  test("answers only handles whose local endpoint is known", async () => {
+    const { app } = await setup({
+      bases: { "llama-cpp": "http://localhost:8080/v1" },
+      servedWindows: {
+        Qwen: { served: 16384, train: 135168 },
+        Gemma: { served: 32768 },
+      },
+    });
+    const response = await send(
+      app,
+      "GET",
+      "/api/providers/served-context?handle=llama-cpp/Qwen&handle=llama-cpp/Gemma&handle=llama-cpp/Gone&handle=openai/gpt",
+    );
+    // `Gone` is not what the endpoint reported and `openai/gpt` has no known base:
+    // both get no entry, which the row reads as "keep today's number".
+    expect(await response.json()).toEqual({
+      entries: {
+        "llama-cpp/Qwen": { served: 16384, train: 135168 },
+        "llama-cpp/Gemma": { served: 32768 },
+      },
+    });
+  });
+
+  test("Refresh models drops the probe cache", async () => {
+    const { app, servedContextClears } = await setup({ reconcile: [] });
+    await send(app, "POST", "/api/providers/refresh");
+    expect(servedContextClears()).toBe(1);
   });
 });
