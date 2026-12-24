@@ -2,21 +2,19 @@
 
 ## Purpose
 
-Everything about *which model answers* is decided in two screens: Settings → Providers & models,
-where the operator points the app at model endpoints they run or hold a key for, and the model
-pickers (a conversation's runtime, an agent's default) where a handle is chosen. The BFF is the one
-holding the app-server connection, so it is also the one that knows what is actually served right now,
-which models each endpoint has been narrowed to show, and what a model that reports no capabilities of
-its own can really do. This capability covers that surface plus the two runtime bounds that decide
-whether a turn is allowed to keep calling the model: the per-agent model call limit the BFF enforces
-itself, and the local provider timeout that bounds prefill and nothing else.
+(unchanged from the baseline — this delta adds one requirement and corrects one file
+list.)
 
 ## Where it lives
 
 - `bff/src/providers/routes.ts` — `GET|POST|DELETE /api/providers`, `POST /api/providers/models`
-  (probe an endpoint), `PUT /api/providers/connection-models`, `GET|PUT|DELETE /api/model-caps`.
+  (probe an endpoint), `PUT /api/providers/connection-models`, `GET|PUT|DELETE /api/model-caps`,
+  `GET /api/providers/served-context` (served vs train window per local model).
 - `bff/src/providers/registry.ts` — `PROVIDER_TYPES` (local and cloud scoped types from pi-ai's own
   catalog) and `parseProviderBody`, which turns a form into a provider or refuses with a reason.
+- `bff/src/providers/served-context.ts` — the native-context probe: it reads a llama.cpp
+  endpoint's `meta.n_ctx` / `meta.n_ctx_train` (with the `/props` fallback) through a short-TTL
+  cache, and decides which local providers it can ask.
 - `bff/src/providers/store.ts` — `ModelCapsStore`: the endpoints the operator added, the per-model
   capability declarations, and the per-connection set of models left out of the list. Keys are
   write-only; no route echoes one back.
@@ -28,19 +26,9 @@ itself, and the local provider timeout that bounds prefill and nothing else.
 - `bff/src/agents/step-limit.ts` (`AgentStepLimitStore`, `GET|PUT /api/agents/step-limit/:agentId`,
   `/app/data/agent-step-limits.json`) and `bff/src/session/step-limit-watchdog.ts` (the enforcement).
 - `bff/src/session/turn-usage.ts` — one `usage_statistics` delta per model step, which is what the
-  watchdog counts.
-- `bff/src/session/context-size.ts` — the declared context window behind the point where upstream
-  compacts a conversation.
-- `bff/src/session/context-watchdog.ts` — `ContextWatchdog` (fed by `turn_finished` frames),
-  `isContextExhaustionError`, `effectiveContextLimit`, `CONTEXT_COMPACT_COOLDOWN_MS`; its ratio is
-  `contextWatchdogRatio` in `bff/src/config.ts`, read from `CONTEXT_WATCHDOG_RATIO` (default `0.9`, `0`
-  off, documented in `docs/CONFIGURATION.md`), and it measures against the smaller of that window and
-  `context-size.ts`'s compact point.
-- `docker/compose.yml` — `LETTA_CODE_LOCAL_PROVIDER_TIMEOUT_MS` for `app-server` (the default
-  five minutes raised to thirty), and `LETTA_STREAM_STALL_STATUS_TIMEOUT_MS`, which is a different
-  reconciler and unrelated to the LLM timeout.
-- Web: `web/src/components/ModelPicker.tsx`, `ProvidersSection.tsx`, `ConnectionPickerSheet.tsx`,
-  `web/src/lib/provider-registry.ts`, and the model field in `web/src/components/AgentGeneralSection.tsx`.
+  context gauge fills from.
+- `web/src/components/ProvidersSection.tsx` — the pane: providers, models, declarations, and the
+  served/train context display on a local model's row.
 
 ## Upstream boundary
 
@@ -605,3 +593,27 @@ Since 0.34.114 the app SHALL budget a local-provider turn by the context window 
 
 - **WHEN** the operator's llama.cpp serves an `n_ctx` different from the loaded model's training window
 - **THEN** the conversation's usage and compaction follow the served number, not the old clamp
+
+### Requirement: The served context window of a local model is visible
+
+When a local provider's endpoint reports a runtime context window, the model row for that
+provider in Settings → Providers & models SHALL show the served window rather than an
+undifferentiated number, and SHALL name the training window beside it when the two differ.
+The BFF SHALL read both from the endpoint's own native API (llama.cpp `meta.n_ctx` /
+`meta.n_ctx_train`, with the `/props` fallback) through a short-lived cache, never from
+stored configuration.
+
+#### Scenario: Served and train windows differ
+
+- **WHEN** a llama.cpp endpoint serves a model whose `n_ctx` (16k) differs from its `n_ctx_train` (128k)
+- **THEN** the model's row shows `served 16k · train 128k`
+
+#### Scenario: One window is all the endpoint reports
+
+- **WHEN** the endpoint reports only the served window, or the two are equal
+- **THEN** the row shows `served 16k` with no train part
+
+#### Scenario: The endpoint says nothing
+
+- **WHEN** the local endpoint is unreachable or its response carries no context metadata
+- **THEN** the row keeps today's single context number, and no error is shown

@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
 import { KEEP_STORED_HINT } from "../lib/field-hints.ts";
 import { fetchModelCaps, type ModelCapsStore } from "../lib/model-caps.ts";
 import {
   type ConnectionModels,
   fetchProviders,
+  fetchServedContext,
   type Provider,
   type ProviderType,
   refreshProviderModels,
   refreshReport,
   removeProvider,
+  type ServedWindow,
   setDefaultModel,
 } from "../lib/provider-registry.ts";
 import { handleProvider, normalizeProviderKey } from "../lib/providers.ts";
@@ -80,6 +82,25 @@ function tokenLabel(tokens: number): string {
   return tokens >= 1024 ? `${Math.round(tokens / 1024)}k` : String(tokens);
 }
 
+/**
+ * The context line of a model row. The served window leads when the endpoint
+ * reports one — it is the limit a request actually meets — with the training
+ * window beside it when the two differ; today's declared number when the
+ * endpoint said nothing.
+ */
+export function servedContextLabel(
+  served: ServedWindow | undefined,
+  declared: number | undefined,
+): string {
+  if (served?.served !== undefined) {
+    if (served.train !== undefined && served.train !== served.served) {
+      return `served ${tokenLabel(served.served)} · train ${tokenLabel(served.train)}`;
+    }
+    return `served ${tokenLabel(served.served)}`;
+  }
+  return declared === undefined ? "" : tokenLabel(declared);
+}
+
 /** One row of the list: a provider this screen owns, or an app-server connection. */
 interface Row {
   prefix: string;
@@ -141,6 +162,11 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [form, setForm] = useState<{ editing: Provider | null } | null>(null);
   const [editingConnection, setEditingConnection] = useState<ConnectionEntry | null>(null);
   const [editingModel, setEditingModel] = useState<ModelEditTarget | null>(null);
+  /** What a local endpoint reported per handle (`GET /api/providers/served-context`). */
+  const [servedCtx, setServedCtx] = useState<Record<string, ServedWindow>>({});
+  /** Handles already asked, so expanding a row twice does not re-probe.
+   * The BFF cache owns the freshness; "Refresh models" clears both sides. */
+  const servedAsked = useRef(new Set<string>());
 
   /** Every handle left out on one of the operator's providers, as `prefix/model`. */
   const heldBack = useMemo(
@@ -188,6 +214,10 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const reconcile = async () => {
     setRefreshing(true);
     setReport("");
+    // The BFF drops its served-context cache in the same request; drop the pane's
+    // ask-list too, so the next expansion re-reads a server that may have reloaded.
+    servedAsked.current.clear();
+    setServedCtx({});
     try {
       const result = await refreshProviderModels();
       setReport(refreshReport(result));
@@ -199,6 +229,27 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       toast(errorMessage(cause), "bad");
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  /**
+   * Ask a local endpoint what it serves, the first time a row opens
+   * (`GET /api/providers/served-context`). Unknown handles stay unknown: the row
+   * keeps its plain number, and nothing is said about the failure.
+   */
+  const loadServedContext = async (row: Row) => {
+    if (row.scope !== "local") return;
+    const pending = row.models.filter((handle) => !servedAsked.current.has(handle));
+    if (pending.length === 0) return;
+    for (const handle of pending) servedAsked.current.add(handle);
+    try {
+      const entries = await fetchServedContext(pending);
+      if (Object.keys(entries).length > 0) {
+        setServedCtx((previous) => ({ ...previous, ...entries }));
+      }
+    } catch {
+      // The next expansion asks again; until then the plain number stands.
+      for (const handle of pending) servedAsked.current.delete(handle);
     }
   };
 
@@ -443,7 +494,10 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
                 type="button"
                 className="tool-head"
                 aria-expanded={expanded}
-                onClick={() => setOpen({ ...open, [row.prefix]: !expanded })}
+                onClick={() => {
+                  if (!expanded) void loadServedContext(row);
+                  setOpen({ ...open, [row.prefix]: !expanded });
+                }}
               >
                 <span className="tag">
                   {row.total !== undefined
@@ -461,6 +515,10 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
                   {handles.map((handle) => {
                     const model = models.models.find((entry) => entry.handle === handle);
                     const declared = caps.models[handle];
+                    const contextLabel = servedContextLabel(
+                      servedCtx[handle],
+                      declared?.contextWindow,
+                    );
                     return (
                       <li key={handle}>
                         <div className="row static">
@@ -471,10 +529,8 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
                               <span className="tag muted">Thinking</span>
                             ) : null}
                           </span>
-                          {declared ? (
-                            <span className="muted small">
-                              {tokenLabel(declared.contextWindow)}
-                            </span>
+                          {contextLabel ? (
+                            <span className="muted small">{contextLabel}</span>
                           ) : null}
                           {row.capsFixed ? null : (
                             <button

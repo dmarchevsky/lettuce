@@ -8,6 +8,7 @@ import type { DefaultModelStore } from "./default-model.ts";
 import type { FallbackMove } from "./fallback.ts";
 import type { ReconciledProvider } from "./reconcile.ts";
 import { type ProviderRouteDeps, registerProviderRoutes } from "./routes.ts";
+import type { ServedContextCache } from "./served-context.ts";
 import type { ProviderSight } from "./sight.ts";
 import { ModelCapsStore } from "./store.ts";
 import { PROVIDERS_MOD_PATH } from "./vision.ts";
@@ -46,6 +47,8 @@ async function setup(
     /** What the refresh pass returns, and what the fallback pass moves. */
     reconcile?: ReconciledProvider[];
     moves?: FallbackMove[];
+    /** What the served-context probe answers per model id (`served-context.ts`). */
+    servedWindows?: Record<string, { served?: number; train?: number }>;
   } = {},
 ) {
   const modelCaps = new ModelCapsStore(
@@ -58,6 +61,8 @@ async function setup(
   /** Why the fallback pass ran, and the handle it was set to. */
   const heals: string[] = [];
   let defaultHandle: string | null = overrides.defaultModel ?? null;
+  let servedContextClears = 0;
+  const probedBases: string[] = [];
   let refreshes = 0;
   const sight = {
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
@@ -105,6 +110,15 @@ async function setup(
       },
     },
     reconcile: async () => overrides.reconcile ?? [],
+    servedContext: {
+      windowsForBase: async (baseUrl: string) => {
+        probedBases.push(baseUrl);
+        return new Map(Object.entries(overrides.servedWindows ?? {}));
+      },
+      clear: () => {
+        servedContextClears += 1;
+      },
+    } as unknown as ServedContextCache,
   };
   const app = new Hono<TestEnv>();
   registerProviderRoutes(app, deps);
@@ -115,6 +129,8 @@ async function setup(
     calls,
     heals,
     refreshes: () => refreshes,
+    servedContextClears: () => servedContextClears,
+    probedBases: () => probedBases,
     defaultModel: () => defaultHandle,
   };
 }
@@ -898,5 +914,67 @@ describe("Nothing is known yet — an empty served mirror", () => {
     const saved = await send(app, "PUT", "/api/providers/default-model", { handle: "llm/unsure" });
     expect(saved.status).toBe(200);
     expect(await saved.json()).toMatchObject({ default: "llm/unsure" });
+  });
+});
+
+describe("GET /api/providers/served-context", () => {
+  test("answers only handles whose local endpoint is known", async () => {
+    const { app } = await setup({
+      bases: { "llama-cpp": "http://localhost:8080/v1" },
+      servedWindows: {
+        Qwen: { served: 16384, train: 135168 },
+        Gemma: { served: 32768 },
+      },
+    });
+    const response = await send(
+      app,
+      "GET",
+      "/api/providers/served-context?handle=llama-cpp/Qwen&handle=llama-cpp/Gemma&handle=llama-cpp/Gone&handle=openai/gpt",
+    );
+    // `Gone` is not what the endpoint reported and `openai/gpt` has no known base:
+    // both get no entry, which the row reads as "keep today's number".
+    expect(await response.json()).toEqual({
+      entries: {
+        "llama-cpp/Qwen": { served: 16384, train: 135168 },
+        "llama-cpp/Gemma": { served: 32768 },
+      },
+    });
+  });
+
+  test("Refresh models drops the probe cache", async () => {
+    const { app, servedContextClears } = await setup({ reconcile: [] });
+    await send(app, "POST", "/api/providers/refresh");
+    expect(servedContextClears()).toBe(1);
+  });
+
+  test("only a probeable local prefix reaches the probe", async () => {
+    // An app-server connection whose id names a type with no native context schema
+    // (Ollama), and the same type added by the operator, are never asked: an
+    // outside GET could only answer "unknown", and a cloud connection's base_url
+    // must not become an outbound probe at a third-party host at all.
+    const { app, modelCaps, probedBases } = await setup({
+      bases: { "llama-cpp": "http://192.0.2.7:8080/v1", ollama: "http://192.0.2.7:11434/v1" },
+    });
+    // The store knows one of our ollama-typed providers and one cloud provider.
+    modelCaps.setEndpoint("our-ollama", {
+      name: "Our Ollama",
+      type: "ollama",
+      scope: "local",
+      baseUrl: "http://192.0.2.7:11434/v1",
+      models: ["qwen3"],
+    });
+    modelCaps.setEndpoint("groq", {
+      name: "Groq",
+      type: "openai-compatible",
+      scope: "cloud",
+      baseUrl: "https://api.groq.com/openai/v1",
+      models: ["llama"],
+    });
+    await send(
+      app,
+      "GET",
+      "/api/providers/served-context?handle=llama-cpp/Qwen&handle=ollama/qwen3&handle=our-ollama/qwen3&handle=groq/llama",
+    );
+    expect(probedBases()).toEqual(["http://192.0.2.7:8080/v1"]);
   });
 });

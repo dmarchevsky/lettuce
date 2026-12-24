@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.67.1-letta_0.34.117] - 2026-12-24
+
+### Added
+- **Local models now show the window the server actually gives.** A llama.cpp model's row in Settings → Providers & models reads `served 16k · train 128k` when the served runtime window and the training window differ.
+
 ## [v0.67.0-letta_0.34.117] - 2026-12-24
 
 ### Added
