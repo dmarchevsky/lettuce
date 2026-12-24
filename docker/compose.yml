@@ -102,7 +102,7 @@ services:
         LETTA_CODE_VERSION: ${LETTA_CODE_VERSION:-0.34.120}
         CODEX_VERSION: ${CODEX_VERSION:-0.180.0}
         GH_VERSION: ${GH_VERSION:-2.108.0}
-        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.352}
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.358}
     # Tagged by release, not by pins: what is inside is what the tag's commit
     # built, and /opt/lettuce/features plus Settings → About report the CLIs.
     image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.0-letta_0.34.120}}
