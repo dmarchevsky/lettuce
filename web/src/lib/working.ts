@@ -201,6 +201,8 @@ const TOOL_ICONS: Record<string, string> = {
   // A script the model wrote, and the wait on one that is still running in the background.
   CodeMode: "braces",
   CodeModeWait: "braces",
+  // 0.34.113's ask-to-trust tool: it enables a workspace's project hooks and permissions.
+  TrustWorkspace: "shield",
 };
 
 /**
@@ -255,6 +257,7 @@ const TOOL_VERBS: Record<string, string> = {
   // transcript row shows, so the two never disagree about what the script is for.
   CodeMode: "Script",
   CodeModeWait: "Script",
+  TrustWorkspace: "Trust",
 };
 
 function str(args: Record<string, unknown> | null, key: string): string {

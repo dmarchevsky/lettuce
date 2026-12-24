@@ -591,3 +591,17 @@ and the transcript already parse are unchanged.
 
 - **WHEN** a turn's provider request times out twice
 - **THEN** the turn ends with the ordinary timeout error the transcript already renders, without burning the full LLM-error retry budget
+
+### Requirement: A local provider follows the context window its endpoint serves
+
+Since 0.34.114 the app SHALL budget a local-provider turn by the context window the endpoint itself serves, not the model's training window: the llama.cpp and local-endpoint providers take llama.cpp's reported `n_ctx`, guarded to a positive finite number, as the window and derive `max_tokens` from it. Where the endpoint names no window, the old default clamp applies unchanged.
+
+#### Scenario: The served-window probe ships in the pinned build
+
+- **WHEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/letta.js` in the app-server image is grepped for the llama.cpp metadata probe
+- **THEN** the literal `/props?model=` is found — the provider code that reads the served window arrived with the pinned release
+
+#### Scenario: A live turn budgets by the served window
+
+- **WHEN** the operator's llama.cpp serves an `n_ctx` different from the loaded model's training window
+- **THEN** the conversation's usage and compaction follow the served number, not the old clamp

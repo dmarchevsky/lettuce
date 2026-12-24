@@ -235,6 +235,15 @@ describe("CodeModeWait", () => {
   });
 });
 
+describe("TrustWorkspace", () => {
+  test("says what the no-argument ask wants to enable", () => {
+    expect(summarize("TrustWorkspace", "{}")).toEqual({
+      headline: "this workspace",
+      mono: false,
+    });
+  });
+});
+
 describe("file_paths", () => {
   test("names the files a launch carries, shortened against the workspace", () => {
     expect(

@@ -99,13 +99,13 @@ services:
     build:
       context: codex
       args:
-        LETTA_CODE_VERSION: ${LETTA_CODE_VERSION:-0.34.111}
+        LETTA_CODE_VERSION: ${LETTA_CODE_VERSION:-0.34.117}
         CODEX_VERSION: ${CODEX_VERSION:-0.179.0}
         GH_VERSION: ${GH_VERSION:-2.108.0}
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.352}
     # Tagged by release, not by pins: what is inside is what the tag's commit
     # built, and /opt/lettuce/features plus Settings → About report the CLIs.
-    image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.66.0-letta_0.34.110}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.67.0-letta_0.34.117}}
     # An init process as PID 1, so exited orphans are reaped. Without it PID 1
     # is `node … letta server`, which waits only on children it spawned: every
     # process an agent shell backgrounds (`&`, nohup, servers) and outlives is
@@ -339,7 +339,7 @@ services:
       # and `bun run build:bff` passes it from the host checkout.
       args:
         GIT_SHA: ${GIT_SHA:-}
-    image: ${LETTA_IMAGE_NS:-}lettuce-bff:${BFF_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.66.0-letta_0.34.110}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-bff:${BFF_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.67.0-letta_0.34.117}}
     depends_on:
       app-server:
         condition: service_healthy
@@ -604,7 +604,7 @@ services:
   channel-gateway:
     profiles: ["telegram", "slack", "whatsapp"]
     # Upstream's published image, used as-is — same image as the app-server.
-    image: letta/letta:${LETTA_CODE_VERSION:-0.34.111}
+    image: letta/letta:${LETTA_CODE_VERSION:-0.34.117}
     depends_on:
       app-server:
         condition: service_healthy
@@ -674,7 +674,7 @@ services:
       context: searxng
       args:
         SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.6-410179429}
-    image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.66.0-letta_0.34.110}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.67.0-letta_0.34.117}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
     restart: unless-stopped
@@ -693,7 +693,7 @@ services:
       context: ddg-mcp
       args:
         DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.7.0}
-    image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.66.0-letta_0.34.110}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.67.0-letta_0.34.117}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
       DDG_REGION: ${DDG_REGION:-us-en}
@@ -726,7 +726,7 @@ services:
       context: google-mcp
       args:
         WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.10.0}
-    image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.66.0-letta_0.34.110}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.67.0-letta_0.34.117}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
     volumes:

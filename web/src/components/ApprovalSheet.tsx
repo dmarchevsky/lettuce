@@ -65,6 +65,23 @@ function waitingLine(waiting: number): string {
 }
 
 /**
+ * The lines of an upstream-written preview, when the input is exactly one.
+ *
+ * `TrustWorkspace` (letta-code 0.34.113) takes no arguments; upstream puts the on-disk
+ * settings preview — the whole thing the person is deciding on — in `input` as
+ * `{ description }`. A JSON block quotes every line and escapes every newline, so
+ * that preview renders as the text it was written as instead. Anything else keeps
+ * the JSON block.
+ */
+function previewLines(input: unknown): string[] | null {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return null;
+  const entries = Object.entries(input);
+  const only = entries.length === 1 ? entries[0] : undefined;
+  if (!only || only[0] !== "description") return null;
+  return typeof only[1] === "string" ? only[1].split("\n") : null;
+}
+
+/**
  * A tool approval — the `control_request` that a mid-approval-mode call raises.
  *
  * Structured questions are NOT here: since letta-code 0.34.1 `AskUserQuestion`
@@ -79,6 +96,9 @@ function waitingLine(waiting: number): string {
 export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
+  // A diff already shows what a call would change; a lone `description` shows what a
+  // no-argument ask would enable. Both replace the JSON; neither sits beside it.
+  const preview = approval.diffs.length === 0 ? previewLines(approval.input) : null;
   // Undismissable by design — an approval has to be answered. Back is
   // swallowed so it neither hides the prompt nor exits the app beneath it.
   useBackToClose(() => false);
@@ -113,6 +133,15 @@ export function ApprovalSheet({ approval, onRespond, waiting = 0 }: Props) {
 
           {approval.diffs.length > 0 ? (
             <DiffView diffs={approval.diffs} />
+          ) : preview ? (
+            <div className="approval-preview">
+              {preview.map((line, index) => (
+                // The preview is one fixed block of upstream text; its line order is
+                // its identity and nothing inserts into it while it is on screen.
+                // biome-ignore lint/suspicious/noArrayIndexKey: positional by nature, static while rendered
+                <p key={index}>{line}</p>
+              ))}
+            </div>
           ) : (
             <pre className="tool-args">{JSON.stringify(approval.input, null, 2)}</pre>
           )}
