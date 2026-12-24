@@ -134,3 +134,16 @@ A skill list row remains pressable afterwards, and `Disable` on a global skill s
 
 - **WHEN** the same is done at 1280px
 - **THEN** the reader is the app's document sheet, Escape closes it, and the list behind it is unchanged
+
+### Requirement: The BFF's parser reads an empty frontmatter block the way upstream does
+
+The BFF's skill reader and discovery read front matter through a port of upstream's parser
+(`bff/src/skills/frontmatter.ts`). The port SHALL track upstream: since v0.34.118 a file opening with an
+empty `---` block parses as empty front matter with its body stripped of the fences, not as a file with no
+front matter, and the port SHALL answer such a file the way upstream answers it.
+
+#### Scenario: An empty block parses as empty frontmatter
+
+- **WHEN** a skill file's text opens with a `---` line immediately followed by a closing `---` line
+- **THEN** the port returns an empty frontmatter object and a body that starts after the closing fence and
+  holds no `---` line of its own, exactly as the pinned upstream package parses the same file
