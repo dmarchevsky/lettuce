@@ -25,9 +25,9 @@ function sheet(compact: boolean, onCompactSteps?: (v: boolean) => void) {
 }
 
 const row = (h: Awaited<ReturnType<typeof sheet>>) =>
-  h.all(".menu-row").find((node) => node.textContent?.includes("Compact steps"));
+  h.all(".menu-row").find((node) => node.textContent?.includes("Collapsed steps"));
 
-test("Display offers Compact steps checked", async () => {
+test("Display offers Collapsed steps checked", async () => {
   const h = await sheet(true);
   const r = row(h);
   expect(r).not.toBeNull();

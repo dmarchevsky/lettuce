@@ -126,7 +126,7 @@ export function FilterSheet({
           onClick={() => onShowTimestamps(!showTimestamps)}
         />
         <MenuRow
-          title="Compact steps"
+          title="Collapsed steps"
           description="Fold the live turn's steps into one line"
           mark="checkbox"
           selected={compactSteps}

@@ -33,7 +33,7 @@ description: 'lettuce UI conventions that are ours: the window rulebook (Window 
   `bff/src/agents/avatar-library.ts`, content-addressed; the **browser** resizes to 128px webp (no BFF
   rasteriser; webp keeps transparency).
 - **`--agent`** is declared at `:root` and set per agent wherever its work renders: on each rail row, and on
-  `.messages` from `resolveAvatar` (`App.tsx` → `MessageList`), so the answer rail, name and narration rule
+  `.messages` from `resolveAvatar` (`App.tsx` → `MessageList`), so the answer rail and name
   match the face. `ui-check` asserts the rail colour equals the header face.
 
 ## Desktop rail (`NavRail`)

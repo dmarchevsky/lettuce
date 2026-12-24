@@ -1038,14 +1038,12 @@ export type TranscriptItem =
       kind: "steps";
       /** The first step's id — stable while the run grows at its tail. */
       id: string;
-      /** Steps and narration, in order; narration is `isNarration`. */
+      /** The steps, in order. Never a message: text stands on its own. */
       entries: TranscriptEntry[];
       /** Step count per label, in first-seen order ("Thinking" → 6, "Bash" → 5). */
       counts: [label: string, count: number][];
-      /** Number of steps — `entries` minus the narration. */
+      /** Number of steps in the run. */
       steps: number;
-      /** The run's latest narration line, its heading while folded. */
-      headline?: string;
       /** When the run began. */
       date: string;
     };
@@ -1065,54 +1063,10 @@ function isBlankAgentText(entry: TranscriptEntry): boolean {
   return isAgentText(entry) && entry.text.trim() === "";
 }
 
-/**
- * Where one turn ends and the next begins, for telling narration from an
- * answer: your message, background work reporting back (which starts a turn of
- * its own), injected reminders (they open a cron- or channel-fired turn), and
- * notices (often the error that ended one).
- */
-function isTurnBoundary(entry: TranscriptEntry): boolean {
-  return (
-    entry.kind === "user" ||
-    entry.kind === "task" ||
-    entry.kind === "notice" ||
-    // A posted question ends the work that asked for it: the agent's next text
-    // arrives on the answer, in a turn of its own.
-    entry.kind === "question" ||
-    (entry.kind === "system" && entry.reminder === true)
-  );
-}
-
 /** The conversation proper: what you said and what the agent answered. */
 function isConversationMessage(entry: TranscriptEntry): boolean {
   if (entry.reminder) return false;
   if (entry.kind === "user") return true;
-  return isAgentText(entry);
-}
-
-/**
- * The main agent's text that more work followed within the same turn:
- * "Scan done. Selecting the scoring batch:" before a tool call. It is the
- * agent narrating its steps, not answering, so it folds in with them — only a
- * turn's last text is its answer. The set is keyed by entry id.
- */
-function narrationIds(entries: readonly TranscriptEntry[]): Set<string> {
-  const ids = new Set<string>();
-  let workFollows = false;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (!entry) continue;
-    if (isTurnBoundary(entry)) workFollows = false;
-    else if (isAgentText(entry)) {
-      if (isBlankAgentText(entry)) continue;
-      if (workFollows) ids.add(entry.id);
-    } else workFollows = true;
-  }
-  return ids;
-}
-
-/** Whether a steps-run entry is narration rather than a step. */
-export function isNarration(entry: TranscriptEntry): boolean {
   return isAgentText(entry);
 }
 
@@ -1169,16 +1123,15 @@ function standsAlone(entry: TranscriptEntry): boolean {
  * turn, and must never be hidden inside a fold. The caller removes tool returns
  * it renders folded into their call before grouping, so they are not counted.
  *
- * The agent's narration between steps ("Scan done. Selecting the batch:")
- * belongs to the run, not between runs: splitting on it turned one turn into a
- * ladder of bubble / "3 steps" pairs. So a whole turn's work is one run, headed
- * by its latest narration, and only the turn's final text stands as the
- * answer. Blank text is dropped outright. Live, the agent's newest text is an
- * answer until a step follows it, then it folds into the run above.
+ * Only steps fold. Every non-blank agent text is a visible message wherever it
+ * falls — "All set. Selecting the batch:" before a tool call reads as an
+ * answer, and an operator must never wonder whether a bubble hides their words
+ * or the reply (an earlier design folded such text into the run as its
+ * headline; it read as a collapsed message). So a turn that works, speaks and
+ * works again renders as fold / bubble / fold. Blank text is dropped outright.
  */
 export function groupTranscript(entries: readonly TranscriptEntry[]): TranscriptItem[] {
   const items: TranscriptItem[] = [];
-  const narration = narrationIds(entries);
   let run: Extract<TranscriptItem, { kind: "steps" }> | null = null;
   let counts = new Map<string, number>();
 
@@ -1189,12 +1142,7 @@ export function groupTranscript(entries: readonly TranscriptEntry[]): Transcript
       run = null;
       continue;
     }
-    if (standsAlone(entry)) {
-      items.push({ kind: "message", entry });
-      run = null;
-      continue;
-    }
-    if (isConversationMessage(entry) && !narration.has(entry.id)) {
+    if (standsAlone(entry) || isConversationMessage(entry)) {
       items.push({ kind: "message", entry });
       run = null;
       continue;
@@ -1205,24 +1153,14 @@ export function groupTranscript(entries: readonly TranscriptEntry[]): Transcript
       items.push(run);
     }
     run.entries.push(entry);
-    if (narration.has(entry.id)) {
-      run.headline = entry.text.trim();
-      continue;
-    }
     run.steps += 1;
     const label = stepLabel(entry);
     counts.set(label, (counts.get(label) ?? 0) + 1);
     run.counts = [...counts];
   }
-  // A run with no steps is not a run. The filter can empty one out (hide the
-  // steps and a turn's narration is all that is left of it), and a fold headed
-  // "0 steps" is a box around nothing — so what is left reads as the agent's
-  // own lines, which is what a step-less run always was.
-  return items.flatMap((item) =>
-    item.kind === "steps" && item.steps === 0
-      ? item.entries.map((entry) => ({ kind: "message", entry }) as TranscriptItem)
-      : [item],
-  );
+  // Every entry a run holds is a step — a text never joins one — so a fold can
+  // never render as "0 steps": a filter drops hidden entries before grouping.
+  return items;
 }
 
 /** Text plus images carried by one Letta `content` field. */
