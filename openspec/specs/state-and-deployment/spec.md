@@ -251,31 +251,27 @@ checkout's.
 
 ### Requirement: The organization command-policy deny path ships with no policy
 
-Since 0.34.103 upstream denies a Bash call whose command matches an entry in
-`command-policy.json` under the resolved config directory, before the permission-mode check. A malformed
-file throws, and every Bash call then errors. This stack writes that file nowhere, so the policy SHALL stay
-empty: no `command-policy.json` SHALL exist under the app-server's config directory, and the pass SHALL
-deny nothing.
+Since 0.34.103 upstream denies a Bash call matching an entry in `command-policy.json` before the permission-mode check; since 0.34.115 that file lives under `policy/` beside the resolved config directory (the flat path is still read), and a sibling `policy/file-policy.json` can deny whole paths the same pre-mode way. A malformed file throws and errors every call. This stack writes neither file, so both policies SHALL stay empty and deny nothing.
 
 #### Scenario: The policy file is absent in the running image
 
 - **WHEN** the flow's review instance is deployed after the sync
-- **THEN** `/root/.letta/command-policy.json` does not exist inside the app-server container
-- **AND** the deny pass sees an empty policy and Bash behaves as before
+- **THEN** none of `/root/.letta/command-policy.json`, `/root/.letta/policy/command-policy.json` or `/root/.letta/policy/file-policy.json` exists inside the app-server container
+- **AND** both deny passes see an empty policy and Bash and file paths behave as before
+
+#### Scenario: The file-policy guard ships in the pinned build
+
+- **WHEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/letta.js` in the app-server image is grepped for the org file policy's deny reason
+- **THEN** the reason "Blocked by organization file policy" is found — the guard arrived with the pinned release
 
 ### Requirement: The review instance and the UI agree with the synced pin
 
-After an upstream sync, the app-server container's own installed `@letta-ai/letta-code` package SHALL
-report the synced release, and Settings → About on the review instance SHALL show it to the operator.
-The release the container reports SHALL be the release every tracked version site names, and the
-sites SHALL name the synced release itself, not merely agree with one another. About's letta-code row
-comes from the live handshake, so it names what the running container actually runs.
+After an upstream sync, the app-server container's own installed `@letta-ai/letta-code` package SHALL report the synced release, and Settings → About on the review instance SHALL show it to the operator. The release the container reports SHALL be the release every tracked version site names, and the sites SHALL name the synced release itself, not merely agree with one another. About's letta-code row comes from the live handshake, so it names what the running container actually runs.
 
 #### Scenario: The container reports the synced release
 
 - **WHEN** the flow's review instance is deployed after the sync
-- **THEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` inside the app-server
-  container names the synced release
+- **THEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` inside the app-server container names the synced release
 
 #### Scenario: About shows it
 
@@ -285,16 +281,16 @@ comes from the live handshake, so it names what the running container actually r
 #### Scenario: The sites name the synced release
 
 - **WHEN** the worktree's checks run after the sync
-- **THEN** `bun run check-version-pin` exits 0, and both `${LETTA_CODE_VERSION:-…}` defaults in
-  Compose, the three package dependencies and the documented default read the synced release
+- **THEN** `bun run check-version-pin` exits 0, and both `${LETTA_CODE_VERSION:-…}` defaults in Compose, the three package dependencies and the documented default read the synced release
+
+#### Scenario: The worktree typechecks against the new package
+
+- **WHEN** `bun run check-version-pin` and `bun run typecheck` run in the worktree after the sync
+- **THEN** both exit 0 — no typed protocol shape broke in the range
 
 ### Requirement: The stack ships upstream's new guard and sandbox machinery unconfigured
 
-Upstream ships machinery that an env switch names into being: since 0.34.105 the sandbox backends and
-the command-policy write guard, since 0.34.110 journaled listener state and an external-only
-SendAgentMessage mode, and since 0.34.111 a templated subagent result reminder. This stack SHALL set
-none of those variables in the app-server container, and no `command-policy.json` SHALL exist under
-its config directory.
+Upstream ships machinery that an env switch names into being: since 0.34.105 the sandbox backends and the command-policy write guard, since 0.34.110 journaled listener state and an external-only SendAgentMessage mode, since 0.34.111 a templated subagent result reminder, and since 0.34.113 project hooks and permissions gated on workspace trust. This stack SHALL configure none of it: no variable, no project settings in an agent workspace, no `trustedWorkspaces`.
 
 #### Scenario: The app-server container sees no sandbox environment
 
@@ -311,17 +307,20 @@ its config directory.
 #### Scenario: The 0.34.110 gates stay unset
 
 - **WHEN** the flow's review instance is deployed after the sync
-- **THEN** the app-server container sets neither `LETTA_LISTENER_STATE_JOURNAL` nor
-  `LETTA_EXTERNAL_AGENT_HARNESS_ONLY`
+- **THEN** the app-server container sets neither `LETTA_LISTENER_STATE_JOURNAL` nor `LETTA_EXTERNAL_AGENT_HARNESS_ONLY`
 - **AND** listener state stays un-journaled and SendAgentMessage follow-ups to your own agent still work
 
 #### Scenario: The 0.34.111 reminder template stays unset
 
 - **WHEN** the flow's review instance is deployed after the sync
-- **THEN** the app-server container sets neither `LETTA_SUBAGENT_RESULT_REMINDER` nor
-  `LETTA_SUBAGENT_RESULT_REMINDER_TEMPLATE`
-- **AND** a background-run notification carries the ordinary envelope, its only addition a
-  `result_chars:` line in its usage block
+- **THEN** the app-server container sets neither `LETTA_SUBAGENT_RESULT_REMINDER` nor `LETTA_SUBAGENT_RESULT_REMINDER_TEMPLATE`
+- **AND** a background-run notification carries the ordinary envelope, its only addition a `result_chars:` line in its usage block
+
+#### Scenario: The workspace-trust gate has nothing to gate
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** no agent workspace under `/work` holds a `.letta/settings.json`
+- **AND** the container's global settings list no `trustedWorkspaces`, so upstream's project-settings trust gate never engages
 
 ### Requirement: Shell deny rules gate shell wrappers and terminal input
 
@@ -369,3 +368,12 @@ one commit.
 
 - **WHEN** a bump moves a pin to an npm version, a GitHub release or an image tag
 - **THEN** that version, release or tag is present in its registry before the bump ships
+
+### Requirement: The app-server runtime meets upstream's Node 22 floor
+
+Since 0.34.112 the letta-code CLI refuses Node below 22 at startup (`src/runtime-version.ts`). The app-server image SHALL run Node 22 or newer, so the pinned package starts in the container and coding-worker shells inherit the same floor.
+
+#### Scenario: The instance runtime clears the floor
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** `node -p process.versions.node` inside the app-server container answers a major version of 22 or higher

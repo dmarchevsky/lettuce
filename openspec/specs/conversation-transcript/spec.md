@@ -419,12 +419,17 @@ fallback.
 
 ### Requirement: Memory-tool output arrives as ordinary transcript text
 
-The read-only Memory tool appends a staleness reminder after `</memory_content>` in its result since 0.34.104. The transcript SHALL render a Memory-tool result exactly as it is returned, with no special handling for the reminder, and the shipped app-server build SHALL carry the reminder text.
+The read-only Memory tool appends a staleness reminder after `</memory_content>` in its result since 0.34.104, and since 0.34.111 (arrived with the previous sync) its reads also mark edit dates — `[YYYY-MM-DD, Nd ago]` per line and a `last_edited` attribute — with a broadened reminder. The transcript SHALL render a Memory result exactly as it is returned, with no special handling for the reminder or the dates, and the shipped app-server build SHALL carry that text.
 
 #### Scenario: The shipped build carries the staleness reminder
 
 - **WHEN** the flow's review instance is deployed after the sync
 - **THEN** the app-server's installed `@letta-ai/letta-code` bundle contains the staleness reminder text
+
+#### Scenario: The shipped build carries the edit-date markers
+
+- **WHEN** the app-server's installed `@letta-ai/letta-code` bundle is grepped for the `last_edited=` attribute
+- **THEN** it is found — the dating arrived with the pinned release
 
 #### Scenario: A Memory result renders with the reminder
 
@@ -574,3 +579,22 @@ keeps its banner until dismissed.
 
 - **WHEN** the app-server refused something and named the reason
 - **THEN** that banner stays until the operator dismisses it
+
+### Requirement: A TrustWorkspace call is a labeled step and its approval says what it trusts
+
+letta-code 0.34.113 adds the `TrustWorkspace` tool: it takes no arguments, always asks (`decision: "ask"`), and its approval frame carries the on-disk settings preview as `{ "description": ... }`. The app SHALL label the step — a shield icon on the live working line, a bare verb, a short object — and SHALL render the approval's description as readable text, not a raw JSON block.
+
+#### Scenario: The step and the live line carry the label
+
+- **WHEN** a transcript or a live turn holds a TrustWorkspace call
+- **THEN** the step row and the working line show the shield icon, the verb "Trust" and the object "this workspace"
+
+#### Scenario: The approval card shows the preview as text
+
+- **WHEN** a TrustWorkspace approval arrives carrying its settings preview
+- **THEN** the card shows the preview's lines as readable text above the Deny and Approve actions, and shows no JSON block
+
+#### Scenario: The trust request text ships in the pinned build
+
+- **WHEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/letta.js` in the app-server image is grepped for the trust approval message
+- **THEN** the text "TrustWorkspace requires human approval" is found
