@@ -46,12 +46,12 @@ function parseBlockScalar(lines: string[], style: "|" | ">", chomping: "" | "+" 
 
 export function parseFrontmatter(content: string): { frontmatter: Frontmatter; body: string } {
   const normalized = content.replace(/^﻿/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n([\s\S]*))?$/);
-  if (!match || match[1] === undefined) return { frontmatter: {}, body: normalized };
+  const match = normalized.match(/^---\n(?:---|([\s\S]*?)\n---)(?:\n([\s\S]*))?$/);
+  if (!match) return { frontmatter: {}, body: normalized };
 
   const body = match[2] ?? "";
   const frontmatter: Frontmatter = {};
-  const lines = match[1].split("\n");
+  const lines = (match[1] ?? "").split("\n");
   let currentKey: string | null = null;
   let currentArray: string[] = [];
 

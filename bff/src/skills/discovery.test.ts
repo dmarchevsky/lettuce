@@ -235,4 +235,11 @@ describe("parseFrontmatter", () => {
     expect(frontmatter.tags).toEqual(["a", "b"]);
     expect(frontmatter.name).toBe('"quoted"');
   });
+
+  test("parses an empty frontmatter block like upstream", () => {
+    // v0.34.118 upstream: an empty `---` block is empty frontmatter, not no frontmatter.
+    const { frontmatter, body } = parseFrontmatter("---\n---\nbody text");
+    expect(frontmatter).toEqual({});
+    expect(body).toBe("body text");
+  });
 });
