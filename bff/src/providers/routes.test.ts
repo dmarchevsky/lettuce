@@ -62,6 +62,7 @@ async function setup(
   const heals: string[] = [];
   let defaultHandle: string | null = overrides.defaultModel ?? null;
   let servedContextClears = 0;
+  const probedBases: string[] = [];
   let refreshes = 0;
   const sight = {
     isConnected: (prefix: string) => (overrides.connected ?? []).includes(prefix),
@@ -110,7 +111,10 @@ async function setup(
     },
     reconcile: async () => overrides.reconcile ?? [],
     servedContext: {
-      windowsForBase: async () => new Map(Object.entries(overrides.servedWindows ?? {})),
+      windowsForBase: async (baseUrl: string) => {
+        probedBases.push(baseUrl);
+        return new Map(Object.entries(overrides.servedWindows ?? {}));
+      },
       clear: () => {
         servedContextClears += 1;
       },
@@ -126,6 +130,7 @@ async function setup(
     heals,
     refreshes: () => refreshes,
     servedContextClears: () => servedContextClears,
+    probedBases: () => probedBases,
     defaultModel: () => defaultHandle,
   };
 }
@@ -940,5 +945,36 @@ describe("GET /api/providers/served-context", () => {
     const { app, servedContextClears } = await setup({ reconcile: [] });
     await send(app, "POST", "/api/providers/refresh");
     expect(servedContextClears()).toBe(1);
+  });
+
+  test("only a probeable local prefix reaches the probe", async () => {
+    // An app-server connection whose id names a type with no native context schema
+    // (Ollama), and the same type added by the operator, are never asked: an
+    // outside GET could only answer "unknown", and a cloud connection's base_url
+    // must not become an outbound probe at a third-party host at all.
+    const { app, modelCaps, probedBases } = await setup({
+      bases: { "llama-cpp": "http://192.0.2.7:8080/v1", ollama: "http://192.0.2.7:11434/v1" },
+    });
+    // The store knows one of our ollama-typed providers and one cloud provider.
+    modelCaps.setEndpoint("our-ollama", {
+      name: "Our Ollama",
+      type: "ollama",
+      scope: "local",
+      baseUrl: "http://192.0.2.7:11434/v1",
+      models: ["qwen3"],
+    });
+    modelCaps.setEndpoint("groq", {
+      name: "Groq",
+      type: "openai-compatible",
+      scope: "cloud",
+      baseUrl: "https://api.groq.com/openai/v1",
+      models: ["llama"],
+    });
+    await send(
+      app,
+      "GET",
+      "/api/providers/served-context?handle=llama-cpp/Qwen&handle=ollama/qwen3&handle=our-ollama/qwen3&handle=groq/llama",
+    );
+    expect(probedBases()).toEqual(["http://192.0.2.7:8080/v1"]);
   });
 });

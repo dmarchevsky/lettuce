@@ -75,6 +75,29 @@ describe("served context probe", () => {
     expect(calls).toBe(3);
   });
 
+  test("the older data-less shape answers through /props by name", async () => {
+    const seen: string[] = [];
+    const cache = new ServedContextCache({
+      fetch: async (url) => {
+        seen.push(url);
+        if (url.includes("/props")) {
+          return jsonResponse({ default_generation_settings: { n_ctx: 4096 } });
+        }
+        return jsonResponse({ models: [{ name: "legacy-model" }] });
+      },
+    });
+    const windows = await cache.windowsForBase("http://localhost:8080/v1");
+    expect(windows.get("legacy-model")).toEqual({ served: 4096 });
+    expect(seen.some((url) => url.includes("props?model=legacy-model"))).toBe(true);
+  });
+
+  test("metadata in the older container is read too", () => {
+    const windows = parseNativeModels({
+      models: [{ name: "older", meta: { n_ctx: 8192, n_ctx_train: 32768 } }],
+    });
+    expect(windows.get("older")).toEqual({ served: 8192, train: 32768 });
+  });
+
   test("a server without /models metadata falls back to /props per model", async () => {
     const seen: string[] = [];
     const cache = new ServedContextCache({

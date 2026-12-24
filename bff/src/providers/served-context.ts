@@ -33,28 +33,49 @@ export function nativeBaseUrl(baseUrl: string): string {
   return trimmed.endsWith("/v1") ? trimmed.slice(0, -"/v1".length) : trimmed;
 }
 
-/** What the endpoint reports for one model, or null when it reports nothing. */
+/**
+ * The endpoint types whose native API answers the served-vs-train question:
+ * llama.cpp's `/models` metadata, and a plain OpenAI-compatible endpoint whose
+ * base is its own llama.cpp. Ollama and LM Studio carry the distinction on other
+ * schemas and are deliberately not asked yet — probing them could only ever
+ * answer "unknown", from the outside.
+ */
+export function isProbeable(typeId: string): boolean {
+  return typeId === "llama-cpp" || typeId === "openai-compatible";
+}
+
+/**
+ * The model records of a native `/models` answer. Current servers answer `data`
+ * with `id`s; the older shape is `models` with `name`s — upstream reads both
+ * (letta-code `pi-llama-cpp-provider.ts`), so neither may be called silence.
+ */
+function nativeModelRecords(payload: unknown): { id: string; raw: Record<string, unknown> }[] {
+  const record = payload as { data?: unknown; models?: unknown } | null;
+  const list = Array.isArray(record?.data) ? record?.data : record?.models;
+  if (!Array.isArray(list)) return [];
+  const out: { id: string; raw: Record<string, unknown> }[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Record<string, unknown>;
+    const id = raw.id ?? raw.name;
+    if (typeof id === "string" && id) out.push({ id, raw });
+  }
+  return out;
+}
+
+/** What the endpoint reports per model; empty when it reports nothing. */
 export function parseNativeModels(payload: unknown): Map<string, ServedContextWindow> {
   const windows = new Map<string, ServedContextWindow>();
-  const data = (payload as { data?: unknown } | null)?.data;
-  if (!Array.isArray(data)) return windows;
-  for (const raw of data) {
-    if (!raw || typeof raw !== "object") continue;
-    const id = (raw as { id?: unknown }).id;
-    if (typeof id !== "string" || !id) continue;
-    const meta = (raw as { meta?: unknown }).meta;
+  for (const { id, raw } of nativeModelRecords(payload)) {
+    const meta = raw.meta;
     if (!meta || typeof meta !== "object") continue;
     const served = positiveInt((meta as { n_ctx?: unknown }).n_ctx);
     const train = positiveInt((meta as { n_ctx_train?: unknown }).n_ctx_train);
     if (served === null && train === null) continue;
-    windows.set(
-      id,
-      served === null
-        ? { train: train as number }
-        : train === null
-          ? { served }
-          : { served, train },
-    );
+    const window: ServedContextWindow = {};
+    if (served !== null) window.served = served;
+    if (train !== null) window.train = train;
+    windows.set(id, window);
   }
   return windows;
 }
@@ -127,16 +148,10 @@ export class ServedContextCache {
         // The older server shape answers one model at a time. One round trip per
         // listed model is enough: this is a display fact, and a server that answers
         // neither shape is unknown, not an error.
-        const data = (list as { data?: unknown } | null)?.data;
-        const models = Array.isArray(data)
-          ? data
-              .map((raw) => (raw as { id?: unknown } | null)?.id)
-              .filter((id): id is string => typeof id === "string" && id !== "")
-          : [];
-        for (const model of models.slice(0, 8)) {
-          const props = await this.fetchJson(`${native}/props?model=${encodeURIComponent(model)}`);
+        for (const { id } of nativeModelRecords(list).slice(0, 8)) {
+          const props = await this.fetchJson(`${native}/props?model=${encodeURIComponent(id)}`);
           const served = parseNativeProps(props);
-          if (served !== null) row.windows.set(model, { served });
+          if (served !== null) row.windows.set(id, { served });
         }
       }
     } catch {

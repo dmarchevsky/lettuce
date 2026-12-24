@@ -31,8 +31,12 @@ import {
   providerType,
   slugifyName,
 } from "./registry.ts";
-import type { ServedContextCache, ServedContextWindow } from "./served-context.ts";
-import { nativeBaseUrl } from "./served-context.ts";
+import {
+  isProbeable,
+  nativeBaseUrl,
+  type ServedContextCache,
+  type ServedContextWindow,
+} from "./served-context.ts";
 import type { ProviderSight } from "./sight.ts";
 import { ModelCapsError, type ModelCapsStore, parseModelCapsBody, splitHandle } from "./store.ts";
 import { modModelIdProblem, providerLoadErrors } from "./vision.ts";
@@ -678,8 +682,21 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       const parts = splitHandle(handle);
       if (!parts) continue;
       const endpoint = modelCaps.endpoints()[parts.prefix];
-      if (endpoint && (endpoint.scope ?? "local") !== "local") continue;
-      const baseUrl = endpoint?.baseUrl || providerSight.baseUrlFor(parts.prefix) || "";
+      let baseUrl = "";
+      if (endpoint) {
+        // A provider the operator added: local, and of a type whose native API
+        // carries the answer. An empty type is a declared-endpoint provider —
+        // that is exactly what `openai-compatible` means here.
+        if ((endpoint.scope ?? "local") !== "local") continue;
+        if (!isProbeable(endpoint.type ?? "")) continue;
+        baseUrl = endpoint.baseUrl ?? "";
+      } else {
+        // A prefix the app-server's own connection serves: the connection id is
+        // the type id, so a cloud connection (OpenRouter's base_url and all) is
+        // never probed — the BFF does not send GETs to a third-party host.
+        if (!isProbeable(parts.prefix)) continue;
+        baseUrl = providerSight.baseUrlFor(parts.prefix) ?? "";
+      }
       if (!baseUrl.startsWith("http")) continue;
       const native = nativeBaseUrl(baseUrl);
       let settled = settledByNative.get(native);
