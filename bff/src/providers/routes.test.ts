@@ -8,8 +8,8 @@ import type { DefaultModelStore } from "./default-model.ts";
 import type { FallbackMove } from "./fallback.ts";
 import type { ReconciledProvider } from "./reconcile.ts";
 import { type ProviderRouteDeps, registerProviderRoutes } from "./routes.ts";
-import type { ProviderSight } from "./sight.ts";
 import type { ServedContextCache } from "./served-context.ts";
+import type { ProviderSight } from "./sight.ts";
 import { ModelCapsStore } from "./store.ts";
 import { PROVIDERS_MOD_PATH } from "./vision.ts";
 

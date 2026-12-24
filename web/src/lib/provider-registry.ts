@@ -365,9 +365,7 @@ export interface ServedWindow {
   train?: number;
 }
 
-export async function fetchServedContext(
-  handles: string[],
-): Promise<Record<string, ServedWindow>> {
+export async function fetchServedContext(handles: string[]): Promise<Record<string, ServedWindow>> {
   if (handles.length === 0) return {};
   const params = new URLSearchParams();
   for (const handle of handles) params.append("handle", handle);

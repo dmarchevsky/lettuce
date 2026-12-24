@@ -34,9 +34,7 @@ export function nativeBaseUrl(baseUrl: string): string {
 }
 
 /** What the endpoint reports for one model, or null when it reports nothing. */
-export function parseNativeModels(
-  payload: unknown,
-): Map<string, ServedContextWindow> {
+export function parseNativeModels(payload: unknown): Map<string, ServedContextWindow> {
   const windows = new Map<string, ServedContextWindow>();
   const data = (payload as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return windows;
@@ -105,7 +103,10 @@ export class ServedContextCache {
       return row.windows;
     }
     const running = this.inflight.get(native);
-    if (running) return (await running).windows;
+    if (running) {
+      const shared = await running;
+      return shared.windows;
+    }
     const probe = this.probe(native).finally(() => this.inflight.delete(native));
     this.inflight.set(native, probe);
     const done = await probe;
@@ -133,9 +134,7 @@ export class ServedContextCache {
               .filter((id): id is string => typeof id === "string" && id !== "")
           : [];
         for (const model of models.slice(0, 8)) {
-          const props = await this.fetchJson(
-            `${native}/props?model=${encodeURIComponent(model)}`,
-          );
+          const props = await this.fetchJson(`${native}/props?model=${encodeURIComponent(model)}`);
           const served = parseNativeProps(props);
           if (served !== null) row.windows.set(model, { served });
         }

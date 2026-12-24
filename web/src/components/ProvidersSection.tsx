@@ -11,8 +11,8 @@ import {
   refreshProviderModels,
   refreshReport,
   removeProvider,
-  setDefaultModel,
   type ServedWindow,
+  setDefaultModel,
 } from "../lib/provider-registry.ts";
 import { handleProvider, normalizeProviderKey } from "../lib/providers.ts";
 import { SAVED_NO_AGENT, SAVED_NOW, SAVED_ON_RECONNECT } from "../lib/save-result.ts";

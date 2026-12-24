@@ -31,9 +31,9 @@ import {
   providerType,
   slugifyName,
 } from "./registry.ts";
-import type { ProviderSight } from "./sight.ts";
 import type { ServedContextCache, ServedContextWindow } from "./served-context.ts";
 import { nativeBaseUrl } from "./served-context.ts";
+import type { ProviderSight } from "./sight.ts";
 import { ModelCapsError, type ModelCapsStore, parseModelCapsBody, splitHandle } from "./store.ts";
 import { modModelIdProblem, providerLoadErrors } from "./vision.ts";
 
@@ -691,7 +691,8 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       waiting.push([handle, parts.model, settled]);
     }
     for (const [handle, model, settled] of waiting) {
-      const found = (await settled).get(model);
+      const windows = await settled;
+      const found = windows.get(model);
       if (found) entries[handle] = found;
     }
     return c.json({ entries });
