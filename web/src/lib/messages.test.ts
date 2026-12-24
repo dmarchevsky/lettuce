@@ -1665,10 +1665,9 @@ describe("groupTranscript", () => {
     expect(later.map((i) => i.kind)).toEqual(["message", "steps", "message", "steps"]);
   });
 
-  test("a run with no steps left is not a run", () => {
-    // A fold headed "0 steps" is a box around nothing, so a step-less run
-    // reads as plain messages instead — here the agent's own line before the
-    // Telegram card that stands on its own.
+  test("a turn of text and a standalone card holds no fold", () => {
+    // Nothing left to fold means no fold at all, not a box around nothing:
+    // the agent's own line, then the Telegram card that stands on its own.
     const line = e("assistant", { text: "Putting this on Telegram:" });
     const items = groupTranscript([e("user"), line, e("channel_send")]);
     expect(items.map((i) => i.kind)).toEqual(["message", "message", "message"]);

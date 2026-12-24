@@ -1158,14 +1158,9 @@ export function groupTranscript(entries: readonly TranscriptEntry[]): Transcript
     counts.set(label, (counts.get(label) ?? 0) + 1);
     run.counts = [...counts];
   }
-  // A run with no steps is not a run. The filter can empty one out (hide the
-  // steps of a turn that rendered as a fold), and a fold headed "0 steps" is a
-  // box around nothing — so what is left reads as plain messages instead.
-  return items.flatMap((item) =>
-    item.kind === "steps" && item.steps === 0
-      ? item.entries.map((entry) => ({ kind: "message", entry }) as TranscriptItem)
-      : [item],
-  );
+  // Every entry a run holds is a step — a text never joins one — so a fold can
+  // never render as "0 steps": a filter drops hidden entries before grouping.
+  return items;
 }
 
 /** Text plus images carried by one Letta `content` field. */

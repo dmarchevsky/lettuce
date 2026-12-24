@@ -1350,6 +1350,26 @@ nav.rail.rail-collapsed {
 .steps.live.solo > .steps-head > .working-line {
   padding: 0;
 }
+/* The agent line inside the Task-run sheet and the Subagent transcript sheet
+   (their own line lists, not the main transcript): its own words, on the
+   agent's rail colour, without the panel an answer gets. */
+.entry.narration {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-0_5) 0 var(--space-0_5) var(--space-3);
+  border-left: 2px solid var(--agent);
+}
+.entry.narration .bubble {
+  flex: 1;
+  font-size: var(--text-ui);
+}
+.entry.narration time {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .step-name {
   font-size: var(--text-md);
   color: var(--muted);

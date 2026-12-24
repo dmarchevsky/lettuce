@@ -266,6 +266,38 @@ test("a compact live run shows one activity line and no step rows", async () => 
   handle.unmount();
 });
 
+test("live text between two step runs keeps the activity line on the newest fold", async () => {
+  const handle = await live([
+    entry({ id: "u1", kind: "user", text: "go" }),
+    entry({
+      id: "t1",
+      kind: "tool_call",
+      toolName: "Bash",
+      toolCallId: "toolu_1",
+      toolArgs: JSON.stringify({ command: "bun test" }),
+    }),
+    entry({ id: "a1", kind: "assistant", text: "First pass done. Checking again:" }),
+    entry({
+      id: "t2",
+      kind: "tool_call",
+      toolName: "Read",
+      toolCallId: "toolu_2",
+      toolArgs: JSON.stringify({ path: "src/a.ts" }),
+    }),
+  ]);
+  // Only steps fold: two closed step runs with the agent's line between them,
+  // and the one live line rides the NEWEST run — not the first of the turn.
+  const folds = handle.all(".steps");
+  expect(folds).toHaveLength(2);
+  expect(handle.all(".steps.live")).toHaveLength(1);
+  expect(handle.all(".working-line")).toHaveLength(1);
+  expect(folds[0]?.querySelector(".working-line")).toBeNull();
+  expect(folds[1]?.classList.contains("live")).toBe(true);
+  expect(folds[1]?.querySelector(".working-line")).not.toBeNull();
+  expect(handle.text(".messages")).toContain("First pass done");
+  handle.unmount();
+});
+
 test("tapping the live line expands the steps", async () => {
   const handle = await live(LIVE_RUN);
   // The row's click reaches the stretched toggle behind the line.
