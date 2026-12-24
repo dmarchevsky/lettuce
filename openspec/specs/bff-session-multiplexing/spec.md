@@ -444,3 +444,23 @@ rather than waiting for the socket watchdog's verdict. Enforced in `web/src/stat
 
 - **WHEN** the app is foregrounded and the open conversation does not claim to be processing
 - **THEN** no extra history reload is requested
+
+### Requirement: An oversized stream update degrades instead of cancelling the turn
+
+When an outbound stream update exceeds the app-server's wire byte budget, the app-server SHALL shrink
+it in place — replace oversized tool-return content with a truncation notice, else emit a small
+warning status delta — and SHALL let the turn continue. An unencodable stream frame SHALL NOT cancel
+the active turn, and the BFF's ring buffer SHALL only ever hold frames that were encodable.
+
+#### Scenario: An oversized tool-return delta survives
+
+- **WHEN** a tool-return stream update exceeds the byte budget
+- **THEN** the browser receives that delta with the return replaced by `… [display truncated]`,
+  or a warning delta reading "A stream update was too large to display."
+- **AND** the turn streams on to its normal end
+
+#### Scenario: Resync after a degraded frame replays cleanly
+
+- **WHEN** a browser reconnects and replays from the ring buffer after such a frame
+- **THEN** replay proceeds with only encodable frames buffered
+- **AND** the turn's completion still arrives

@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Changed
+- **letta-code 0.34.111: memory notes carry their date, and one oversized stream update no longer kills your turn.** A `Memory` read now shows when its lines were last edited — `[2026-12-22, today]`-style markers and `last_edited` stamps — with broader guidance to verify a note before repeating it. And a stream update too big for the wire now arrives trimmed with a warning instead of cancelling the running turn. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the Telegram gateway with it) and drops any turn in flight.
+
 ## [v0.66.0-letta_0.34.110] - 2026-12-21
 
 ### Added

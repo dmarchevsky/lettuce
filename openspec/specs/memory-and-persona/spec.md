@@ -351,3 +351,23 @@ Persona text SHALL reach the compiled system prompt verbatim. Since 0.34.104 ups
 
 - **WHEN** an agent's persona.md contains `$&` and a conversation compiles its system prompt
 - **THEN** the compiled prompt shows the literal `$&` instead of substituted text
+
+### Requirement: Memory reads arrive stamped with the date their text was edited
+
+Since upstream 0.34.111, the Memory tool SHALL stamp what a read returns: each changed line block is
+prefixed `[YYYY-MM-DD, Nd ago]`, each directory entry and the `memory_content` open tag carries a
+`last_edited` attribute, and the reminder after `</memory_content>` is upstream's broadened
+verification guidance. The transcript SHALL render the result as the app-server returned it; no
+local code SHALL parse the stamps.
+
+#### Scenario: A live read shows the stamps
+
+- **WHEN** an agent reads a memory file on a turn
+- **THEN** the tool result shows `[2026-12-20, 2d ago]`-style markers above changed line blocks
+- **AND** directory entries and the file's `memory_content` tag carry `last_edited="…"`
+
+#### Scenario: The reminder still follows the content
+
+- **WHEN** a Memory file read finishes
+- **THEN** the result still ends with a system reminder after `</memory_content>`
+- **AND** the browser folds it into the reminder block it already folds, stamps and all

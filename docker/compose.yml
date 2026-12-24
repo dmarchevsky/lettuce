@@ -99,7 +99,7 @@ services:
     build:
       context: codex
       args:
-        LETTA_CODE_VERSION: ${LETTA_CODE_VERSION:-0.34.110}
+        LETTA_CODE_VERSION: ${LETTA_CODE_VERSION:-0.34.111}
         CODEX_VERSION: ${CODEX_VERSION:-0.179.0}
         GH_VERSION: ${GH_VERSION:-2.108.0}
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.352}
@@ -604,7 +604,7 @@ services:
   channel-gateway:
     profiles: ["telegram", "slack", "whatsapp"]
     # Upstream's published image, used as-is — same image as the app-server.
-    image: letta/letta:${LETTA_CODE_VERSION:-0.34.110}
+    image: letta/letta:${LETTA_CODE_VERSION:-0.34.111}
     depends_on:
       app-server:
         condition: service_healthy

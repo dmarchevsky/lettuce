@@ -267,9 +267,9 @@ deny nothing.
 
 After an upstream sync, the app-server container's own installed `@letta-ai/letta-code` package SHALL
 report the synced release, and Settings → About on the review instance SHALL show it to the operator.
-The release the container reports SHALL be the release every tracked version site names, and the sites
-SHALL name the synced release itself, not merely agree with one another. About's letta-code row comes
-from the live handshake, so it names what the running container actually runs.
+The release the container reports SHALL be the release every tracked version site names, and the
+sites SHALL name the synced release itself, not merely agree with one another. About's letta-code row
+comes from the live handshake, so it names what the running container actually runs.
 
 #### Scenario: The container reports the synced release
 
@@ -285,11 +285,16 @@ from the live handshake, so it names what the running container actually runs.
 #### Scenario: The sites name the synced release
 
 - **WHEN** the worktree's checks run after the sync
-- **THEN** `bun run check-version-pin` exits 0, and the compose build arg and the root package dependency line read the synced release
+- **THEN** `bun run check-version-pin` exits 0, and both `${LETTA_CODE_VERSION:-…}` defaults in
+  Compose, the three package dependencies and the documented default read the synced release
 
 ### Requirement: The stack ships upstream's new guard and sandbox machinery unconfigured
 
-Upstream ships machinery that an env switch names into being: since 0.34.105 the sandbox backends and the command-policy write guard, and since 0.34.110 durable per-listener listener state (`LETTA_LISTENER_STATE_JOURNAL`) and an external-only mode for SendAgentMessage (`LETTA_EXTERNAL_AGENT_HARNESS_ONLY`). This stack SHALL set none of those variables in the app-server container, and no `command-policy.json` SHALL exist under its config directory.
+Upstream ships machinery that an env switch names into being: since 0.34.105 the sandbox backends and
+the command-policy write guard, since 0.34.110 journaled listener state and an external-only
+SendAgentMessage mode, and since 0.34.111 a templated subagent result reminder. This stack SHALL set
+none of those variables in the app-server container, and no `command-policy.json` SHALL exist under
+its config directory.
 
 #### Scenario: The app-server container sees no sandbox environment
 
@@ -306,8 +311,17 @@ Upstream ships machinery that an env switch names into being: since 0.34.105 the
 #### Scenario: The 0.34.110 gates stay unset
 
 - **WHEN** the flow's review instance is deployed after the sync
-- **THEN** the app-server container sets neither `LETTA_LISTENER_STATE_JOURNAL` nor `LETTA_EXTERNAL_AGENT_HARNESS_ONLY`
+- **THEN** the app-server container sets neither `LETTA_LISTENER_STATE_JOURNAL` nor
+  `LETTA_EXTERNAL_AGENT_HARNESS_ONLY`
 - **AND** listener state stays un-journaled and SendAgentMessage follow-ups to your own agent still work
+
+#### Scenario: The 0.34.111 reminder template stays unset
+
+- **WHEN** the flow's review instance is deployed after the sync
+- **THEN** the app-server container sets neither `LETTA_SUBAGENT_RESULT_REMINDER` nor
+  `LETTA_SUBAGENT_RESULT_REMINDER_TEMPLATE`
+- **AND** a background-run notification carries the ordinary envelope, its only addition a
+  `result_chars:` line in its usage block
 
 ### Requirement: Shell deny rules gate shell wrappers and terminal input
 

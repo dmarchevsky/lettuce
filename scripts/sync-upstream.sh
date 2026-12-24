@@ -232,6 +232,20 @@ BEHAVIOR_FILES=(
   "src/backend/local/system-prompt-compilation.ts"
   "src/tools/impl/memory.ts"
   "src/agent/subagents/subagent-model.ts"
+  # Four more this range (0.34.110..111) moved unwatched, all on the stream path the BFF multiplexes
+  # over its one socket. #6400 made an over-budget stream_delta degrade instead of cancelling the
+  # turn: protocol-wire-payload.ts is that fallback (truncated tool returns, else a warning status
+  # delta), protocol-outbound.ts is where its throw used to take the cancel path, wire-payload.ts
+  # typed the budget error, and turn-stream.ts bounds replayed user_message content. The BFF ring
+  # buffer replays only what was encodable, so a change here decides whether a big tool result
+  # degrades on screen or kills the turn.
+  "src/websocket/listener/protocol-outbound.ts"
+  "src/websocket/listener/protocol-wire-payload.ts"
+  "src/websocket/listener/wire-payload.ts"
+  "src/websocket/listener/turn-stream.ts"
+  # The 0.34.111 Memory read stamps resolve their dates here (memfs git edit times); the transcript
+  # renders the [YYYY-MM-DD, Nd ago] markers verbatim, so a change in this file is what they show.
+  "src/tools/impl/memory-last-edited.ts"
 )
 
 
