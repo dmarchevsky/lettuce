@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.68.1-letta_0.34.120] - 2026-12-24
+
+### Fixed
+- **Codex 0.179.0 → 0.180.0** — one upstream release for the coding worker an agent delegates a task to. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight; a worker run is the thing to re-check after the deploy.
+- **Claude Code 2.1.352 → 2.1.358** — six upstream patch releases for the coding worker an agent delegates a task to. The sign-in preflight was measured on both versions and answers identically; the streaming interface it runs over is proved by a real worker run, which is the thing to re-check after the deploy. Built into the app-server image, so the deploy recreates `app-server` and drops any turn in flight.
+- **ddg-mcp 0.7.0 → 0.8.0** — one release up for the page reader behind `fetch_webpage` and the search fallback behind `web_search`. The sidecar container only.
+- **SearXNG 2026.12.6 → 2026.12.23** — the search sidecar behind `web_search` moves to the newest dated build; a live search answered from the new build during this release's review. The sidecar container only.
+
 ## [v0.68.0-letta_0.34.120] - 2026-12-24
 
 ### Changed
