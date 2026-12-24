@@ -31,6 +31,12 @@ import {
   providerType,
   slugifyName,
 } from "./registry.ts";
+import {
+  isProbeable,
+  nativeBaseUrl,
+  type ServedContextCache,
+  type ServedContextWindow,
+} from "./served-context.ts";
 import type { ProviderSight } from "./sight.ts";
 import { ModelCapsError, type ModelCapsStore, parseModelCapsBody, splitHandle } from "./store.ts";
 import { modModelIdProblem, providerLoadErrors } from "./vision.ts";
@@ -60,6 +66,8 @@ export interface ProviderRouteDeps {
   fallback: { heal(reason: string): Promise<FallbackMove[]> };
   /** One pass over every provider's endpoint (`providers/reconcile.ts`). */
   reconcile: () => Promise<ReconciledProvider[]>;
+  /** The served-vs-train window probe (`providers/served-context.ts`). */
+  servedContext: ServedContextCache;
 }
 
 /**
@@ -120,6 +128,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     defaults,
     fallback,
     reconcile,
+    servedContext,
   } = deps;
 
   // What the operator declares about models behind endpoints that report no
@@ -587,6 +596,9 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     // this one it still holds what the mod registered until now. Re-read it before
     // the fallback pass, or a model retired a moment ago still looks served.
     if (changed) await providerSight.refresh().catch(() => {});
+    // The served windows are a display fact with a short TTL; this is the one
+    // moment the operator asked for a fresh look at the server, so drop the cache.
+    servedContext.clear();
     // A refresh is the one moment we know a model went away for a reason we can
     // name, so it is also when the default gets to do its work — and how many
     // agents it moved belongs in the same report.
@@ -648,6 +660,59 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       return hidden.get(handle.slice(0, cut))?.has(handle.slice(cut + 1)) ?? false;
     });
     return c.json({ served });
+  });
+
+  /**
+   * The served-vs-train context window of local models, read at the endpoint itself
+   * (`providers/served-context.ts`). The protocol carries exactly one
+   * `context_window` per model, so "which window is the real one" cannot be answered
+   * from the model list — llama.cpp's native API carries both.
+   *
+   * Answers `{ entries: { <handle>: { served?, train? } } }`. A prefix resolves to
+   * the operator's own provider base first, then to a live connection's base; a
+   * cloud provider is never probed, and a local endpoint that answers nothing (or
+   * is unreachable) simply gets no entry — the row keeps its plain number.
+   */
+  app.get("/api/providers/served-context", async (c) => {
+    const asked = (c.req.queries("handle") ?? []).filter((handle) => handle.includes("/"));
+    const entries: Record<string, ServedContextWindow> = {};
+    const settledByNative = new Map<string, Promise<Map<string, ServedContextWindow>>>();
+    const waiting: [string, string, Promise<Map<string, ServedContextWindow>>][] = [];
+    for (const handle of asked) {
+      const parts = splitHandle(handle);
+      if (!parts) continue;
+      const endpoint = modelCaps.endpoints()[parts.prefix];
+      let baseUrl = "";
+      if (endpoint) {
+        // A provider the operator added: local, and of a type whose native API
+        // carries the answer. An empty type is a declared-endpoint provider —
+        // that is exactly what `openai-compatible` means here.
+        if ((endpoint.scope ?? "local") !== "local") continue;
+        if (!isProbeable(endpoint.type ?? "")) continue;
+        baseUrl = endpoint.baseUrl ?? "";
+      } else {
+        // A prefix the app-server's own connection serves: the connection id is
+        // the type id, so a cloud connection (OpenRouter's base_url and all) is
+        // never probed — the BFF does not send GETs to a third-party host.
+        if (!isProbeable(parts.prefix)) continue;
+        baseUrl = providerSight.baseUrlFor(parts.prefix) ?? "";
+      }
+      if (!baseUrl.startsWith("http")) continue;
+      const native = nativeBaseUrl(baseUrl);
+      let settled = settledByNative.get(native);
+      if (!settled) {
+        // A probe that could not even be started must not reject a sibling's read.
+        settled = servedContext.windowsForBase(baseUrl).catch(() => new Map());
+        settledByNative.set(native, settled);
+      }
+      waiting.push([handle, parts.model, settled]);
+    }
+    for (const [handle, model, settled] of waiting) {
+      const windows = await settled;
+      const found = windows.get(model);
+      if (found) entries[handle] = found;
+    }
+    return c.json({ entries });
   });
 
   /**

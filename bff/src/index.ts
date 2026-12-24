@@ -156,6 +156,7 @@ import { DefaultModelStore } from "./providers/default-model.ts";
 import { ModelFallback } from "./providers/fallback.ts";
 import { reconcileProviders } from "./providers/reconcile.ts";
 import { registerProviderRoutes } from "./providers/routes.ts";
+import { ServedContextCache } from "./providers/served-context.ts";
 import { ProviderSight } from "./providers/sight.ts";
 import { ModelCapsStore } from "./providers/store.ts";
 import {
@@ -1119,6 +1120,10 @@ const providerSight = new ProviderSight({
   log,
 });
 
+// The served-vs-train context windows read at each local endpoint (Settings →
+// Providers: `providers/served-context.ts`). Display-only, short TTL.
+const servedContext = new ServedContextCache();
+
 // The fallback model, and the pass that uses it: a scope whose model stopped
 // existing is moved here instead of failing on a handle that resolves to nothing.
 // Both read the mirror above and never write it.
@@ -2056,6 +2061,7 @@ registerProviderRoutes(app, {
   defaults: defaultModel,
   fallback: { heal: (reason) => modelFallback?.heal(reason) ?? Promise.resolve([]) },
   reconcile: () => reconcileProviders({ modelCaps, log }),
+  servedContext,
   async connect(providerId, fields) {
     // `baseUrl` is not among the fields upstream advertises for these hosts, but
     // `resolveProviderConnectionFields` reads it for every provider and stores it.

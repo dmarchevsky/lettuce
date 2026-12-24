@@ -45,10 +45,19 @@ function stubFetch(routes: {
   defaultModelServed?: boolean;
   refresh?: unknown | Promise<unknown>;
   providers?: unknown[];
+  /** What the served-context probe answers per handle ("The context line" below). */
+  servedContext?: Record<string, { served?: number; train?: number }>;
+  /** Per-model declarations, in the `/api/model-caps` shape. */
+  modelCaps?: unknown;
 }): void {
   globalThis.fetch = (async (input: unknown) => {
     const path = String(input);
-    if (path.startsWith("/api/model-caps")) return Response.json({ models: {}, endpoints: {} });
+    if (path.startsWith("/api/model-caps")) {
+      return Response.json({ models: routes.modelCaps ?? {}, endpoints: {} });
+    }
+    if (path.startsWith("/api/providers/served-context")) {
+      return Response.json({ entries: routes.servedContext ?? {} });
+    }
     if (path.startsWith("/api/providers/refresh")) {
       return Response.json(await routes.refresh);
     }
@@ -331,5 +340,52 @@ describe("The default model row", () => {
       (el) => el.querySelector(".menu-row-title")?.textContent === "qwen3-14b",
     );
     expect(rows[rows.length - 1]?.hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("The context line of a local model row", () => {
+  /**
+   * The three states of the served-vs-train line: the served window leads when the
+   * endpoint reports one, the training window rides beside it only when it differs,
+   * and an endpoint that answers nothing leaves the declared number alone.
+   */
+  async function expandedRows(servedContext: Record<string, { served?: number; train?: number }>) {
+    stubFetch({
+      servedContext,
+      modelCaps: {
+        "llama/qwen3-14b": {
+          vision: false,
+          thinking: false,
+          contextWindow: 131072,
+          maxTokens: 8192,
+        },
+      },
+    });
+    const h = await pane();
+    const expander = button(h, "Models (");
+    if (!expander) throw new Error("no model-list expander rendered");
+    await click(expander);
+    await settle();
+    return h
+      .all("li")
+      .map((el) => el.textContent ?? "")
+      .join(" ")
+      .replace(/\s+/g, " ");
+  }
+
+  test("served and train are named together when they differ", async () => {
+    expect(await expandedRows({ "llama/qwen3-14b": { served: 16384, train: 131072 } })).toContain(
+      "served 16k · train 128k",
+    );
+  });
+
+  test("one reported window is said alone", async () => {
+    expect(await expandedRows({ "llama/qwen3-14b": { served: 32768 } })).toContain("served 32k");
+  });
+
+  test("an endpoint that answers nothing keeps the plain number", async () => {
+    const text = await expandedRows({});
+    expect(text).toContain("128k");
+    expect(text).not.toContain("served");
   });
 });
