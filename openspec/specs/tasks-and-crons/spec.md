@@ -14,33 +14,8 @@ wrote it is gone.
 
 ## Where it lives
 
-- `bff/src/index.ts` — the upstream connection opened at boot before any browser exists (the attach that
-  starts the app-server's process services), and `GET /api/system-cron` (every agent's Unix jobs plus the
-  container's `TZ`), which answers only while the app-server is connected.
-- `bff/src/system-cron.ts` — `SYSTEM_CRON_DIR` (`/root/.letta/system-cron`, the saved file is the job),
-  `LIVE_CRON_DIR` (`/etc/cron.d`, whose copy only says whether cron runs that version now),
-  `parseCronFile` (`# agent:` / `# description:` headers, five-field or `@daily` schedules),
-  `listSystemCron`, and `withTopLevelOwners` (a subagent's job is attributed to the top of its `parent:`
-  chain).
-- `bff/src/runs/task-logs.ts` — the Runs pane's file-backed list: `TASK_LOG_ROOT_DEFAULT`
-  (`/var/lettuce/task-logs`), the `letta-background-XXXXXX` run-directory grammar, `DEFAULT_RETENTION_DAYS`
-  14, bounded head/tail reads (a run's event log may reach 256 MiB) and the retention prune.
-- `bff/src/runs/task-routes.ts` — `GET /api/task-runs` and `GET /api/task-runs/:taskId/events`, with no
-  readiness gate on purpose: these files outlive the app-server process.
-- `bff/src/push/turn-watcher.ts` — `TurnOutcomeWatcher`, the settle behind a background turn's push. The
-  obligation is `conversation-transcript`'s; only who drives it is this capability's.
-- `bff/src/runs/attribution.ts` — `agentIdFromCwd` (a run's owner is the workspace it ran in),
-  `splitRunsByAgent` and the `other` count behind "N other runs".
-- `bff/src/push/turn-watcher.ts` — `TurnOutcomeWatcher`: `SETTLE_MS` 5 s, `MAX_HOLD_MS` 30 min, the
-  watched-scope suppression, and the failure body's 120-character excerpt.
-- `docker/compose.yml` — `app-server` `working_dir: /work` and `TMPDIR: /var/lettuce/task-logs`;
-  `channel-gateway` `working_dir: /work`; `TZ: ${TZ:-America/Los_Angeles}` on every service; the BFF's
-  `TASK_LOG_DIR` and `TASK_LOG_RETENTION_DAYS`, and the same `task-logs` host directory mounted into both
-  containers at one absolute path.
-- Web: `web/src/tabs/TasksTab.tsx` (scheduled tasks, the live "Running now" list, the subagent launcher),
-  `web/src/lib/system-cron.ts` (`fetchSystemCron`, `jobsForAgent`, `askToChangeText`),
-  `web/src/lib/tasks.ts` (the `new` conversation sentinel and its labels),
-  `web/src/tabs/RunsTab.tsx`, `web/src/components/TaskRunsList.tsx`.
+Unchanged by this change. The parser lives inside the pinned upstream package
+(`cron/parse-interval.ts` in letta-code); the cron scheduler the BFF keeps running calls it.
 
 ## Upstream boundary
 
@@ -287,3 +262,16 @@ still closes the readable log with `[Task completed]`. The BFF's file-proved sta
 - **WHEN** a capped run's final report is longer than the bounded tail read, so the header line
   is off it
 - **THEN** the run reads Completed — what the tail cannot reach, this reader does not claim
+
+### Requirement: An every-N-days cadence parses
+
+Upstream's interval parser SHALL honour day units: since v0.34.121 an `every Nd` request parses
+(`every 2d` → `0 0 */2 * *`; before this range the `d` branch was dead code inside the `h` branch and
+the request parsed as nothing), and a normalized hour step reaching 24 SHALL collapse to the daily cron
+`0 0 * * *`. The cron scheduler the BFF keeps running uses this parser; this stack ships it as is.
+
+#### Scenario: A two-day cadence schedules
+
+- **WHEN** an agent on the running stack schedules a follow-up with an `every 2d` interval
+- **THEN** the wake is scheduled (a `0 0 */2 * *`-style daily cadence) instead of the interval silently
+  parsing as nothing
