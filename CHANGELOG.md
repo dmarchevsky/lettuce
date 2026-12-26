@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.68.2-letta_0.34.121] - 2026-12-25
+
+### Fixed
+- **letta-code 0.34.121: local turns compact before the answer gets cut off.** A long local (llama.cpp) conversation now compacts ahead of context pressure instead of ending in a truncated answer, an `every Nd` schedule with whole days finally schedules, and a channel message arriving mid-delivery waits its turn instead of jumping the queue. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
+
 ## [v0.68.1-letta_0.34.120] - 2026-12-24
 
 ### Fixed

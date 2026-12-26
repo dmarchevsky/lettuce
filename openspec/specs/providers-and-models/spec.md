@@ -7,28 +7,9 @@ list.)
 
 ## Where it lives
 
-- `bff/src/providers/routes.ts` — `GET|POST|DELETE /api/providers`, `POST /api/providers/models`
-  (probe an endpoint), `PUT /api/providers/connection-models`, `GET|PUT|DELETE /api/model-caps`,
-  `GET /api/providers/served-context` (served vs train window per local model).
-- `bff/src/providers/registry.ts` — `PROVIDER_TYPES` (local and cloud scoped types from pi-ai's own
-  catalog) and `parseProviderBody`, which turns a form into a provider or refuses with a reason.
-- `bff/src/providers/served-context.ts` — the native-context probe: it reads a llama.cpp
-  endpoint's `meta.n_ctx` / `meta.n_ctx_train` (with the `/props` fallback) through a short-TTL
-  cache, and decides which local providers it can ask.
-- `bff/src/providers/store.ts` — `ModelCapsStore`: the endpoints the operator added, the per-model
-  capability declarations, and the per-connection set of models left out of the list. Keys are
-  write-only; no route echoes one back.
-- `bff/src/providers/sight.ts` — the BFF's mirror of what is served: which prefixes exist, which are
-  connected (`connected.is_connected`), at which base URL, and what the whole list is even when a
-  browser's copy is narrowed.
-- `bff/src/providers/allowlist.ts` + `filterServedModels` in `bff/src/index.ts` — the narrowing applied
-  to `list_models` frames on the way to browsers.
-- `bff/src/agents/step-limit.ts` (`AgentStepLimitStore`, `GET|PUT /api/agents/step-limit/:agentId`,
-  `/app/data/agent-step-limits.json`) and `bff/src/session/step-limit-watchdog.ts` (the enforcement).
-- `bff/src/session/turn-usage.ts` — one `usage_statistics` delta per model step, which is what the
-  context gauge fills from.
-- `web/src/components/ProvidersSection.tsx` — the pane: providers, models, declarations, and the
-  served/train context display on a local model's row.
+Unchanged by this change. The behavior ships entirely inside the pinned upstream package
+(`backend/dev/pi-stream-adapter.ts`, `provider-turn-executor.ts`, `backend/local/compaction.ts`,
+`local-backend.ts` in letta-code); our code names none of its internal shapes.
 
 ## Upstream boundary
 
@@ -617,3 +598,25 @@ stored configuration.
 
 - **WHEN** the local endpoint is unreachable or its response carries no context metadata
 - **THEN** the row keeps today's single context number, and no error is shown
+
+### Requirement: Local pre-request compaction is budgeted with real token estimates
+
+Pre-request compaction on the local backend SHALL be budgeted with real pi-ai token estimates — the
+prompt floor estimated from the composed system message and tool catalog (`createInitialSystemMessage`,
+`estimateMessageTokens`), not the chars/4 heuristic — and a provider response cut off by a recoverable
+`max_tokens` length SHALL count as a context overflow and retry once after compaction (upstream #6492).
+This stack ships the fix as is: it sits directly on our llama.cpp turn path.
+
+#### Scenario: The shipped bundle carries the length-recovery path
+
+- **WHEN** the flow's review instance is deployed after the sync and the app-server container's
+  `letta.js` is grepped for the recovery predicate
+- **THEN** the literal `isRecoverableLength` is found — upstream #6492 is in the shipped bundle
+  (the 0.34.120 `letta.js` does not contain it)
+
+#### Scenario: A long local turn compacts before it truncates
+
+- **WHEN** the operator runs a long-running conversation against their llama.cpp endpoint after the
+  release
+- **THEN** the turn compacts ahead of the provider instead of ending in a length-truncated answer:
+  context pressure exhausts the output budget only after compaction has run
