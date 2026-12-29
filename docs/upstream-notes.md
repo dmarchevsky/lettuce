@@ -409,7 +409,7 @@ a new conversation wearing the reused id, and a *marker* that does erases it; an
 has to be the store's own spelling, `base64url("conversation:" + id)` (`local-store.ts:222`), or
 nothing will ever act on it.
 
-Up to v0.68.2 the second half of that was wrong, and it lost data (issue #268). The BFF starts after
+Up to v0.68.3 the second half of that was wrong, and it lost data (issue #268). The BFF starts after
 the app-server has drained the queue, found a record without a marker, and took "already removed"
 for "never queued": it queued the removal again, for whichever conversation got the id next. So a
 record now lives exactly as long as its marker, and nothing but a person's request writes one. The
@@ -420,8 +420,8 @@ because the start that upgrades an old install meets those stale markers before 
 it cannot make that comparison it leaves the marker queued rather than guess. And a BFF replaced on
 its own (`up -d --no-deps bff`) drops a leftover marker when the app-server hands its id out.
 
-One leftover is accepted: v0.68.2 never re-dated a marker that was already there, so a conversation
-that had reused a deleted id *and was then deleted itself* on v0.68.2 looks newer than its marker.
+One leftover is accepted: v0.68.3 never re-dated a marker that was already there, so a conversation
+that had reused a deleted id *and was then deleted itself* on v0.68.3 looks newer than its marker.
 The upgrade keeps it, and it has to be deleted once more. Telling the two apart would mean queueing
 removals from a record again, which is the defect this replaced.
 

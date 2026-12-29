@@ -234,7 +234,7 @@ export class ConversationDeletions {
   /**
    * Drop the records, and the markers, of ids the app-server has handed to a new conversation.
    *
-   * Only a leftover can still be queued then: v0.68.2 queued removals again after they had been
+   * Only a leftover can still be queued then: v0.68.3 queued removals again after they had been
    * carried out, and a BFF replaced on its own meets them before any app-server start drains them.
    * Hiding a live conversation is the one failure this list must not have, so this wins.
    */

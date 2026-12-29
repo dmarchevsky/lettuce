@@ -52,7 +52,7 @@ name_ok() {
 }
 
 # Whether the conversation in $1 was created after the marker $2 was written, in which case the
-# marker is not about it. Lettuce up to v0.68.2 re-queued removals that had already been done, and
+# marker is not about it. Lettuce up to v0.68.3 re-queued removals that had already been done, and
 # the start that upgrades such an install comes through here before any BFF can tidy up.
 #   0  it was
 #   1  it was not, or its record holds no creation time: a request as made, and it is carried out

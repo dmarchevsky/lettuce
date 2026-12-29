@@ -190,7 +190,7 @@ describe("retiring the record (ids are reused)", () => {
 });
 
 describe("a stale marker is still queued (a new BFF on an app-server that has not restarted)", () => {
-  // v0.68.2 queued a removal again after it had been carried out, and a BFF-only deploy does not
+  // v0.68.3 queued a removal again after it had been carried out, and a BFF-only deploy does not
   // drain the queue. The marker says nothing here; the app-server handing the id out does.
   const marker = (queue: string) => readdirSync(queue).filter((n) => n.endsWith(".req"));
 
