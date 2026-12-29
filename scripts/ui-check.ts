@@ -4987,6 +4987,19 @@ try {
       await page.goto(`${ORIGIN}/?settings=providers`, { waitUntil: "networkidle" });
       await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
       const pane = page.locator(".settings-pane");
+      // This suite's page loads can spend the BFF's request budget, and a refused list
+      // leaves the pane without the sections it cannot vouch for. Do what the pane asks a
+      // person to do. Any other error stays, for the checks below to fail on.
+      const refused = pane.locator('[role="alert"]:has-text("Too many requests")');
+      for (let tries = 0; tries < 5 && (await refused.count()) > 0; tries += 1) {
+        await page.waitForTimeout(1000);
+        // A slow retry can still land and take the button away: that is a recovery, not an error.
+        await refused
+          .getByRole("button", { name: "Try again" })
+          .click({ timeout: 2000 })
+          .catch(() => {});
+        await refused.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
+      }
 
       check(
         `the pane opens on Providers & models (${label})`,
