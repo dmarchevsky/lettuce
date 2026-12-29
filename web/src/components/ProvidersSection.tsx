@@ -701,8 +701,8 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           </p>
         ) : null}
         <p className="section-copy">
-          The fallback for a model that is no longer served. An agent that loses its model is moved
-          onto it, and keeps its thinking effort if this model offers it.
+          New agents start on it. An agent whose model is no longer served is moved onto it, and
+          keeps its thinking effort if this model offers it.
         </p>
       </section>
 

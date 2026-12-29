@@ -11,6 +11,7 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 - **The composer shows the thinking level next to the model name** on desktop.
 
 ### Changed
+- **New agents start on the Default model** when one is set, and the New agent dialog names it. Before, it was only the fallback for a model that stopped being served.
 - `Endpoint default` in the Model sheet now reads `Not set`, or `Not set (Off)` on OpenRouter, where that is what it means.
 
 ## [v0.68.3-letta_0.34.127] - 2026-12-29

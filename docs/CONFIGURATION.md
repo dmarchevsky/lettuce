@@ -519,8 +519,10 @@ the provider keeps the id without offering it. A refresh will not publish a mode
 held back — the endpoint serving it is not you asking for it back — and ticking it
 again on the next save publishes it and clears it from the held list.
 
-The **default model** is what an agent is moved onto when the model it points at
-stops existing — after a provider was removed, or its endpoint dropped that id.
+The **default model** is what a new agent starts on unless you pick another in the
+dialog, and what an agent is moved onto when the model it points at stops existing —
+after a provider was removed, or its endpoint dropped that id. With none set, or while
+nothing serves it, the app-server picks a new agent's model itself.
 It is one handle for the whole deployment (an agent's own model is that agent's
 default), and the move happens on an action (a refresh, an edit, a removal, choosing
 the default) and never on a timer. A model this BFF process never saw served moves

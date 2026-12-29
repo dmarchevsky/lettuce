@@ -227,7 +227,8 @@ Then connect a model in Settings → Providers & models → **Add provider**:
 - **Custom headers** carry what an endpoint needs beyond a key: a Cloudflare
   Access service token, a proxy header.
 - **After changing an endpoint**, press **Refresh models**: it re-reads every provider, and
-  **Default model** is where an agent lands when the model it was given stops being served.
+  **Default model** is what new agents start on, and where an agent lands when the model it was
+  given stops being served.
 - **Default thinking effort** is the level a model starts on when you set it (Medium until you
   change it); each agent has its own under **Agent → General**.
 
