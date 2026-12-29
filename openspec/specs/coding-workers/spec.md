@@ -14,32 +14,7 @@ run can be read afterwards.
 
 ## Where it lives
 
-- `docker/codex/Dockerfile` — installs the real CLIs under `/opt/codex` and `/opt/claude-code`
-  unconditionally, symlinks the shims to `/usr/local/bin/codex` and `/usr/local/bin/claude`, writes the
-  `/opt/lettuce/features` marker, and keeps agent-installed tools in `/opt/agent-tools`.
-- `docker/codex/codex-shim.mjs` + `shim-core.mjs` — `isEnabled`, `isVersionInvocation` (`--version`,
-  `-V`), `isAppServerInvocation` (first non-option argument), `rewriteLine` →
-  `EXTERNAL_SANDBOX_POLICY`, `DISABLED_MESSAGE`.
-- `docker/codex/claude-shim.mjs` + `claude-shim-core.mjs` — `buildEnv` (`endpoint` / `subscription`),
-  `PLACEHOLDER_AUTH_TOKEN`, `SUBSCRIPTION_UNSAFE_ENV`, `isVersionInvocation` (`--version`, `-v`, `-V`).
-- `bff/src/codex/settings.ts` — `CODEX_HOME` (`/root/.letta/codex`), `lettuce.json` (+ legacy
-  `letta-ui.json`), `renderCodexConfigToml` (provider `lettuce`, `wire_api = "responses"`),
-  `renderCodexAuthJson`, `suggestCodexBaseUrl`.
-- `bff/src/codex/service.ts` / `routes.ts` — `saveCodexSettings`, `reapplyCodexSettings`, `GET`/`PUT
-  /api/codex/settings`, `GET /api/codex/runs[/:threadId]`.
-- `bff/src/codex/rollout.ts` — `parseRollout`, `candidateDayDirs` (the day comes from the UUIDv7 thread
-  id), `isCodexThreadId`, `summarizeRun`, `parseSessionIndex`.
-- `bff/src/claude/settings.ts` — `CLAUDE_HOME` (`/root/.letta/claude`), `mode`, per-mode
-  `authToken`/`model` and `oauthToken`/`subscriptionModel`, `toPublicClaudeSettings`.
-- `bff/src/claude/service.ts` / `routes.ts` / `transcript.ts` — `reapplyClaudeSettings`,
-  `GET`/`PUT /api/claude/settings`, `GET /api/claude/runs[/:sessionId]`, `parseTranscript`,
-  `RUNNING_WINDOW_MS`.
-- `bff/src/codex/policy-mod.ts` — the agent-policy mod that denies a blocked agent's worker launch for
-  both spellings (`harness:` and `subagent_type:`) and asks the BFF about ids the baked list has never
-  seen (`/internal/agent-access/`).
-- `docker/compose.yml` — `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, the `CODEX_VERSION` / `CLAUDE_CODE_VERSION`
-  build args, the `codex` / `claude` virtual profile tokens (see `feature-profiles`).
-- Web: Settings → Codex workers, Settings → Claude Code workers, and the Tasks → runs viewer.
+letta-code spawns the real CLIs; `docker/codex/` ships the shims that make them fit the container, `bff/src/codex/` and `bff/src/claude/` render each CLI's own config from the Settings switches, and the run files behind `/api/codex/runs` and `/api/claude/runs` are the CLI's own transcripts.
 
 ## Upstream boundary
 
@@ -249,29 +224,44 @@ that error rather than hang, and the error SHALL NOT carry a secret the worker h
 
 ### Requirement: Delegation skills teach the current launch keys
 
-The shipped delegation skills SHALL show `Agent` and `Handoff` launches with the keys upstream accepts:
-`title` for the short label and `task` for the job. Since 0.34.103 upstream rejects a launch that carries
-no `title`, and it has no compatibility path for the old `description`/`prompt` spelling, so a skill that
-teaches the old keys would send a launch upstream refuses.
+The shipped delegation skills SHALL show launches with the keys upstream accepts: `Agent` launches
+name `title` and `task`; `Handoff` launches name `title` and `missing_context` — since 0.34.127
+(#6522), with `start_fresh: true` where the worker must not see the conversation. Upstream rejects a
+launch without `title` and has no path for `description`/`prompt`: a skill teaching retired keys
+sends a launch upstream refuses.
 
 #### Scenario: No skill teaches the retired launch keys
 
 - **WHEN** the shipped delegation skill files are grepped for a launch example line
 - **THEN** none passes `description:` or `prompt:` as launch arguments
-- **AND** the Handoff launch guidance names `title` and `task`
+
+#### Scenario: Handoff guidance teaches the reworked keys
+
+- **WHEN** the Codex and Claude Code delegation skills' Handoff guidance is grepped
+- **THEN** it names `title` and `missing_context`, uses `start_fresh: true` where the worker starts without this conversation, and no longer names `fork_context`
+
+#### Scenario: Agent guidance keeps the task key
+
+- **WHEN** the local-agent delegation guidance (`delegating-to-other-agents`) is grepped
+- **THEN** its `Agent` launch names `title` and `task`
 
 ### Requirement: The rebuilt image answers the worker preflight
 
 After each upstream sync rebuilds the app-server image, the image SHALL still carry the coding CLIs:
 `codex --version` SHALL exit 0 inside the app-server container, and `claude auth status --json` SHALL
-answer `loggedIn: true` through its shim with a temporary enabled worker setting in place. The Codex
-spawn argv SHALL stay `[...configArgs, "app-server", "--stdio"]`, unchanged by #6365, and a real worker
-launch SHALL still finish a turn.
+answer `loggedIn: true` through its shim with a temporary enabled worker setting in place. Since
+0.34.127 (#6520) the Codex spawn argv is `[...configArgs, "app-server"]` — no `--stdio` — and the
+shim SHALL still recognise that invocation and a real worker launch SHALL still finish a turn.
 
 #### Scenario: The preflight passes in the rebuilt image
 
 - **WHEN** the sync deploys its rebuilt app-server image
 - **THEN** `codex --version` exits 0 inside the app-server container
+
+#### Scenario: The shim recognises the app-server spawn without --stdio
+
+- **WHEN** the spawn argv is exactly `["app-server"]`
+- **THEN** the shim recognises it as an app-server session and rewrites the sandbox policy, unit-proven in `docker/codex/shim-core.test.ts`
 
 #### Scenario: The Claude preflight answers with a temporary setting
 

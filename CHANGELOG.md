@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.68.3-letta_0.34.127] - 2026-12-29
+
+### Fixed
+- **letta-code 0.34.121 → 0.34.127: hand-offs to coding workers read shorter, and background work reports while it runs.** A `Handoff` now carries a short `missing_context` note beside its title instead of a restated task, the shipped delegation skills teach the new keys, and the Codex worker spawn moved to the new `app-server` argv so the shim keeps declaring the container as the sandbox. A running background task reports after 90 s, reconnects no longer replay unchanged reminders, and a channel message keeps its UTF-8 text and image pastes. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
+
 ## [v0.68.2-letta_0.34.121] - 2026-12-25
 
 ### Fixed
