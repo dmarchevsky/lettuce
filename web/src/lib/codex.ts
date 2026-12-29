@@ -105,11 +105,15 @@ export async function saveCodexSettings(update: CodexSettingsUpdate): Promise<Co
 }
 
 /** The ChatGPT sign-in, as `bff/src/codex/chatgpt/login.ts` reports it. Never a token. */
-export type CodexLogin =
+export type CodexLogin = {
+  /** False where nobody signs in (`SIGNIN=none`): an agent could be the one asking. */
+  writable: boolean;
+} & (
   | { state: "signed_out"; error: string | null }
   | { state: "waiting"; url: string; code: string; expiresAt: string }
   | { state: "signed_in"; email: string | null; plan: string | null }
-  | { state: "expired"; email: string | null; plan: string | null; error: string | null };
+  | { state: "expired"; email: string | null; plan: string | null; error: string | null }
+);
 
 /** How often a waiting sign-in asks whether it was approved. */
 export const LOGIN_POLL_MS = 3000;

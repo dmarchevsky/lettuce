@@ -9,7 +9,7 @@
  * with `requireSession` before registering these.
  * */
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import { parseAgentScope } from "../runs/attribution.ts";
@@ -31,12 +31,19 @@ import {
 } from "./settings.ts";
 
 const PROFILE_OFF = "Codex workers are off: COMPOSE_PROFILES";
+const PLAN_READ_ONLY =
+  "The ChatGPT subscription is read-only while SIGNIN=none: nothing authenticates a session, " +
+  "so an agent could sign itself in. Choose SIGNIN=password, or run workers on an endpoint.";
+
+class PlanReadOnlyError extends Error {}
 
 export interface CodexRouteDeps {
   /** The one upstream connection: the file channel dies with it. */
   isReady: () => boolean;
   /** The `codex` compose-profile token — nothing to configure without the CLI. */
   codexEnabled: boolean;
+  /** Somebody signs in here, so a session proves a person asked (`codexPlanWritable`). */
+  planWritable: boolean;
   io: CodexFileIo;
   /** The login subscription mode runs on (`chatgpt/login.ts`). */
   login: Pick<ChatGptLogin, "status" | "ready" | "start" | "cancel" | "signOut">;
@@ -52,7 +59,14 @@ export function registerCodexRoutes<Env extends RouteEnv>(
   app: Hono<Env>,
   deps: CodexRouteDeps,
 ): void {
-  const { isReady, codexEnabled, io, login, proxyBaseUrl, proxySwitch } = deps;
+  const { isReady, codexEnabled, planWritable, io, login, proxyBaseUrl, proxySwitch } = deps;
+
+  /** What every route that changes the ChatGPT login passes first. */
+  const refusal = (c: Context): Response | null => {
+    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    return planWritable ? null : c.text(PLAN_READ_ONLY, 403);
+  };
+  const loginStatus = async () => ({ ...(await login.status()), writable: planWritable });
 
   app.get("/api/codex/settings", async (c) => {
     if (!isReady()) return c.text("App-server is not connected", 503);
@@ -83,12 +97,14 @@ export function registerCodexRoutes<Env extends RouteEnv>(
         // Shut before the files change, so a write that fails cannot leave it open.
         beforeWrite: async (next) => {
           if (!spendsPlan(next)) await proxySwitch.set(false);
+          else if (!planWritable) throw new PlanReadOnlyError(PLAN_READ_ONLY);
         },
       });
       if (spendsPlan(saved)) await proxySwitch.set(true);
       return c.json({ settings: toPublicCodexSettings(saved) });
     } catch (error) {
       if (error instanceof InvalidCodexSettingsError) return c.text(error.message, 400);
+      if (error instanceof PlanReadOnlyError) return c.text(error.message, 403);
       return c.text(errorMessage(error), 502);
     }
   });
@@ -96,28 +112,32 @@ export function registerCodexRoutes<Env extends RouteEnv>(
   // Sign-in for subscription mode. No answer here ever carries a token.
   app.get("/api/codex/chatgpt", async (c) => {
     if (!codexEnabled) return c.text(PROFILE_OFF, 404);
-    return c.json(await login.status());
+    return c.json(await loginStatus());
   });
 
   app.post("/api/codex/chatgpt/login", async (c) => {
-    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    const refused = refusal(c);
+    if (refused) return refused;
     try {
-      return c.json(await login.start());
+      await login.start();
+      return c.json(await loginStatus());
     } catch (error) {
       return c.text(errorMessage(error), 502);
     }
   });
 
   app.delete("/api/codex/chatgpt/login", async (c) => {
-    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    const refused = refusal(c);
+    if (refused) return refused;
     login.cancel();
-    return c.json(await login.status());
+    return c.json(await loginStatus());
   });
 
   app.delete("/api/codex/chatgpt", async (c) => {
-    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    const refused = refusal(c);
+    if (refused) return refused;
     await login.signOut();
-    return c.json(await login.status());
+    return c.json(await loginStatus());
   });
 
   app.get("/api/codex/runs", async (c) => {

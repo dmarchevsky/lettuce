@@ -54,7 +54,9 @@ async function setup(
   const settings = options.settings ?? stored();
   const puts: unknown[] = [];
   const logins: string[] = [];
-  const answers = [...(options.login ?? [{ state: "signed_out", error: null } as const])];
+  const answers = [
+    ...(options.login ?? [{ state: "signed_out", error: null, writable: true } as const]),
+  ];
 
   const previousFetch = globalThis.fetch;
   globalThis.fetch = (async (url: unknown, init?: { method?: string; body?: string }) => {
@@ -184,12 +186,18 @@ test("the fields sit under their group titles", async () => {
   f.handle.unmount();
 });
 
-const signedIn = { state: "signed_in", email: "you@example.com", plan: "plus" } as const;
+const signedIn = {
+  state: "signed_in",
+  email: "you@example.com",
+  plan: "plus",
+  writable: true,
+} as const;
 const waiting = {
   state: "waiting",
   url: "https://auth.openai.com/codex/device",
   code: "ABCD-1234",
   expiresAt: "2026-12-29T14:32:00Z",
+  writable: true,
 } as const;
 const modeSelect = (f: Fixture) => f.field("Run on").querySelector("select") as HTMLSelectElement;
 
@@ -219,6 +227,8 @@ test("the subscription hides the endpoint's fields and sends none of them", asyn
   await pick(modeSelect(f), "subscription");
   await settle();
 
+  // One explanation per group, under its title: the plan's limits belong to this one.
+  expect(f.handle.all(".section-copy").length).toBe(2);
   const text = f.handle.el.textContent ?? "";
   expect(text).toContain("Signed in as you@example.com · Plus plan");
   for (const label of ["Endpoint URL", "API key", "Context window", "Stream idle timeout"]) {
@@ -235,7 +245,11 @@ test("the subscription hides the endpoint's fields and sends none of them", asyn
 test("signing in shows the code, can be cancelled, and never waits for Save", async () => {
   const f = await setup({
     settings: stored({ mode: "subscription" }),
-    login: [{ state: "signed_out", error: null }, waiting, { state: "signed_out", error: null }],
+    login: [
+      { state: "signed_out", error: null, writable: true },
+      waiting,
+      { state: "signed_out", error: null, writable: true },
+    ],
   });
   await click(f.handle.button("Sign in to ChatGPT") as HTMLButtonElement);
   await settle();
@@ -275,31 +289,94 @@ test("signing in again and failing says why", async () => {
   f.handle.unmount();
 });
 
-test("a failed sign-in keeps its reason on the screen", async () => {
+test("a failed sign-in is a warning with its reason and a way to try again", async () => {
   const f = await setup({
     settings: stored({ mode: "subscription" }),
-    login: [{ state: "signed_out", error: "The code expired before it was approved." }],
+    login: [
+      { state: "signed_out", error: "The code expired before it was approved.", writable: true },
+      waiting,
+    ],
   });
-  expect(f.handle.el.textContent).toContain("The code expired before it was approved.");
+  const warning = f.handle.el.querySelector("p.warning.small[role=alert]");
+  expect(warning?.textContent).toContain("The code expired before it was approved.");
+  expect(f.handle.all(".pane-status").length).toBe(0);
+  await click(f.handle.button("Try again") as HTMLButtonElement);
+  await settle();
+  expect(f.logins.at(-1)).toBe("POST /api/codex/chatgpt/login");
   f.handle.unmount();
 });
 
-test("an action that fails re-reads the sign-in, so the screen shows what is true", async () => {
+test("a sign-in that cannot be checked is a warning with a way to try again", async () => {
+  const f = await setup({
+    settings: stored({ mode: "subscription" }),
+    login: [new Response("no answer", { status: 502 }), signedIn],
+  });
+  expect(f.handle.el.querySelector("p.warning.small[role=alert]")?.textContent).toContain(
+    "no answer",
+  );
+  await click(f.handle.button("Try again") as HTMLButtonElement);
+  await settle();
+  expect(f.handle.el.textContent).toContain("Signed in as you@example.com");
+  f.handle.unmount();
+});
+
+/** The confirmation's own danger button, not the section's. */
+const confirmSignOut = (f: Fixture) =>
+  f.handle
+    .all("[role=dialog] button")
+    .find((el) => el.textContent === "Sign out") as HTMLButtonElement;
+
+test("signing out asks first, and Cancel ends nothing", async () => {
+  const f = await setup({
+    settings: stored({ mode: "subscription" }),
+    login: [signedIn, { state: "signed_out", error: null, writable: true }],
+  });
+  await click(f.handle.button("Sign out") as HTMLButtonElement);
+  expect(f.logins).toEqual(["GET /api/codex/chatgpt"]);
+  await click(f.handle.button("Cancel") as HTMLButtonElement);
+  expect(f.logins).toEqual(["GET /api/codex/chatgpt"]);
+  await click(f.handle.button("Sign out") as HTMLButtonElement);
+  await click(confirmSignOut(f));
+  await settle();
+  expect(f.logins).toEqual(["GET /api/codex/chatgpt", "DELETE /api/codex/chatgpt"]);
+  expect(f.handle.all("[role=dialog]").length).toBe(0);
+  expect(f.handle.button("Sign in to ChatGPT")).not.toBeNull();
+  f.handle.unmount();
+});
+
+test("a sign-out that fails says why and re-reads the sign-in", async () => {
   const f = await setup({
     settings: stored({ mode: "subscription" }),
     login: [
       signedIn,
       new Response("timed out", { status: 502 }),
-      { state: "signed_out", error: null },
+      { state: "signed_out", error: null, writable: true },
     ],
   });
   await click(f.handle.button("Sign out") as HTMLButtonElement);
+  await click(confirmSignOut(f));
   await settle();
+  expect(f.handle.text("[role=dialog]")).toContain("timed out");
   expect(f.handle.button("Sign in to ChatGPT")).not.toBeNull();
   f.handle.unmount();
 });
 
-const note = (f: Fixture) => f.handle.text(".switch-note");
+test("where nobody signs in, the ChatGPT sign-in is read-only and says why", async () => {
+  const f = await setup({
+    settings: stored({ mode: "subscription" }),
+    login: [{ state: "signed_out", error: null, writable: false }],
+  });
+  expect(f.handle.text("p.warning")).toContain("SIGNIN=password");
+  expect(f.handle.button("Sign in to ChatGPT")?.disabled).toBe(true);
+  f.handle.unmount();
+});
+
+/** What the Save row's group reports; the sign-in's own line is in another group. */
+const note = (f: Fixture) =>
+  f.handle
+    .all(".pane-section")
+    .find((el) => el.textContent?.startsWith("Model behaviour"))
+    ?.querySelector(".pane-status")?.textContent ?? "";
 
 test("leaving the subscription says what happens to its workers", async () => {
   const f = await setup({

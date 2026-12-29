@@ -30,7 +30,9 @@ const login = (over: Partial<StoredLogin> = {}): StoredLogin => ({
   ...over,
 });
 
-function setup(options: { login?: StoredLogin | null; codexEnabled?: boolean } = {}) {
+function setup(
+  options: { login?: StoredLogin | null; codexEnabled?: boolean; signedInByUser?: boolean } = {},
+) {
   const files = new Map<string, string>();
   const io: CodexFileIo = {
     read: async (path) => files.get(path) ?? null,
@@ -75,6 +77,7 @@ function setup(options: { login?: StoredLogin | null; codexEnabled?: boolean } =
   registerCodexRoutes(app, {
     isReady: () => true,
     codexEnabled: options.codexEnabled ?? true,
+    planWritable: options.signedInByUser ?? true,
     io,
     login: chatgpt,
     proxyBaseUrl: PROXY,
@@ -177,16 +180,53 @@ test("no sign-in answer carries a token", async () => {
     state: "signed_in",
     email: "you@example.com",
     plan: "plus",
+    writable: true,
   });
   const out = await f.call("DELETE", "/api/codex/chatgpt");
-  expect(JSON.parse(out.text)).toEqual({ state: "signed_out", error: null });
+  expect(JSON.parse(out.text)).toEqual({ state: "signed_out", error: null, writable: true });
   expect(f.stored()).toBeNull();
 
   const started = await f.call("POST", "/api/codex/chatgpt/login");
   expect(JSON.parse(started.text)).toMatchObject({ state: "waiting", code: "AB-12" });
   const cancelled = await f.call("DELETE", "/api/codex/chatgpt/login");
-  expect(JSON.parse(cancelled.text)).toEqual({ state: "signed_out", error: null });
+  expect(JSON.parse(cancelled.text)).toEqual({
+    state: "signed_out",
+    error: null,
+    writable: true,
+  });
   expect(status.text + out.text + started.text + cancelled.text).not.toContain("SECRET");
+});
+
+test("with nobody signing in, nothing can put workers on the plan or touch the login", async () => {
+  const f = setup({ login: login(), signedInByUser: false });
+  const put = (body: unknown) => f.call("PUT", "/api/codex/settings", body);
+  for (const answer of [
+    await put({ enabled: true, mode: "subscription" }),
+    await f.call("POST", "/api/codex/chatgpt/login"),
+    await f.call("DELETE", "/api/codex/chatgpt/login"),
+    await f.call("DELETE", "/api/codex/chatgpt"),
+  ]) {
+    expect(answer.status).toBe(403);
+    expect(answer.text).toContain("SIGNIN=password");
+  }
+  expect(f.files.size).toBe(0);
+  expect(f.asked).toEqual([]);
+  expect(f.stored()).not.toBeNull();
+  expect(await f.proxySwitch.isOn()).toBe(false);
+  expect(JSON.parse((await f.call("GET", "/api/codex/chatgpt")).text)).toMatchObject({
+    state: "signed_in",
+    writable: false,
+  });
+});
+
+test("with nobody signing in, an endpoint still saves and workers can still be stopped", async () => {
+  const f = setup({ login: login(), signedInByUser: false });
+  await f.proxySwitch.set(true);
+  const put = (body: unknown) => f.call("PUT", "/api/codex/settings", body);
+  expect((await put({ enabled: false, mode: "subscription" })).status).toBe(200);
+  expect(await f.proxySwitch.isOn()).toBe(false);
+  const endpoint = { baseUrl: "http://192.0.2.10:8080/v1", model: "m" };
+  expect((await put({ enabled: true, mode: "endpoint", ...endpoint })).status).toBe(200);
 });
 
 test("the proxy opens only for enabled subscription workers", async () => {
