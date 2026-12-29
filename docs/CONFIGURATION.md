@@ -466,6 +466,7 @@ register and says how many it skipped. The background is in
 |---|---|---|
 | `VISION_PROVIDERS` | empty | **first-boot seed only** — JSON array of provider declarations, imported into the Settings store once |
 | `DEFAULT_MODEL_FILE` | `/app/data/default-model.json` | Where the **default model** lives (on `bff-data`); set it in **Settings → Providers & models**, not here |
+| `DEFAULT_EFFORT_FILE` | `/app/data/default-effort.json` | Where the **default thinking effort** lives (on `bff-data`); set it in **Settings → Providers & models**, not here |
 
 letta-code can only detect vision from a provider's native capability schema
 (llama.cpp's `/props` / native `/models`, Ollama's `/api/tags`). A model behind a
@@ -518,8 +519,10 @@ the provider keeps the id without offering it. A refresh will not publish a mode
 held back — the endpoint serving it is not you asking for it back — and ticking it
 again on the next save publishes it and clears it from the held list.
 
-The **default model** is what an agent is moved onto when the model it points at
-stops existing — after a provider was removed, or its endpoint dropped that id.
+The **default model** is what a new agent starts on unless you pick another in the
+dialog, and what an agent is moved onto when the model it points at stops existing —
+after a provider was removed, or its endpoint dropped that id. With none set, or while
+nothing serves it, the app-server picks a new agent's model itself.
 It is one handle for the whole deployment (an agent's own model is that agent's
 default), and the move happens on an action (a refresh, an edit, a removal, choosing
 the default) and never on a timer. A model this BFF process never saw served moves
@@ -542,16 +545,40 @@ stands and waits rather than stranding the agent on a model that cannot answer.
 DEFAULT_MODEL_FILE=/app/data/default-model.json
 ```
 
+A moved agent keeps its thinking level if the default model offers it, and otherwise starts by
+the rule below.
+
+## Default thinking effort
+
+**Default thinking effort** (Settings → Providers & models) is the level a model starts on when it
+is set and no level carries over: a conversation or agent switched to another model, a new agent,
+and the automatic move above. It starts on **Medium**. A model without the chosen level starts on
+the next one up, or on the nearest below when there is none above, so Medium on a model offering
+Low, High and Max is High. Changing it rewrites nothing: agents and conversations that already
+have a level keep it, including an Off nobody chose, which **Agent → General → Thinking effort**
+shows and changes.
+
+**Model's default** follows what the provider publishes for each model. Only OpenRouter publishes
+one, and not for every model; the rest start as on Medium. While it is chosen, the BFF reads
+OpenRouter's public model list (without your key) when you save it, when it connects and on
+**Refresh models**. If that fails, the BFF logs one line and Medium applies.
+
+```
+DEFAULT_EFFORT_FILE=/app/data/default-effort.json
+```
+
 **Thinking** on that same edit is what the conversation's model sheet is made of. letta-code mints
 one catalog entry per level a model supports, and the sheet lists exactly those under **Thinking**
-— the one in force named in its header, or *Endpoint default* while nobody has chosen. The row
+— the one in force named in its header, or *Not set* while neither the conversation nor its agent
+stores one. On OpenRouter that reads *Not set (Off)*, because letta-code sends a request without a
+stored level there with thinking turned off. The row
 appears when the model's entries carry more than one level and not otherwise, so a model with
 nothing to choose gets no control: declaring **Thinking** is how an endpoint that reports nothing
 gets levels, and a model that discovers its own reports them without a declaration. The choice is
 stored on the conversation — on the agent, where a conversation is the virtual `default` scope —
 and read back from the app-server, so the sheet says what the endpoint agreed to rather than what
-was tapped, and the composer's model button carries the same level in its tooltip and accessible
-name.
+was tapped. On desktop the composer's model button shows the same level after the model name; on a
+phone, where the button is an icon, it is in the accessible name.
 
 `VISION_PROVIDERS` remains as a **one-time seed** for existing installs: on the
 first boot with no store file yet, its entries are imported and the env is never

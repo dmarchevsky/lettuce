@@ -4,6 +4,7 @@ import { KEEP_STORED_HINT } from "../lib/field-hints.ts";
 import { fetchModelCaps, type ModelCapsStore } from "../lib/model-caps.ts";
 import {
   type ConnectionModels,
+  type DefaultEffort,
   fetchProviders,
   fetchServedContext,
   type Provider,
@@ -12,6 +13,7 @@ import {
   refreshReport,
   removeProvider,
   type ServedWindow,
+  saveDefaultEffort,
   setDefaultModel,
 } from "../lib/provider-registry.ts";
 import { handleProvider, normalizeProviderKey } from "../lib/providers.ts";
@@ -129,6 +131,14 @@ interface Row {
   connection?: ConnectionEntry;
 }
 
+const EFFORT_OPTIONS: readonly [DefaultEffort, string][] = [
+  ["model", "Model's default"],
+  ["none", "Off"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+];
+
 /**
  * Settings → Providers & models.
  *
@@ -158,6 +168,9 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   /** Whether anything still serves it. A default nothing serves fails every fallback silently. */
   const [defaultModelServed, setDefaultModelServed] = useState(true);
   const [choosingDefault, setChoosingDefault] = useState(false);
+  /** Null until loaded, so the dropdown never shows a value nobody stored. */
+  const [defaultEffort, setDefaultEffort] = useState<DefaultEffort | null>(null);
+  const [savingEffort, setSavingEffort] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState<{ editing: Provider | null } | null>(null);
   const [editingConnection, setEditingConnection] = useState<ConnectionEntry | null>(null);
@@ -183,6 +196,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       setTypes(registry.types);
       setProviders(registry.providers);
       setPicks(registry.connections);
+      setDefaultEffort(registry.defaultEffort);
       setDefaultModelState(registry.defaultModel);
       setDefaultModelPublished(registry.defaultModelPublished);
       setDefaultModelServed(registry.defaultModelServed);
@@ -278,6 +292,23 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       );
     } catch (cause) {
       toast(errorMessage(cause), "bad");
+    }
+  };
+
+  /** Saved on change: it is one value, and the list re-read is what a next pick starts by. */
+  const chooseEffort = async (effort: DefaultEffort) => {
+    const previous = defaultEffort;
+    setDefaultEffort(effort);
+    setSavingEffort(true);
+    try {
+      await saveDefaultEffort(effort);
+      toast("Default thinking effort set");
+      void models.refresh();
+    } catch (cause) {
+      setDefaultEffort(previous);
+      toast(errorMessage(cause), "bad");
+    } finally {
+      setSavingEffort(false);
     }
   };
 
@@ -670,10 +701,36 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           </p>
         ) : null}
         <p className="section-copy">
-          The fallback for a model that is no longer served. An agent that loses its model is moved
-          onto it.
+          New agents start on it. An agent whose model is no longer served is moved onto it, and
+          keeps its thinking effort if this model offers it.
         </p>
       </section>
+
+      {defaultEffort ? (
+        <section className="pane-section">
+          <p className="pane-section-title">Default thinking effort</p>
+          <div className="pad-x">
+            <div className="field">
+              <select
+                aria-label="Default thinking effort"
+                value={defaultEffort}
+                disabled={savingEffort}
+                onChange={(event) => void chooseEffort(event.target.value as DefaultEffort)}
+              >
+                {EFFORT_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="section-copy">
+            Used when a model is set and no thinking level carries over. A model without this level
+            starts on the next one up. Agents and conversations that already have a level keep it.
+          </p>
+        </section>
+      ) : null}
 
       {local.length > 0 ? (
         <section className="pane-section">

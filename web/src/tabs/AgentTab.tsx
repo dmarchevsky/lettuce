@@ -26,6 +26,8 @@ interface Props {
    * bar slot). The Tools section names the family's own section, so this takes any
    * section id. */
   onOpenGlobalSettings: (section?: string) => void;
+  /** The agent's model or thinking level was saved, which the composer shows. */
+  onModelSaved: () => void;
 }
 
 export type AgentSection = "general" | "tools" | "secrets" | "reflection" | "skills" | "memory";
@@ -57,6 +59,7 @@ export function AgentTab({
   cwd,
   skillsVersion,
   onOpenGlobalSettings,
+  onModelSaved,
 }: Props) {
   const [section, setSection] = useState<AgentSection>("general");
   const agentId = agents.agentId;
@@ -93,7 +96,13 @@ export function AgentTab({
           heading claiming the opposite. */}
 
       {section === "general" ? (
-        <AgentGeneralSection key={agentId} session={session} agents={agents} agentId={agentId} />
+        <AgentGeneralSection
+          key={agentId}
+          session={session}
+          agents={agents}
+          agentId={agentId}
+          onModelSaved={onModelSaved}
+        />
       ) : null}
       {section === "tools" ? (
         <AgentToolsSection

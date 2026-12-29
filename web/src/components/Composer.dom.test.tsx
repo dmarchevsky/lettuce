@@ -1,9 +1,7 @@
 /**
  * The composer's model button, which is the only place the level shows without
- * opening the sheet. The name is the claim here: the button's visible text is the
- * model alone (it has 14 characters on desktop and none on a phone), so the level
- * has to be in what the button *says* — both the tooltip and the accessible name,
- * because a phone reaches one and a screen reader the other.
+ * opening the sheet: painted after the model name on desktop, and in what the button
+ * *says* — tooltip and accessible name — because the phone layout is an icon alone.
  */
 import { describe, expect, test } from "bun:test";
 import type { PreparedFile, PreparedImage } from "../lib/attachments.ts";
@@ -72,9 +70,27 @@ describe("the model button names the level it is running at", () => {
     const btn = button(h);
     expect(btn?.getAttribute("title")).toBe("Model: Qwen3.8-Flash-Next · High");
     expect(btn?.getAttribute("aria-label")).toBe("Model: Qwen3.8-Flash-Next · High");
-    // The visible label stays the model's own name: adding the level there is how
-    // the chip starts clipping on desktop and wrapping on a phone.
-    expect(btn?.querySelector(".model-name")?.textContent).toBe("Qwen3.8-Flash-Next");
+  });
+
+  test("the level is painted after the name, and only when there is one", async () => {
+    const h = await composer("Qwen3.8-Flash-Next", "Extra High");
+    await settle();
+    // Its own element beside the name: the name is what gets cut at 14 characters, so a
+    // level inside it would be the first thing a long name hides.
+    const [name, level] = Array.from(button(h)?.querySelectorAll("span") ?? []);
+    expect(name?.className).toBe("model-name");
+    expect(name?.textContent).toBe("Qwen3.8-Flash-Next");
+    expect(level?.className).toBe("model-level muted");
+    expect(level?.textContent).toBe("Extra High");
+
+    const none = await composer("gemma3n-e4b", null);
+    await settle();
+    expect(none.find(".model-name")?.textContent).toBe("gemma3n-e4b");
+    expect(none.find(".model-level")).toBeNull();
+    // No model yet: a level with nothing to belong to is not shown either.
+    const unnamed = await composer(null, "High");
+    await settle();
+    expect(unnamed.find(".model-level")).toBeNull();
   });
 
   test("with no level stored it names the model alone", async () => {

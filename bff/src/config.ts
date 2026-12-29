@@ -158,6 +158,11 @@ export interface BffConfig {
    */
   defaultModelFile: string;
   /**
+   * The level a model starts on when it is set and none carries over
+   * (`providers/default-effort.ts`). Beside the default model, in a file of its own.
+   */
+  defaultEffortFile: string;
+  /**
    * Image generation (`images/`): the endpoint, model and API key the
    * `generate_image` tool draws with, written 0600 on the `bff-data` volume —
    * deliberately NOT on letta-home like the web-tools switch, because agent
@@ -929,6 +934,7 @@ export function loadConfig(): BffConfig {
     piDir: process.env.PI_DIR?.trim() || "/app/data/pi",
     modelCapsFile: process.env.MODEL_CAPS_FILE?.trim() || "/app/data/vision-models.json",
     defaultModelFile: process.env.DEFAULT_MODEL_FILE?.trim() || "/app/data/default-model.json",
+    defaultEffortFile: process.env.DEFAULT_EFFORT_FILE?.trim() || "/app/data/default-effort.json",
     imagesSettingsFile:
       process.env.IMAGES_SETTINGS_FILE?.trim() || "/app/data/image-generation/settings.json",
     updateSettingsFile:

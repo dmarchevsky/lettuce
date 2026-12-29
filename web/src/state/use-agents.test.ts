@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { renderHook, settle } from "../test/harness.tsx";
 import {
   buildCompactionRecord,
   isSlidingWindowMode,
   parseSlidingWindowPercent,
   readCompactionSettings,
   readConversations,
+  useAgents,
 } from "./use-agents.ts";
+import type { SessionApi } from "./use-session.ts";
 
 /**
  * `titled` is the rule that protects a manual rename from being overwritten by
@@ -167,4 +170,98 @@ test("a follow-up mode-only Save keeps the fraction the previous Save wrote", ()
     percentEdited: false,
   });
   expect(second).toEqual({ mode: "self_compact_all", sliding_window_percentage: 0.45 });
+});
+
+/** The hook over a fake app-server: every command recorded, answers by type. */
+async function hook(answers: Record<string, unknown> = {}) {
+  const sent: Array<{ type: string; body: Record<string, unknown> }> = [];
+  const session = {
+    ready: true,
+    request: async (type: string, body: Record<string, unknown> = {}) => {
+      sent.push({ type, body });
+      const answer = answers[type];
+      if (answer instanceof Error) throw answer;
+      return answer ?? { success: true };
+    },
+    send: () => {},
+    subscribe: () => () => {},
+  } as unknown as SessionApi;
+  const previous = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json({ pinned: [], archived: [], avatars: {} })) as unknown as typeof globalThis.fetch;
+  const handle = await renderHook(() => useAgents(session));
+  await settle();
+  sent.length = 0;
+  return {
+    api: () => handle.current(),
+    models: () => sent.filter((c) => c.type === "update_model").map((c) => c.body),
+    order: () => sent.map((c) => c.type),
+    done: () => {
+      handle.unmount();
+      globalThis.fetch = previous;
+    },
+  };
+}
+
+const onAgent = (id: string) => ({ agent_id: id, conversation_id: "default" });
+const DRAFT = { name: "Ada", system: "", modelHandle: "p/m" };
+
+describe("applyAgentModel", () => {
+  test("it names the level's entry on the default conversation", async () => {
+    const h = await hook({
+      update_model: { success: true, model_settings: { reasoning: { reasoning_effort: "low" } } },
+    });
+    expect(await h.api().updateAgent("a1", { ...DRAFT, modelId: "p/m-low" })).toEqual({
+      effort: "low",
+    });
+    // A model with no levels has no entry to name, and goes by its handle.
+    await h.api().updateAgent("a1", DRAFT);
+    expect(h.models()).toEqual([
+      { runtime: onAgent("a1"), payload: { model_id: "p/m-low", model_handle: "p/m" } },
+      { runtime: onAgent("a1"), payload: { model_id: "p/m", model_handle: "p/m" } },
+    ]);
+    // No model in the draft: no switch, and no level reported.
+    expect(await h.api().updateAgent("a1", { ...DRAFT, modelHandle: null })).toBeNull();
+    expect(h.models().length).toBe(2);
+    h.done();
+  });
+});
+
+describe("createAgent", () => {
+  const created = { success: true, agent_id: "a2", name: "Ada", model: "preset/m" };
+  const list = { success: true, entries: [], __bff_starting_levels: { "preset/m": "m-medium" } };
+
+  test("the starting level is applied to the model the answer names", async () => {
+    const h = await hook({ create_agent: created, list_models: list });
+    const result = await h.api().createAgent("memo", { ...DRAFT, modelHandle: null });
+    expect(result).toEqual({ id: "a2", faceFailed: false, levelFailed: false });
+    expect(h.models()).toEqual([
+      { runtime: onAgent("a2"), payload: { model_id: "m-medium", model_handle: "preset/m" } },
+    ]);
+    // Before the first conversation, which inherits it.
+    const order = h.order();
+    expect(order.indexOf("update_model")).toBeGreaterThan(-1);
+    expect(order.indexOf("update_model")).toBeLessThan(order.indexOf("conversation_create"));
+    h.done();
+  });
+
+  test("a refused level keeps the agent and is reported", async () => {
+    for (const answers of [
+      { update_model: { success: false, error: "no" }, list_models: list },
+      { list_models: new Error("socket closed") },
+    ]) {
+      const h = await hook({ create_agent: created, ...answers });
+      const result = await h.api().createAgent("memo", DRAFT);
+      expect(result).toMatchObject({ id: "a2", levelFailed: true });
+      expect(h.order()).toContain("conversation_create");
+      h.done();
+    }
+  });
+
+  test("a model with nothing to choose is left alone", async () => {
+    const h = await hook({ create_agent: created, list_models: { success: true, entries: [] } });
+    expect(await h.api().createAgent("memo", DRAFT)).toMatchObject({ levelFailed: false });
+    expect(h.models()).toEqual([]);
+    h.done();
+  });
 });

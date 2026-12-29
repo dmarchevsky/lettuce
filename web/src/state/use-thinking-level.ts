@@ -15,6 +15,8 @@
  * nothing. `resolveThinking` is that precedence, and it is the part worth testing.
  */
 
+import { handleProvider } from "../lib/providers.ts";
+
 export type ThinkingSource = "conversation" | "agent" | "none";
 
 export interface ThinkingInForce {
@@ -49,9 +51,15 @@ export function thinkingLabel(effort: string): string {
   return LABELS[effort] ?? effort;
 }
 
-/** What a header or tooltip shows, including the nothing-stored state. */
-export function thinkingValueLabel(thinking: ThinkingInForce): string {
-  return thinking.effort ? thinkingLabel(thinking.effort) : "Endpoint default";
+/**
+ * The words for a model nobody stored a level for. On OpenRouter that has a known
+ * outcome: letta-code sends the request with thinking turned off, unless the model has
+ * no Off to send. Elsewhere it depends on the endpoint, so nothing is claimed.
+ */
+export function notSetLabel(handle: string | null, efforts: readonly string[]): string {
+  return handle && handleProvider(handle) === "openrouter" && efforts.includes("none")
+    ? "Not set (Off)"
+    : "Not set";
 }
 
 /** A JSON object as a record, or null. Everything here decodes an untyped frame. */
@@ -78,7 +86,7 @@ export function readThinkingEffort(settings: unknown): string | null {
   // Anthropic and Bedrock store "off" as `thinking: {type:"disabled"}` and write no
   // effort key at all (`agent/modify.ts`), and upstream treats that as decisive over
   // anything else present. Reading only the effort shapes would report a deliberate
-  // Off as "Endpoint default", which is a different claim about the same conversation.
+  // Off as "Not set", which is a different claim about the same conversation.
   // A `thinking: {type:"enabled", budget_tokens}` record names no tier, so it stays
   // unlabelled rather than having one invented for it.
   if (asRecord(record.thinking)?.type === "disabled") return "none";

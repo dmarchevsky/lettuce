@@ -21,6 +21,7 @@ interface Calls {
   setAvatar: Array<{ id: string; pref: unknown }>;
   stepLimitWrites: Array<number | null>;
   autoArchiveWrites: Array<{ days: number | null; keepOpen: number | null }>;
+  modelSaved: number;
 }
 
 interface Fixture {
@@ -41,6 +42,7 @@ function detail(over: Partial<AgentDetail> = {}): AgentDetail {
     name: "Ada",
     system: "You are Ada.",
     modelHandle: null,
+    effort: null,
     compaction: {
       mode: "sliding_window",
       slidingWindowPercent: 30,
@@ -55,6 +57,12 @@ async function setup(
   options: {
     saveFails?: boolean;
     stepLimit?: number | null;
+    /** The agent as stored, the `list_models` answer, and the level a model write reports. */
+    agent?: Partial<AgentDetail>;
+    list?: Record<string, unknown>;
+    answers?: string | null;
+    /** Holds the agent write open until it resolves. */
+    pending?: Promise<void>;
     autoArchive?: { days: number | null; keepOpen: number | null };
   } = {},
 ): Promise<Fixture> {
@@ -64,6 +72,7 @@ async function setup(
     setAvatar: [],
     stepLimitWrites: [],
     autoArchiveWrites: [],
+    modelSaved: 0,
   };
   const agents = {
     agents: [],
@@ -80,11 +89,13 @@ async function setup(
     avatars: {},
     pinned: new Set<string>(),
     setPinned: async () => {},
-    retrieveAgent: async () => detail(),
-    createAgent: async () => ({ id: "a2", faceFailed: false }),
-    updateAgent: async (id: string, draft: unknown) => {
+    retrieveAgent: async () => detail(options.agent),
+    createAgent: async () => ({ id: "a2", faceFailed: false, levelFailed: false }),
+    updateAgent: async (id: string, draft: { modelHandle: string | null }) => {
       calls.updateAgent.push({ id, draft });
+      await options.pending;
       if (options.saveFails) throw new Error("upstream said no");
+      return draft.modelHandle ? { effort: options.answers ?? null } : null;
     },
     saveAgentCompaction: async (id: string, record: Record<string, unknown>) => {
       calls.saveAgentCompaction.push({ id, record });
@@ -99,7 +110,7 @@ async function setup(
 
   const session = {
     ready: true,
-    request: async () => ({ entries: [] }),
+    request: async () => options.list ?? { entries: [] },
     send: () => {},
   } as unknown as SessionApi;
 
@@ -132,7 +143,14 @@ async function setup(
 
   const handle = await mount(
     <>
-      <AgentGeneralSection session={session} agents={agents} agentId="a1" />
+      <AgentGeneralSection
+        session={session}
+        agents={agents}
+        agentId="a1"
+        onModelSaved={() => {
+          calls.modelSaved += 1;
+        }}
+      />
       <ToastLayer />
     </>,
   );
@@ -352,5 +370,164 @@ test("junk left in the hidden fields does not block the clearing save", async ()
   await settle();
   expect(f.calls.autoArchiveWrites).toEqual([{ days: null, keepOpen: null }]);
   expect(f.toast()).toBe("Saved");
+  f.handle.unmount();
+});
+
+/**
+ * Thinking effort: staged with the model, listed from that model's own entries, and
+ * saved by naming the entry that carries the level.
+ */
+const levels = (handle: string, ...efforts: string[]) =>
+  efforts.map((effort) => ({
+    id: `${handle}-${effort}`,
+    handle,
+    label: handle.split("/").pop(),
+    updateArgs: { reasoning_effort: effort },
+  }));
+const GLM = "openrouter/z-ai/glm-5.3";
+const MIMO = "openrouter/xiaomi/mimo-v2.6-pro";
+const LIST = {
+  entries: [
+    ...levels(GLM, "low", "high", "max"),
+    ...levels(MIMO, "none", "low", "medium", "high"),
+    { id: "llama/gemma", handle: "llama/gemma", label: "gemma", updateArgs: {} },
+  ],
+  available_handles: [GLM, MIMO, "llama/gemma"],
+  __bff_starting_levels: { [GLM]: `${GLM}-high`, [MIMO]: `${MIMO}-medium` },
+};
+const effortSelect = (f: Fixture) =>
+  f.field("Thinking effort").querySelector("select") as HTMLSelectElement;
+const optionsOf = (select: HTMLSelectElement) =>
+  Array.from(select.options).map((option) => option.textContent);
+const pickModel = async (f: Fixture, label: string) => {
+  await click(f.handle.find("button.field-trigger")!);
+  await settle();
+  await click(
+    f.handle
+      .all("button.menu-row")
+      .find((el) => el.querySelector(".menu-row-title")?.textContent === label)!,
+  );
+  await settle();
+};
+
+test("the field lists the model's levels and a level-only save sends that level's entry", async () => {
+  // The answer differs from the pick on purpose: the field has to repeat the answer.
+  const f = await setup({
+    agent: { modelHandle: GLM, effort: "high" },
+    list: LIST,
+    answers: "low",
+  });
+  expect(optionsOf(effortSelect(f))).toEqual(["Low", "High", "Max"]);
+  expect(effortSelect(f).value).toBe("high");
+  expect(f.save()).toBeNull();
+  expect(f.field("Thinking effort").textContent).toContain(
+    "Conversations with their own level are not affected",
+  );
+
+  await setSelect(effortSelect(f), "max");
+  await click(f.save()!);
+  await settle();
+  expect(f.calls.updateAgent.map((call) => call.draft)).toEqual([
+    { name: "Ada", system: "You are Ada.", modelHandle: GLM, modelId: `${GLM}-max` },
+  ]);
+  expect(effortSelect(f).value).toBe("low");
+  expect(f.save()).toBeNull();
+  // The composer shows this agent's level, so it is told to read it again.
+  expect(f.calls.modelSaved).toBe(1);
+  f.handle.unmount();
+});
+
+test("a level picked while a save is in flight stays staged", async () => {
+  let release: () => void = () => {};
+  const f = await setup({
+    agent: { modelHandle: GLM, effort: "low" },
+    list: LIST,
+    pending: new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  });
+  await type(f.field("Name").querySelector("input")!, "Grace");
+  await click(f.save()!);
+  await setSelect(effortSelect(f), "max");
+  release();
+  await settle();
+  expect(effortSelect(f).value).toBe("max");
+  // Still unsaved, so it is still offered to save.
+  await click(f.save()!);
+  await settle();
+  expect(f.calls.updateAgent.at(-1)?.draft).toEqual({
+    name: "Grace",
+    system: "You are Ada.",
+    modelHandle: GLM,
+    modelId: `${GLM}-max`,
+  });
+  f.handle.unmount();
+});
+
+test("changing the model re-lists the levels, and a model with none hides the field", async () => {
+  const f = await setup({ agent: { modelHandle: GLM, effort: "max" }, list: LIST, answers: null });
+  // Max is not offered there, so the level the model starts on is preselected.
+  await pickModel(f, "mimo-v2.6-pro");
+  expect(optionsOf(effortSelect(f))).toEqual(["Off", "Low", "Medium", "High"]);
+  expect(effortSelect(f).value).toBe("medium");
+  // One it does offer is kept across the next pick, and the saved model brings back its own.
+  await setSelect(effortSelect(f), "low");
+  await pickModel(f, "glm-5.3");
+  expect(effortSelect(f).value).toBe("max");
+  expect(f.save()).toBeNull();
+
+  await pickModel(f, "gemma");
+  expect(f.hasField("Thinking effort")).toBe(false);
+  await click(f.save()!);
+  await settle();
+  expect(f.calls.updateAgent.map((call) => call.draft)).toEqual([
+    { name: "Ada", system: "You are Ada.", modelHandle: "llama/gemma", modelId: null },
+  ]);
+  f.handle.unmount();
+});
+
+test("a level the new model offers is kept when the model changes", async () => {
+  const f = await setup({ agent: { modelHandle: GLM, effort: "low" }, list: LIST });
+  await pickModel(f, "mimo-v2.6-pro");
+  expect(effortSelect(f).value).toBe("low");
+  f.handle.unmount();
+});
+
+test("an agent that stores no level says so, and saving another field stores none", async () => {
+  const f = await setup({
+    agent: { modelHandle: MIMO, effort: null },
+    list: LIST,
+    answers: "high",
+  });
+  expect(optionsOf(effortSelect(f))[0]).toBe("Not set (Off)");
+  expect(effortSelect(f).value).toBe("");
+
+  await type(f.field("Name").querySelector("input") as HTMLInputElement, "Ada Lovelace");
+  await click(f.save()!);
+  await settle();
+  expect(f.calls.updateAgent.map((call) => call.draft)).toEqual([
+    { name: "Ada Lovelace", system: "You are Ada.", modelHandle: null },
+  ]);
+  expect(f.calls.modelSaved).toBe(0);
+
+  // Once a level is stored the entry goes: `update_model` has no way back to nothing.
+  await setSelect(effortSelect(f), "high");
+  await click(f.save()!);
+  await settle();
+  expect(optionsOf(effortSelect(f))).toEqual(["Off", "Low", "Medium", "High"]);
+  expect(effortSelect(f).value).toBe("high");
+  f.handle.unmount();
+});
+
+test("a stored level the model does not offer is shown as that, not as another", async () => {
+  const f = await setup({ agent: { modelHandle: GLM, effort: "medium" }, list: LIST });
+  expect(effortSelect(f).value).toBe("medium");
+  expect(optionsOf(effortSelect(f))[0]).toBe("Medium (not offered by this model)");
+  f.handle.unmount();
+});
+
+test("a model that is no longer served has no levels to list", async () => {
+  const f = await setup({ agent: { modelHandle: "llama/gone", effort: "high" }, list: LIST });
+  expect(f.hasField("Thinking effort")).toBe(false);
   f.handle.unmount();
 });

@@ -13,11 +13,7 @@ import {
   useModels,
 } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
-import {
-  readThinkingEffort,
-  thinkingLabel,
-  thinkingValueLabel,
-} from "../state/use-thinking-level.ts";
+import { notSetLabel, readThinkingEffort, thinkingLabel } from "../state/use-thinking-level.ts";
 import { FilterField } from "./FilterField.tsx";
 import { Icon } from "./Icon.tsx";
 import { MenuRow } from "./MenuRow.tsx";
@@ -344,10 +340,9 @@ export function ModelPicker({
       // with the wrong key. Verified against the local app-server.
       const model = models.models.find((entry) => entry.handle === handle);
       // A switch keeps the level in force when the new model advertises it, and
-      // otherwise sends that model's own default entry — which is what every
-      // switch sent before levels were surfaced, because that is the entry the
-      // list collapsed to. Either way the entry names the level: the app-server is
-      // told the level by which entry it is given, not by a separate field.
+      // otherwise sends `model.id`, the entry the model starts on by the default
+      // thinking effort. Either way the entry names the level: the app-server is told
+      // the level by which entry it is given, not by a separate field.
       const level = model?.levels.find((entry) => entry.effort === current.thinking.effort);
       const response = await session.request<UpdateModelResponse>("update_model", {
         runtime: scope,
@@ -366,8 +361,10 @@ export function ModelPicker({
       }
       current.setHandle(response?.model_handle ?? handle);
       // The toast says what the app-server stored, which after a switch is not
-      // necessarily the level that was in force: a model without it applied its own.
-      const applied = readThinkingEffort(response?.model_settings);
+      // necessarily the level that was in force. A model with nothing to choose is
+      // named alone, whatever its one entry carries.
+      const applied =
+        model?.levels.length === 0 ? null : readThinkingEffort(response?.model_settings);
       toast(
         applied ? `Switched to ${label} · ${thinkingLabel(applied)}.` : `Switched to ${label}.`,
       );
@@ -463,12 +460,19 @@ export function ModelPicker({
       {levels.length > 0 ? (
         // Collapsed on open like the toolset below it: the header names the level in
         // force, so the state is readable without expanding anything, and expanding
-        // is only for changing it. `Endpoint default` is a real value here — a
-        // conversation nobody has switched stores no level, and the endpoint decides.
+        // is only for changing it. `Not set` is a real value here — neither this
+        // conversation nor its agent stores a level.
         <details className="menu-collapsible">
           <summary>
             <span className="menu-section">Thinking</span>
-            <span className="menu-section-value">{thinkingValueLabel(current.thinking)}</span>
+            <span className="menu-section-value">
+              {current.thinking.effort
+                ? thinkingLabel(current.thinking.effort)
+                : notSetLabel(
+                    current.handle,
+                    levels.map((level) => level.effort),
+                  )}
+            </span>
             <Icon name="chevron-right" className="menu-collapsible-mark" />
           </summary>
           <ul className="menu-list">

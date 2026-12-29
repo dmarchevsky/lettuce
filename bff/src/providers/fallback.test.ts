@@ -5,6 +5,8 @@ interface Harness {
   fallback: ModelFallback;
   /** The `update_model` commands the pass sent, as `agent/conversation ← handle`. */
   moves: string[];
+  /** The catalog entry each of those named; undefined is by handle alone. */
+  entries: (string | undefined)[];
   /** Make the served mirror be this list, and feed the pass the way the BFF does. */
   serve: (models: Record<string, string[]>) => void;
   setDefault: (handle: string | null) => void;
@@ -14,7 +16,14 @@ interface Harness {
   logs: string[];
 }
 
-function harness(start: { default?: string | null; busy?: string[] } = {}): Harness {
+function harness(
+  start: {
+    default?: string | null;
+    busy?: string[];
+    /** The levels a handle offers; its starting level is always `medium` here. */
+    levels?: Record<string, string[]>;
+  } = {},
+): Harness {
   let served = new Map<string, { id: string }[]>();
   let loaded = false;
   let currentDefault = start.default ?? null;
@@ -22,17 +31,24 @@ function harness(start: { default?: string | null; busy?: string[] } = {}): Harn
   let agents: Record<string, unknown>[] = [{ id: "agent-1", model: "llm/alpha" }];
   let updatesFail = false;
   const moves: string[] = [];
+  const entries: (string | undefined)[] = [];
   const logs: string[] = [];
 
   const deps: FallbackDeps = {
     defaults: { get: () => currentDefault },
+    entryFor: (handle, effort) => {
+      const efforts = start.levels?.[handle];
+      if (!efforts) return null;
+      return `${handle}-${effort && efforts.includes(effort) ? effort : "medium"}`;
+    },
     sight: { isLoaded: () => loaded, servedSnapshot: () => served },
     async request(command) {
       if (command.type === "agent_list") return { success: true, agents };
       if (command.type === "update_model") {
         const runtime = command.runtime as { agent_id: string; conversation_id: string };
-        const payload = command.payload as { model_handle: string };
+        const payload = command.payload as { model_handle: string; model_id?: string };
         if (updatesFail) return { success: false, error: "no such model" };
+        entries.push(payload.model_id);
         moves.push(`${runtime.agent_id}/${runtime.conversation_id} ← ${payload.model_handle}`);
         return { success: true, model_handle: payload.model_handle };
       }
@@ -47,6 +63,7 @@ function harness(start: { default?: string | null; busy?: string[] } = {}): Harn
   return {
     fallback: new ModelFallback(deps),
     moves,
+    entries,
     logs,
     serve(models) {
       served = new Map(
@@ -147,6 +164,48 @@ describe("ModelFallback — only a model it watched disappear", () => {
     const h = harness({ default: "llm/beta" });
     h.serve({ llm: ["alpha", "beta"] });
     expect(await h.fallback.healConversation("agent-1", "default", "llm/alpha")).toBeNull();
+  });
+});
+
+describe("ModelFallback — the level it lands on", () => {
+  const levels = { "llm/beta": ["none", "medium", "high"] };
+  const agent = (effort: string | null) => ({
+    id: "agent-1",
+    model: "llm/alpha",
+    model_settings: effort ? { reasoning: { reasoning_effort: effort } } : {},
+  });
+
+  test("a moved agent keeps its level or takes the starting one", async () => {
+    for (const [stored, entry] of [
+      ["high", "llm/beta-high"],
+      ["max", "llm/beta-medium"],
+      [null, "llm/beta-medium"],
+    ] as const) {
+      const h = harness({ default: "llm/beta", levels });
+      h.setAgents([agent(stored)]);
+      h.serve({ llm: ["alpha", "beta"] });
+      h.serve({ llm: ["beta"] });
+      await h.fallback.heal("test");
+      expect(h.moves).toEqual(["agent-1/default ← llm/beta"]);
+      expect(h.entries).toEqual([entry]);
+    }
+  });
+
+  test("a healed conversation carries its own stored level", async () => {
+    const h = harness({ default: "llm/beta", levels });
+    h.serve({ llm: ["alpha", "beta"] });
+    h.serve({ llm: ["beta"] });
+    await h.fallback.healConversation("agent-1", "conv-9", "llm/alpha", "high");
+    expect(h.entries).toEqual(["llm/beta-high"]);
+  });
+
+  test("a default with nothing to choose goes by handle alone", async () => {
+    const h = harness({ default: "llm/beta" });
+    h.setAgents([agent("high")]);
+    h.serve({ llm: ["alpha", "beta"] });
+    h.serve({ llm: ["beta"] });
+    await h.fallback.heal("test");
+    expect(h.entries).toEqual([undefined]);
   });
 });
 

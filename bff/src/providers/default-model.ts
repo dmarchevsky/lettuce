@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 /**
  * The one global **default model** (`GET|PUT /api/providers/default-model`).
  *
- * It is the handle a scope falls back to when the model it points at stops being
+ * A new agent starts on it unless another is picked (`web/src/components/AgentEditor.tsx`),
+ * and it is the handle a scope falls back to when the model it points at stops being
  * served, so it answers a question nothing else in this app does: an agent whose
  * provider was removed, or whose endpoint stopped serving its model, otherwise
  * keeps pointing at a handle that no longer resolves — including the cron and

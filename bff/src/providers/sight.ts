@@ -1,4 +1,5 @@
 import type { WsProtocolMessage } from "@letta-ai/letta-code/app-server-protocol";
+import { levelsByHandle, type ServedLevel } from "./starting-level.ts";
 import type { ServedModelInfo } from "./vision.ts";
 
 /**
@@ -100,6 +101,11 @@ function signatureOf(models: readonly ServedModelInfo[]): string {
 
 export class ProviderSight {
   private served = new Map<string, readonly ServedModelInfo[]>();
+  /**
+   * Each handle's thinking levels. Apart from `served` on purpose: the providers mod is
+   * rendered from that one, and a level that came or went must not re-render it.
+   */
+  private levels = new Map<string, ServedLevel[]>();
   private bases = new Map<string, string>();
   private connected = new Set<string>();
   /** Set once a list_models response has been applied since the last reset. */
@@ -125,6 +131,11 @@ export class ProviderSight {
 
   servedSnapshot(): ReadonlyMap<string, readonly ServedModelInfo[]> {
     return this.served;
+  }
+
+  /** The thinking levels a handle offers, lowest first; empty when it offers none. */
+  levelsOf(handle: string): readonly ServedLevel[] {
+    return this.levels.get(handle) ?? [];
   }
 
   baseUrlFor(prefix: string): string | undefined {
@@ -184,6 +195,7 @@ export class ProviderSight {
         return !previous || signatureOf(previous) !== signatureOf(models);
       });
     this.served = next;
+    this.levels = levelsByHandle(response.entries);
     return changed;
   }
 

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../lib/errors.ts";
+import { fetchProviders } from "../lib/provider-registry.ts";
 import {
   AGENT_PRESETS,
   type AgentDraft,
@@ -40,6 +41,27 @@ export function AgentEditor({ session, agents, onClose }: Props) {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** The default model, which an agent nobody picked a model for starts on. */
+  const [defaultHandle, setDefaultHandle] = useState<string | null>(null);
+  const defaultRead = useRef<Promise<string | null>>(Promise.resolve(null));
+  useEffect(() => {
+    let live = true;
+    // None set, not served, or not known: the app-server picks, as "Preset default" says.
+    defaultRead.current = fetchProviders().then(
+      (registry) => (registry.defaultModelServed ? registry.defaultModel : null),
+      () => null,
+    );
+    void defaultRead.current.then((handle) => {
+      if (live) setDefaultHandle(handle);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const defaultName =
+    defaultHandle &&
+    (models.models.find((model) => model.handle === defaultHandle)?.label ?? defaultHandle);
+
   // The preview has no id to hash a colour from yet, so it is seeded from the name;
   // the sheet's note says which part of it is a promise and which is a guess.
   const seed = draft.name.trim() || "new-agent";
@@ -48,14 +70,23 @@ export function AgentEditor({ session, agents, onClose }: Props) {
   const create = async () => {
     setBusy(true);
     try {
-      const { faceFailed } = await agents.createAgent(preset, draft);
+      // Awaited: Create can be pressed before the default is known.
+      const modelHandle = draft.modelHandle ?? (await defaultRead.current);
+      const { faceFailed, levelFailed } = await agents.createAgent(preset, {
+        ...draft,
+        modelHandle,
+      });
       // `warn` is the kind that means "it happened, and one part of it did not":
       // the agent exists either way, so saying only "Created" would be a lie about
-      // the face, and saying "failed" would be a lie about the agent.
+      // the rest, and saying "failed" would be a lie about the agent.
       const name = draft.name.trim();
+      const missed = [
+        ...(faceFailed ? ["its face was not applied"] : []),
+        ...(levelFailed ? ["its thinking effort could not be set"] : []),
+      ].join(" and ");
       toast(
-        faceFailed ? `Created ${name} — but its face was not applied.` : `Created ${name}.`,
-        faceFailed ? "warn" : "ok",
+        missed ? `Created ${name} — but ${missed}.` : `Created ${name}.`,
+        missed ? "warn" : "ok",
       );
       onClose();
     } catch (cause) {
@@ -109,7 +140,7 @@ export function AgentEditor({ session, agents, onClose }: Props) {
       <ModelField
         models={models}
         value={draft.modelHandle}
-        emptyLabel="Preset default"
+        emptyLabel={defaultName ? `Default model (${defaultName})` : "Preset default"}
         onChange={(modelHandle) => setDraft({ ...draft, modelHandle })}
       />
 

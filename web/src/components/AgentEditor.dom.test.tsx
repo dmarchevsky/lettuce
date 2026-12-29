@@ -9,9 +9,11 @@
  * ways it can be answered: gone, merely hidden, or nothing said yet.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import type { AgentsApi } from "../state/use-agents.ts";
 import type { ModelEntry, ModelsApi } from "../state/use-models.ts";
-import { click, mount, type RenderHandle, settle } from "../test/harness.tsx";
-import { ModelField } from "./AgentEditor.tsx";
+import type { SessionApi } from "../state/use-session.ts";
+import { click, mount, type RenderHandle, settle, type } from "../test/harness.tsx";
+import { AgentEditor, ModelField } from "./AgentEditor.tsx";
 
 function entry(handle: string): ModelEntry {
   const label = handle.split("/").pop() ?? handle;
@@ -121,5 +123,87 @@ describe("the agent's model field", () => {
     const h = await field(null);
     await open(h);
     expect(warnings(h)).not.toContain("no longer served");
+  });
+});
+
+describe("the model a new agent starts on", () => {
+  /** The dialog over a BFF whose default model is `answer`, recording what it creates. */
+  async function dialog(answer: Record<string, unknown> | null, pending?: Promise<void>) {
+    globalThis.fetch = (async (input: unknown) => {
+      if (String(input) !== "/api/providers") return new Response("no", { status: 404 });
+      await pending;
+      return answer ? Response.json(answer) : new Response("down", { status: 503 });
+    }) as unknown as typeof globalThis.fetch;
+    const created: (string | null)[] = [];
+    const agents = {
+      createAgent: async (_: string, draft: { modelHandle: string | null }) => {
+        created.push(draft.modelHandle);
+        return { id: "a1", faceFailed: false, levelFailed: false };
+      },
+    } as unknown as AgentsApi;
+    const list = ["or/deepseek", "or/kimi"].map((handle) => ({
+      id: handle,
+      handle,
+      label: handle.slice(3),
+      updateArgs: {},
+    }));
+    const session = {
+      ready: true,
+      request: async () => ({ entries: list, available_handles: list.map((m) => m.handle) }),
+      send: () => {},
+    } as unknown as SessionApi;
+    const h = await mount(<AgentEditor session={session} agents={agents} onClose={() => {}} />);
+    await settle();
+    await type(h.find('input[placeholder="my-assistant"]') as HTMLInputElement, "Bertha");
+    const model = () => h.find("button.field-trigger")?.textContent;
+    const create = async () => {
+      await click(h.button("Create")!);
+      await settle();
+    };
+    return { h, created, model, create };
+  }
+
+  test("the default model, named in the field", async () => {
+    const d = await dialog({ defaultModel: "or/deepseek", defaultModelServed: true });
+    expect(d.model()).toBe("Default model (deepseek)");
+    await d.create();
+    expect(d.created).toEqual(["or/deepseek"]);
+  });
+
+  test("a model picked in the dialog wins over it", async () => {
+    const d = await dialog({ defaultModel: "or/deepseek", defaultModelServed: true });
+    await open(d.h);
+    await click(row(d.h, "kimi")!);
+    await d.create();
+    expect(d.created).toEqual(["or/kimi"]);
+  });
+
+  test("with none set, none served or no answer, the app-server picks", async () => {
+    for (const answer of [
+      { defaultModel: null, defaultModelServed: true },
+      { defaultModel: "or/gone", defaultModelServed: false },
+      null,
+    ]) {
+      const d = await dialog(answer);
+      expect(d.model()).toBe("Preset default");
+      await d.create();
+      expect(d.created).toEqual([null]);
+      d.h.unmount();
+    }
+  });
+
+  test("Create pressed before the default is known waits for it", async () => {
+    let release: () => void = () => {};
+    const d = await dialog(
+      { defaultModel: "or/deepseek", defaultModelServed: true },
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    await d.create();
+    expect(d.created).toEqual([]);
+    release();
+    await settle();
+    expect(d.created).toEqual(["or/deepseek"]);
   });
 });

@@ -23,6 +23,7 @@ import { readDeepLinkSelection, writeSelection } from "../lib/selection.ts";
 import { conversationTitle } from "../lib/title.ts";
 import { readAgentModelHandle } from "./use-models.ts";
 import type { SessionApi } from "./use-session.ts";
+import { readThinkingEffort } from "./use-thinking-level.ts";
 
 export interface AgentSummary {
   id: string;
@@ -55,6 +56,8 @@ export interface AgentDetail {
   name: string;
   system: string;
   modelHandle: string | null;
+  /** The thinking level the agent stores, or null when it stores none. */
+  effort: string | null;
   compaction: CompactionSettings;
 }
 
@@ -155,6 +158,8 @@ export interface AgentDraft {
   name: string;
   system: string;
   modelHandle: string | null;
+  /** The catalog entry of the thinking level to set with the model (`updateAgent`). */
+  modelId?: string | null;
   /**
    * A face staged before the agent exists (the New agent sheet). It is not part of
    * the agent record — it is the BFF's pref, written for the new id right after
@@ -234,6 +239,7 @@ function readAgentDetail(id: string, raw: unknown): AgentDetail {
     name: typeof agent.name === "string" ? agent.name : id,
     system: typeof agent.system === "string" ? agent.system : "",
     modelHandle: readAgentModelHandle(agent),
+    effort: readThinkingEffort(agent.model_settings),
     compaction: readCompactionSettings(agent.compaction_settings),
   };
 }
@@ -254,8 +260,12 @@ export interface AgentsApi {
   createAgent: (
     preset: AgentPreset,
     draft: AgentDraft,
-  ) => Promise<{ id: string; faceFailed: boolean }>;
-  updateAgent: (agentId: string, draft: AgentDraft) => Promise<void>;
+  ) => Promise<{ id: string; faceFailed: boolean; levelFailed: boolean }>;
+  /**
+   * Writes the name and system prompt, and the model when the draft names one. Answers
+   * with the level the app-server then stores, or null when no model was sent.
+   */
+  updateAgent: (agentId: string, draft: AgentDraft) => Promise<{ effort: string | null } | null>;
   /**
    * Writes the compaction record (from `buildCompactionRecord`). Rejects when the
    * write failed — the caller's Save button is the place that has to say so.
@@ -576,24 +586,31 @@ export function useAgents(session: SessionApi): AgentsApi {
    * with `applied_to: "agent"`. That path preserves the context window and
    * infers `provider_type` for OpenAI-compatible proxies; writing
    * `agent_update {model}` directly would skip all of it.
+   *
+   * `modelId` names the catalog entry of a thinking level. Without one the app-server
+   * picks the model's first entry, so it is left out only for a model with no levels.
    */
   const applyAgentModel = useCallback(
-    async (target: string, modelHandle: string) => {
-      const response = await request("update_model", {
+    async (target: string, modelHandle: string, modelId?: string | null) => {
+      const response = await request<{ model_settings?: unknown }>("update_model", {
         runtime: { agent_id: target, conversation_id: "default" },
-        payload: { model_id: modelHandle, model_handle: modelHandle },
+        payload: { model_id: modelId ?? modelHandle, model_handle: modelHandle },
       });
       assertOk(response, "Failed to set the model");
+      return { effort: readThinkingEffort(response?.model_settings) };
     },
     [request],
   );
 
   const createAgent = useCallback(
     async (preset: AgentPreset, draft: AgentDraft) => {
-      const response = await request<{ agent_id?: string; name?: string }>("create_agent", {
-        personality: preset,
-        ...(draft.modelHandle ? { model: draft.modelHandle } : {}),
-      });
+      const response = await request<{ agent_id?: string; name?: string; model?: string }>(
+        "create_agent",
+        {
+          personality: preset,
+          ...(draft.modelHandle ? { model: draft.modelHandle } : {}),
+        },
+      );
       assertOk(response, "Failed to create the agent");
 
       const created = response?.agent_id;
@@ -608,6 +625,25 @@ export function useAgents(session: SessionApi): AgentsApi {
           await request("agent_update", { agent_id: created, body }),
           "Agent created, but its name could not be applied",
         );
+      }
+
+      // `create_agent` takes no level and lands on the model's first one, usually Off,
+      // so the level it should start on is a second step, before the first conversation
+      // inherits it. The agent exists either way: a refusal is reported, not thrown.
+      let levelFailed = false;
+      const model = response?.model ?? draft.modelHandle;
+      if (model) {
+        try {
+          const list = await request<{ __bff_starting_levels?: Record<string, string> }>(
+            "list_models",
+            {},
+          );
+          assertOk(list, "The model list could not be read");
+          const start = list?.__bff_starting_levels?.[model];
+          if (start) await applyAgentModel(created, model, start);
+        } catch {
+          levelFailed = true;
+        }
       }
 
       // A new agent opens on a conversation, ready to type in. It has none
@@ -651,9 +687,9 @@ export function useAgents(session: SessionApi): AgentsApi {
           await loadFlags();
         }
       }
-      return { id: created, faceFailed };
+      return { id: created, faceFailed, levelFailed };
     },
-    [request, refreshAgents, loadFlags],
+    [request, refreshAgents, loadFlags, applyAgentModel],
   );
 
   const updateAgent = useCallback(
@@ -663,8 +699,11 @@ export function useAgents(session: SessionApi): AgentsApi {
         body: { name: draft.name.trim(), system: draft.system },
       });
       assertOk(response, "Failed to update the agent");
-      if (draft.modelHandle) await applyAgentModel(target, draft.modelHandle);
+      const applied = draft.modelHandle
+        ? await applyAgentModel(target, draft.modelHandle, draft.modelId)
+        : null;
       await refreshAgents();
+      return applied;
     },
     [request, refreshAgents, applyAgentModel],
   );

@@ -2345,6 +2345,46 @@ try {
       composerLayout.rowBelowField && composerLayout.modelRight,
       composerLayout,
     );
+    // The widest label the button can carry, at the narrowest desktop: the name is cut,
+    // the level is whole, and the row still holds everything on one line. Written into a
+    // page of its own, because the instance's own model may offer no levels.
+    {
+      const narrow = await open(browser, { width: 900, height: 800 });
+      await narrow.locator(".composer-row .model-btn").waitFor({ timeout: 10_000 });
+      const fit = await narrow.evaluate(() => {
+        const button = document.querySelector(".composer-row .model-btn") as HTMLElement;
+        for (const old of button.querySelectorAll("span")) old.remove();
+        for (const [name, text] of [
+          ["model-name", "claude-sonnet-latest-preview"],
+          ["model-level muted", "Extra High"],
+        ] as const) {
+          const span = document.createElement("span");
+          span.className = name;
+          span.textContent = text;
+          button.append(span);
+        }
+        const name = button.querySelector(".model-name") as HTMLElement;
+        const level = button.querySelector(".model-level") as HTMLElement;
+        const row = (button.closest(".composer-row") as HTMLElement).getBoundingClientRect();
+        const middles = [...button.parentElement!.children]
+          .map((el) => el.getBoundingClientRect())
+          .filter((box) => box.width > 0 && box.height > 0)
+          .map((box) => Math.round(box.top + box.height / 2));
+        return {
+          nameCut: name.scrollWidth > name.clientWidth,
+          levelWhole: level.scrollWidth <= level.clientWidth + 1,
+          inside: level.getBoundingClientRect().right <= row.right + 1,
+          spread: Math.max(...middles) - Math.min(...middles),
+          quieter: getComputedStyle(name).color !== getComputedStyle(level).color,
+        };
+      });
+      check(
+        "desktop at 900: a long model name is cut, its level is whole and quieter, on one line",
+        fit.nameCut && fit.levelWhole && fit.inside && fit.spread <= 2 && fit.quieter,
+        fit,
+      );
+      await narrow.close();
+    }
     check(
       "the rail carries the all-agents cell",
       (await page.locator(".rail .rail-settings-cell").count()) === 1,
@@ -4947,6 +4987,19 @@ try {
       await page.goto(`${ORIGIN}/?settings=providers`, { waitUntil: "networkidle" });
       await page.locator(".settings-pane").waitFor({ timeout: 10_000 });
       const pane = page.locator(".settings-pane");
+      // This suite's page loads can spend the BFF's request budget, and a refused list
+      // leaves the pane without the sections it cannot vouch for. Do what the pane asks a
+      // person to do. Any other error stays, for the checks below to fail on.
+      const refused = pane.locator('[role="alert"]:has-text("Too many requests")');
+      for (let tries = 0; tries < 5 && (await refused.count()) > 0; tries += 1) {
+        await page.waitForTimeout(1000);
+        // A slow retry can still land and take the button away: that is a recovery, not an error.
+        await refused
+          .getByRole("button", { name: "Try again" })
+          .click({ timeout: 2000 })
+          .catch(() => {});
+        await refused.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
+      }
 
       check(
         `the pane opens on Providers & models (${label})`,
@@ -4975,6 +5028,14 @@ try {
       check(`the pane has a Default model section (${label})`, titles.includes("default model"), {
         titles,
       });
+      // The level models start on, straight under the model they fall back to.
+      const effort = pane.locator('select[aria-label="Default thinking effort"]');
+      check(
+        `Default thinking effort sits right below Default model (${label})`,
+        titles.indexOf("default thinking effort") === titles.indexOf("default model") + 1 &&
+          (await effort.locator("option").count()) === 5,
+        { titles },
+      );
       // Only asked when there is a group to ask about: an instance with no provider and
       // no connection renders no providers group at all, and that is not a layout failure.
       const hasRows = (await pane.locator(".pane-section ul.list li").count()) > 1;

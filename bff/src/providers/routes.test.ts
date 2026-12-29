@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import type { ContextSizer } from "../session/context-size.ts";
+import type { DefaultEffort } from "./default-effort.ts";
 import type { DefaultModelStore } from "./default-model.ts";
 import type { FallbackMove } from "./fallback.ts";
 import type { ReconciledProvider } from "./reconcile.ts";
@@ -61,6 +62,9 @@ async function setup(
   /** Why the fallback pass ran, and the handle it was set to. */
   const heals: string[] = [];
   let defaultHandle: string | null = overrides.defaultModel ?? null;
+  let effort: DefaultEffort = "medium";
+  /** The choice in force each time the published list was asked for. */
+  const publishedReads: DefaultEffort[] = [];
   let servedContextClears = 0;
   const probedBases: string[] = [];
   let refreshes = 0;
@@ -103,6 +107,17 @@ async function setup(
         return changed;
       },
     } as unknown as DefaultModelStore,
+    defaultEffort: {
+      get: () => effort,
+      set: (next) => {
+        effort = next;
+      },
+    },
+    publishedEfforts: {
+      refresh: async () => {
+        publishedReads.push(effort);
+      },
+    },
     fallback: {
       heal: async (reason) => {
         heals.push(reason);
@@ -132,6 +147,7 @@ async function setup(
     servedContextClears: () => servedContextClears,
     probedBases: () => probedBases,
     defaultModel: () => defaultHandle,
+    publishedReads,
   };
 }
 
@@ -976,5 +992,44 @@ describe("GET /api/providers/served-context", () => {
       "/api/providers/served-context?handle=llama-cpp/Qwen&handle=ollama/qwen3&handle=our-ollama/qwen3&handle=groq/llama",
     );
     expect(probedBases()).toEqual(["http://192.0.2.7:8080/v1"]);
+  });
+});
+
+describe("default effort", () => {
+  const path = "/api/providers/default-effort";
+
+  test("it reads Medium, takes each option, and the pane gets it with the list", async () => {
+    const { app } = await setup();
+    expect(await (await send(app, "GET", path)).json()).toEqual({ effort: "medium" });
+    for (const effort of ["model", "none", "low", "medium", "high"]) {
+      const saved = await send(app, "PUT", path, { effort });
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toEqual({ effort });
+      const list = (await (await send(app, "GET", "/api/providers")).json()) as {
+        defaultEffort: string;
+      };
+      expect(list.defaultEffort).toBe(effort);
+    }
+  });
+
+  test("a value outside the five options is refused and the previous one stands", async () => {
+    const { app, publishedReads } = await setup();
+    await send(app, "PUT", path, { effort: "high" });
+    for (const body of [{ effort: "max" }, { effort: "" }, { effort: 3 }, {}, undefined]) {
+      const refused = await send(app, "PUT", path, body);
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toContain("Model's default, Off, Low, Medium or High");
+    }
+    expect(await (await send(app, "GET", path)).json()).toEqual({ effort: "high" });
+    expect(publishedReads).toEqual(["high"]);
+  });
+
+  test("the published list is read after a save and on Refresh models", async () => {
+    const { app, publishedReads } = await setup();
+    // After, not before: the reader asks which choice is in force.
+    await send(app, "PUT", path, { effort: "model" });
+    expect(publishedReads).toEqual(["model"]);
+    await send(app, "POST", "/api/providers/refresh");
+    expect(publishedReads).toEqual(["model", "model"]);
   });
 });

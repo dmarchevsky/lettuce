@@ -6,10 +6,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+  notSetLabel,
   readThinkingEffort,
   resolveThinking,
   thinkingLabel,
-  thinkingValueLabel,
 } from "./use-thinking-level.ts";
 
 describe("readThinkingEffort", () => {
@@ -57,7 +57,7 @@ describe("resolveThinking", () => {
     const own = { model_settings: { reasoning: { reasoning_effort: "low" } } };
     expect(resolveThinking(agent, own)).toEqual({ effort: "low", source: "conversation" });
     // A conversation that has never been switched stores nothing, so the agent's
-    // level is what its turns actually run with — not "endpoint default".
+    // level is what its turns actually run with — not "Not set".
     expect(resolveThinking(agent, { id: "c1", model: "ai-proxy/x" })).toEqual({
       effort: "high",
       source: "agent",
@@ -84,8 +84,13 @@ describe("the words the sheet says", () => {
     expect(thinkingLabel("ultra")).toBe("ultra");
   });
 
-  test("the nothing-stored state names the endpoint rather than lying empty", () => {
-    expect(thinkingValueLabel({ effort: null, source: "none" })).toBe("Endpoint default");
-    expect(thinkingValueLabel({ effort: "low", source: "agent" })).toBe("Low");
+  test("nothing stored is claimed to mean Off only where it does", () => {
+    expect(notSetLabel("openrouter/xiaomi/mimo-v2.6-pro", ["none", "low", "high"])).toBe(
+      "Not set (Off)",
+    );
+    // A model that always thinks has no Off to be sent as.
+    expect(notSetLabel("openrouter/z-ai/glm-5.3", ["low", "high", "max"])).toBe("Not set");
+    expect(notSetLabel("ai-proxy/Qwen", ["none", "low", "high"])).toBe("Not set");
+    expect(notSetLabel(null, [])).toBe("Not set");
   });
 });
