@@ -43,6 +43,13 @@ function setup() {
 
 const markers = (queue: string) => readdirSync(queue).filter((n) => n.endsWith(".req"));
 const markerPath = (queue: string, id: string) => join(queue, `${conversationDirName(id)}.req`);
+const receiptPath = (queue: string, id: string) => join(queue, `${conversationDirName(id)}.done`);
+
+/** What the app-server's start-up step leaves behind when it drains a marker. */
+function drainMarker(queue: string, id: string): void {
+  rmSync(markerPath(queue, id), { force: true });
+  writeFileSync(receiptPath(queue, id), "");
+}
 
 describe("the marker name", () => {
   test("is the store's own directory spelling", () => {
@@ -203,6 +210,92 @@ describe("retiring a record (conversation ids get reused)", () => {
     expect(deletions.retireIfReused("local-conv-2")).toBe(true);
     expect(deletions.ids()).toEqual([]);
     expect(deletions.retireIfReused("local-conv-9")).toBe(false);
+  });
+});
+
+describe("a completion receipt retires the record", () => {
+  test("the record retires at the next BFF start and its receipt is consumed", () => {
+    const { queue, make, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    drainMarker(queue, "local-conv-2"); // the app-server started: transcript gone, receipt left
+    const afterRestart = make();
+    expect(afterRestart.ids()).toEqual([]);
+    expect(afterRestart.pendingCount()).toBe(0);
+    expect(markers(queue)).toEqual([]); // nothing may wait for a later start to remove
+    expect(existsSync(receiptPath(queue, "local-conv-2"))).toBe(false); // and the receipt is consumed
+    // A frame naming the old id is no longer narrowed: nothing hides it any more.
+    const raw = { type: "conversation_list_response", conversations: [{ id: DELETED }] };
+    expect(afterRestart.filterListFrame(raw)).toBe(raw);
+  });
+
+  test("an interrupted ask is still queued again when no receipt exists", () => {
+    // The other side of the receipt: its absence still means "the ask died before the queue
+    // saw it", and the delete must land late rather than never.
+    const { queue, make, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    rmSync(markerPath(queue, "local-conv-2"));
+    const afterRestart = make();
+    expect(afterRestart.pendingCount()).toBe(1);
+    expect(existsSync(markerPath(queue, "local-conv-2"))).toBe(true);
+    expect(deletions.ids()).toEqual([DELETED]);
+  });
+
+  test("a leftover receipt for an unknown id is swept away", () => {
+    const { queue, make } = setup();
+    // A receipt can outlive its record — boot-order races, or retirement on the no-marker
+    // proof. Left in place it would retire a NEW record for the recycled id without the new
+    // removal ever running.
+    drainMarker(queue, "local-conv-2");
+    writeFileSync(join(queue, "not-a-conversation-id.done"), "");
+    const afterRestart = make();
+    expect(afterRestart.ids()).toEqual([]);
+    expect(existsSync(receiptPath(queue, "local-conv-2"))).toBe(false);
+    // A name that decodes to no conversation is left for a person to see, like the entrypoint's.
+    expect(existsSync(join(queue, "not-a-conversation-id.done"))).toBe(true);
+    rmSync(join(queue, "not-a-conversation-id.done"));
+  });
+});
+
+describe("a drained marker is not queued again for the next owner of the id", () => {
+  // Verbatim from GitHub #268 (LET-64): the erasure of a newer conversation wearing a recycled
+  // id after two restarts. Red on main before the fix; this is the regression proof.
+  test("a conversation that reuses a deleted id survives the next start", () => {
+    const { queue, make, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    rmSync(markerPath(queue, "local-conv-2")); // the app-server starts: removes it, drains the marker
+    const afterRestart = make(); // the BFF starts
+    expect(afterRestart.retireIfReused("local-conv-2")).toBe(true); // a new conversation gets the id
+    expect(markers(queue)).toEqual([]); // nothing may be left for the next start to remove
+  });
+});
+
+describe("a scheduled conversation wears a recycled id", () => {
+  // The issue's second case: a cron creates its conversation inside the app-server
+  // (`resolveCronFireConversationId`), so no `conversation_create_response` ever reaches the
+  // BFF and `retireIfReused` never fires. The receipt plus a listed id is the only signal, and
+  // the widened `retireIfGone` is what acts on it.
+  test("a receipt plus a listed id retires the record and leaves the queue empty", () => {
+    const { queue, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    drainMarker(queue, "local-conv-2"); // the start-up step ran; meanwhile the cron reused the id
+    // The store lists the id again — its new owner — and the old record must not hide it.
+    expect(deletions.retireIfGone("agent-1", ["local-conv-1", "local-conv-2"])).toEqual([
+      "local-conv-2",
+    ]);
+    expect(deletions.ids()).toEqual([]);
+    expect(markers(queue)).toEqual([]);
+    expect(existsSync(receiptPath(queue, "local-conv-2"))).toBe(false);
+    const raw = { type: "conversation_list_response", conversations: [{ id: DELETED }] };
+    expect(deletions.filterListFrame(raw)).toBe(raw);
+  });
+
+  test("a still-queued marker still means the store has not restarted", () => {
+    // The wide clause must not fire while the removal is still pending: the old transcript is
+    // on disk and its directory may not be reused yet.
+    const { deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    expect(deletions.retireIfGone("agent-1", ["local-conv-1", "local-conv-2"])).toEqual([]);
+    expect(deletions.ids()).toEqual([DELETED]);
   });
 });
 

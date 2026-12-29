@@ -29,6 +29,15 @@
  *   deleting the newest conversation frees its number and the next one created wears it. A record
  *   that outlives its removal would hide a live conversation, which is the one failure this design
  *   is not allowed — hence `retireIfGone`, and hence the collision test.
+ *
+ * The third half of the protocol lives in the start-up step and keeps this honest: a marker it
+ * drains is renamed to `<name>.done`, a **receipt** that says the removal finished. Without it,
+ * a BFF start after the drain could not tell "already removed" from "never queued" and would
+ * re-queue the marker — and a re-queued marker erases the *newer* conversation that recycled the
+ * id at the next start (GitHub #268, LET-64). So: the constructor retires a record whose receipt
+ * exists and consumes the receipt; it queues a marker again only when neither marker nor receipt
+ * exists, which means the ask died between its two writes. Retirement anywhere consumes a
+ * leftover receipt, and a constructor sweep clears receipts no record still needs.
  */
 
 import {
@@ -37,6 +46,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -78,6 +88,16 @@ export function isMarkerDirName(name: string): boolean {
   return /^[A-Za-z0-9_-]{1,171}$/.test(name);
 }
 
+/** The other half of `conversationDirName`: name a receipt back at its conversation id, or
+ * null when the name decodes to no conversation. Same grammar as the start-up step's check. */
+function decodeConversationId(encoded: string): string | null {
+  if (!isMarkerDirName(encoded)) return null;
+  const decoded = Buffer.from(encoded, "base64url").toString("utf8");
+  if (!decoded.startsWith("conversation:")) return null;
+  const id = decoded.slice("conversation:".length);
+  return CONVERSATION_ID.test(id) ? id : null;
+}
+
 export class ConversationDeletions {
   private records = new Map<string, DeletionRecord>();
 
@@ -98,11 +118,23 @@ export class ConversationDeletions {
     } catch {
       // Nothing readable yet: nothing is deleted, which is the safe direction.
     }
-    for (const id of this.records.keys()) {
-      // A record whose marker is gone already had its removal (or never got one); requeue it so
-      // the next start finishes what the last one was interrupted mid-way.
-      if (!existsSync(this.markerPath(id))) this.writeMarker(id);
+    let retiredAtBoot = false;
+    for (const id of [...this.records.keys()]) {
+      if (this.markerExists(id)) continue;
+      if (this.receiptExists(id)) {
+        // The start-up step proved this removal finished. Retire the record — the id is back
+        // in circulation and a stale record would hide whoever wears it next.
+        this.records.delete(id);
+        this.removeQuietly(this.receiptPath(id));
+        retiredAtBoot = true;
+        continue;
+      }
+      // A record with neither marker nor receipt never reached the queue: the ask died between
+      // its two writes. Requeue it so the next start finishes what the last one interrupted.
+      this.writeMarker(id);
     }
+    if (retiredAtBoot) this.persist();
+    this.sweepReceipts();
   }
 
   ids(): string[] {
@@ -132,6 +164,15 @@ export class ConversationDeletions {
 
   markerExists(conversationId: string): boolean {
     return existsSync(this.markerPath(conversationId));
+  }
+
+  /** The start-up step's proof that a removal finished (see this file's header). */
+  receiptPath(conversationId: string): string {
+    return join(this.deps.queueDir, `${conversationDirName(conversationId)}.done`);
+  }
+
+  receiptExists(conversationId: string): boolean {
+    return existsSync(this.receiptPath(conversationId));
   }
 
   /**
@@ -201,25 +242,33 @@ export class ConversationDeletions {
   /**
    * Drop a record once its conversation is really gone.
    *
-   * Two proofs, and both are needed: the app-server no longer lists the id (so its store has been
-   * restarted since the removal), and the marker is no longer queued. Then the id can be reused by
-   * a new conversation without this list hiding it.
+   * Two proofs, either enough: the app-server no longer lists the id (so its store has been
+   * restarted since the removal), **or** a receipt stands where the marker was — the removal is
+   * done on disk, so anything now listed under that id is its new owner and must not stay hidden.
+   * The second proof is what catches a conversation a cron created into the recycled id inside
+   * the app-server: no `conversation_create_response` ever reaches the BFF for it.
    */
   retireIfGone(agentId: string, listedIds: readonly string[]): string[] {
     const listed = new Set(listedIds);
     return this.retireMatching(
-      (id, record) => record.agentId === agentId && !listed.has(id) && !this.markerExists(id),
+      (id, record) =>
+        record.agentId === agentId &&
+        !this.markerExists(id) &&
+        (!listed.has(id) || this.receiptExists(id)),
     );
   }
 
   /**
    * The id-reuse self-heal: the app-server just created a conversation carrying a recorded id, so
    * that record is stale and hiding a live conversation. Hiding a live conversation is the one
-   * failure this list must not have, so this wins over any other consideration.
+   * failure this list must not have, so this wins over any other consideration. The queue is
+   * cleared too: a marker left for a live conversation's id erases it at the next start (the
+   * exact erasure GitHub #268 reported), and a leftover receipt would hide its next owner.
    */
   retireIfReused(conversationId: string): boolean {
     if (!this.records.has(conversationId)) return false;
     this.retireMatching((id) => id === conversationId);
+    this.removeQuietly(this.markerPath(conversationId));
     this.deps.log(
       `conversation ${conversationId} was created again after its deletion — dropping the stale record`,
     );
@@ -257,9 +306,44 @@ export class ConversationDeletions {
       .filter(([id, record]) => keep(id, record))
       .map(([id]) => id);
     if (retired.length === 0) return retired;
-    for (const id of retired) this.records.delete(id);
+    for (const id of retired) {
+      this.records.delete(id);
+      this.removeQuietly(this.receiptPath(id));
+    }
     this.persist();
     return retired;
+  }
+
+  /**
+   * Clear receipts no record still needs. `retireIfGone` can retire on the no-marker proof and
+   * boot-order races can drain a marker before this process starts, so a receipt can outlive its
+   * record; left in place it would retire a *new* record for the recycled id without the new
+   * removal ever running. A name that decodes to no conversation id is a bug a person should
+   * see, same rule as the start-up step's, and stays.
+   */
+  private sweepReceipts(): void {
+    let names: string[];
+    try {
+      names = readdirSync(this.deps.queueDir).filter((n) => n.endsWith(".done"));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const id = decodeConversationId(name.slice(0, -".done".length));
+      if (id === null || this.records.has(id)) continue;
+      this.removeQuietly(join(this.deps.queueDir, name));
+      this.deps.log(`dropped a leftover removal receipt for ${id}`);
+    }
+  }
+
+  /** A queue bookkeeping file is never worth throwing over: the queue may not even be a
+   * directory (a missing compose mount), and the caller's own error is the one to report. */
+  private removeQuietly(path: string): void {
+    try {
+      rmSync(path, { force: true });
+    } catch {
+      // The receipt or marker stays; every reader here treats its presence conservatively.
+    }
   }
 
   private addRecord(conversationId: string, agentId: string): void {
