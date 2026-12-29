@@ -48,14 +48,18 @@ export function AgentEditor({ session, agents, onClose }: Props) {
   const create = async () => {
     setBusy(true);
     try {
-      const { faceFailed } = await agents.createAgent(preset, draft);
+      const { faceFailed, levelFailed } = await agents.createAgent(preset, draft);
       // `warn` is the kind that means "it happened, and one part of it did not":
       // the agent exists either way, so saying only "Created" would be a lie about
-      // the face, and saying "failed" would be a lie about the agent.
+      // the rest, and saying "failed" would be a lie about the agent.
       const name = draft.name.trim();
+      const missed = [
+        ...(faceFailed ? ["its face was not applied"] : []),
+        ...(levelFailed ? ["its thinking effort could not be set"] : []),
+      ].join(" and ");
       toast(
-        faceFailed ? `Created ${name} — but its face was not applied.` : `Created ${name}.`,
-        faceFailed ? "warn" : "ok",
+        missed ? `Created ${name} — but ${missed}.` : `Created ${name}.`,
+        missed ? "warn" : "ok",
       );
       onClose();
     } catch (cause) {

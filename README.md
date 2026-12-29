@@ -228,6 +228,8 @@ Then connect a model in Settings → Providers & models → **Add provider**:
   Access service token, a proxy header.
 - **After changing an endpoint**, press **Refresh models**: it re-reads every provider, and
   **Default model** is where an agent lands when the model it was given stops being served.
+- **Default thinking effort** is the level a model starts on when you set it (Medium until you
+  change it); each agent has its own under **Agent → General**.
 
 Aggregators that name models `vendor/model` (OpenRouter, Together AI, Fireworks,
 Hugging Face, NVIDIA NIM, Vercel AI Gateway, Baseten, Groq) are connected by the

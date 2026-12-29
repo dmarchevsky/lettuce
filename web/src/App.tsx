@@ -76,7 +76,7 @@ import { useBackToClose } from "./state/use-back-to-close.ts";
 import { useContextLimit } from "./state/use-context-limit.ts";
 import { useContextSize } from "./state/use-context-size.ts";
 import { useConversation } from "./state/use-conversation.ts";
-import { useCurrentModel } from "./state/use-models.ts";
+import { useClaimedEffort, useCurrentModel } from "./state/use-models.ts";
 import { useSession } from "./state/use-session.ts";
 import { thinkingLabel } from "./state/use-thinking-level.ts";
 import { useWide } from "./state/use-wide.ts";
@@ -709,11 +709,10 @@ function Workspace({ status }: { status: Status }) {
   const modelLabel = currentModel.handle
     ? (currentModel.handle.split("/").pop() ?? currentModel.handle)
     : null;
-  // Named, not painted: the button's label is already truncated on desktop and
-  // hidden on a phone, so the level rides in what the button says instead.
-  const modelLevel = currentModel.thinking.effort
-    ? thinkingLabel(currentModel.thinking.effort)
-    : null;
+  // Painted after the name on desktop; on a phone, where the button is an icon, it is in
+  // the accessible name alone.
+  const claimedEffort = useClaimedEffort(session, currentModel, tab === "Settings" || showModels);
+  const modelLevel = claimedEffort ? thinkingLabel(claimedEffort) : null;
 
   const visibleEntries = useMemo(
     () => filterEntries(conversation.entries, filters.groups, filters.hidden),
@@ -1203,6 +1202,7 @@ function Workspace({ status }: { status: Status }) {
             cwd={conversation.cwd}
             skillsVersion={conversation.skillsVersion}
             onOpenGlobalSettings={openSettings}
+            onModelSaved={currentModel.refresh}
           />
         )}
 

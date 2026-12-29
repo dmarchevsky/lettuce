@@ -81,14 +81,19 @@ describe("collapseThinkingLevels", () => {
     expect(rows[1]!.levels).toEqual([]);
   });
 
-  test("the row keeps the entry the list always kept, so a switch changes nothing", () => {
-    // Before levels were surfaced the collapse was a `Map` keyed by handle, which
-    // keeps the last write — for these endpoints the highest level. Preserving that
-    // is the difference between adding a control and silently changing everyone's
-    // default under it.
-    const [row] = collapseThinkingLevels(parseModelEntries(QWEN));
-    expect(row?.id).toBe("Qwen3.8-Flash-Next-high");
-    expect(row?.reasoningEffort).toBe("high");
+  test("the row is the entry the BFF says the model starts on", () => {
+    // It is what a switch sends when no level carries over, so keeping the last entry
+    // here, as the list once did, silently put every switched model on its highest level.
+    const [row] = collapseThinkingLevels(parseModelEntries(QWEN), {
+      "ai-proxy/Qwen3.8-Flash-Next": "Qwen3.8-Flash-Next-medium",
+    });
+    expect(row?.id).toBe("Qwen3.8-Flash-Next-medium");
+    expect(row?.reasoningEffort).toBe("medium");
+    // An answer naming no entry of this model falls to the one a bare handle resolves to.
+    const [bare] = collapseThinkingLevels(parseModelEntries(QWEN), {
+      "ai-proxy/Qwen3.8-Flash-Next": "gone",
+    });
+    expect(bare?.reasoningEffort).toBe("none");
   });
 
   test("one entry with a level is not a choice", () => {
@@ -116,7 +121,7 @@ describe("collapseThinkingLevels", () => {
  * saying anything at all.
  */
 import { renderHook, settle } from "../test/harness.tsx";
-import { useCurrentModel, useModels } from "./use-models.ts";
+import { useClaimedEffort, useCurrentModel, useModels } from "./use-models.ts";
 import type { SessionApi } from "./use-session.ts";
 
 interface World {
@@ -249,6 +254,31 @@ describe("useCurrentModel", () => {
     expect(hook.current().handle).toBeNull();
     expect(hook.current().thinking).toEqual({ effort: null, source: "none" });
   });
+
+  test("a refresh held across a scope change reads the scope on screen", async () => {
+    const asked: unknown[] = [];
+    const api = {
+      ready: true,
+      request: async (_: string, args: { agent_id?: string }) => {
+        asked.push(args.agent_id);
+        return { agent: { model: `p/${args.agent_id}` } };
+      },
+      send: () => {},
+    } as unknown as SessionApi;
+    const hook = await renderHook(
+      (props) => useCurrentModel(api, props.agentId as string, "default"),
+      { agentId: "a1" },
+    );
+    await settle();
+    // What a save started on a1 still holds when it lands after the switch to a2.
+    const held = hook.current().refresh;
+    await hook.render({ agentId: "a2" });
+    await settle();
+    held();
+    await settle();
+    expect(asked).toEqual(["a1", "a2", "a2"]);
+    expect(hook.current().handle).toBe("p/a2");
+  });
 });
 
 describe("useModels", () => {
@@ -276,5 +306,103 @@ describe("useModels", () => {
       "high",
     ]);
     expect(hook.current().availability).toBe("not-reported");
+  });
+});
+
+describe("useClaimedEffort", () => {
+  const inherited = { effort: "high", source: "agent" as const };
+  /** A session whose list can change between two asks, counting them. */
+  function world(entries: Record<string, unknown>[], fail = false) {
+    const state = { entries, asked: 0 };
+    const api = {
+      ready: true,
+      request: async () => {
+        state.asked += 1;
+        if (fail) throw new Error("socket closed");
+        return { entries: state.entries };
+      },
+      send: () => {},
+    } as unknown as SessionApi;
+    const hook = (handle: string, effort: string | null = "high") =>
+      renderHook(
+        (props) =>
+          useClaimedEffort(
+            api,
+            {
+              handle: props.handle as string,
+              thinking: { ...inherited, effort: props.effort as string | null },
+            },
+            props.open === true,
+          ),
+        { handle, effort },
+      );
+    return { state, hook };
+  }
+
+  test("a model that offers no levels claims none, whatever its agent stores", async () => {
+    const { hook } = world([...QWEN, entry("gemma", "llama.cpp/gemma")]);
+    const h = await hook("llama.cpp/gemma");
+    await settle();
+    expect(h.current()).toBeNull();
+    await h.render({ handle: "ai-proxy/Qwen3.8-Flash-Next", effort: "high" });
+    await settle();
+    expect(h.current()).toBe("high");
+  });
+
+  test("a model is asked about until it offers levels, and then never again", async () => {
+    const { state, hook } = world([entry("gemma", "llama.cpp/gemma")]);
+    const h = await hook("llama.cpp/gemma");
+    await settle();
+    expect(h.current()).toBeNull();
+    // Thinking was declared on it in Settings, and a level picked: the claim follows.
+    state.entries = [
+      entry("g-low", "llama.cpp/gemma", "low"),
+      entry("g", "llama.cpp/gemma", "max"),
+    ];
+    await h.render({ handle: "llama.cpp/gemma", effort: "low" });
+    await settle();
+    expect(h.current()).toBe("low");
+    const asked = state.asked;
+    await h.render({ handle: "llama.cpp/gemma", effort: "max" });
+    await settle();
+    expect(h.current()).toBe("max");
+    expect(state.asked).toBe(asked);
+  });
+
+  test("closing Settings or the sheet reads again, whichever way the levels went", async () => {
+    const gemma = "llama.cpp/gemma";
+    const none = [entry("gemma", gemma)];
+    const some = [entry("g-low", gemma, "low"), entry("g-high", gemma, "high")];
+    const { state, hook } = world(none);
+    const h = await hook(gemma);
+    await settle();
+    expect(h.current()).toBeNull();
+    for (const [entries, claim] of [
+      [some, "high"],
+      [none, null],
+    ] as const) {
+      await h.render({ handle: gemma, effort: "high", open: true });
+      state.entries = [...entries];
+      await h.render({ handle: gemma, effort: "high", open: false });
+      await settle();
+      expect(h.current()).toBe(claim);
+    }
+  });
+
+  test("a list that never came, or does not name the model, disproves nothing", async () => {
+    const failed = await world([], true).hook("llama.cpp/gemma");
+    await settle();
+    expect(failed.current()).toBe("high");
+    const unticked = await world(QWEN).hook("openrouter/left-out");
+    await settle();
+    expect(unticked.current()).toBe("high");
+  });
+
+  test("with no level stored nothing is asked", async () => {
+    const { state, hook } = world(QWEN);
+    const h = await hook("ai-proxy/Qwen3.8-Flash-Next", null);
+    await settle();
+    expect(h.current()).toBeNull();
+    expect(state.asked).toBe(0);
   });
 });

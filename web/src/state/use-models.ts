@@ -13,11 +13,12 @@ export interface ThinkingLevel {
 }
 
 export interface ModelEntry {
+  /** For a model with levels, the entry it starts on when no level carries over. */
   id: string;
   handle: string;
   label: string;
   description: string;
-  /** The level this entry itself selects, or null when it selects none. */
+  /** The level `id` selects — a model's starting level — or null when it selects none. */
   reasoningEffort: string | null;
   /**
    * Every level this model advertises, in the order the server listed them.
@@ -70,6 +71,8 @@ interface ListModelsResponse {
   entries?: unknown[];
   available_handles?: unknown;
   byok_provider_aliases?: unknown;
+  /** Added by the BFF: handle → the entry it starts on (`providers/starting-level.ts`). */
+  __bff_starting_levels?: Record<string, string>;
   error?: string;
 }
 
@@ -110,14 +113,15 @@ function readEntry(raw: unknown): ModelEntry | null {
 /**
  * Collapse the per-level entries to one row per model and hang its levels off it.
  *
- * The row keeps the **last** entry for the handle — what the list has always shown,
- * since a `Map` keyed by handle kept the last write. That entry is the model's own
- * default: it is what a switch sends when no level is in force, and it is why
- * switching used to land silently on the highest level. The levels keep the
- * server's order, so the sheet lists them off-to-max rather than sorting them here
- * against a vocabulary the server owns.
+ * The row keeps the entry the BFF says the model starts on (`starting`, by the default
+ * thinking effort), because that entry is what a switch sends when no level carries
+ * over. The levels keep the server's order, so the sheet lists them off-to-max rather
+ * than sorting them here against a vocabulary the server owns.
  */
-export function collapseThinkingLevels(entries: ModelEntry[]): ModelEntry[] {
+export function collapseThinkingLevels(
+  entries: ModelEntry[],
+  starting: Readonly<Record<string, string>> = {},
+): ModelEntry[] {
   const order: string[] = [];
   const byHandle = new Map<string, ModelEntry[]>();
   for (const entry of entries) {
@@ -130,7 +134,7 @@ export function collapseThinkingLevels(entries: ModelEntry[]): ModelEntry[] {
   }
   return order.flatMap((handle) => {
     const group = byHandle.get(handle) ?? [];
-    const row = group[group.length - 1];
+    const row = group.find((entry) => entry.id === starting[handle]) ?? group[0];
     if (!row) return [];
     const levels = group.flatMap((entry) =>
       entry.reasoningEffort ? [{ effort: entry.reasoningEffort, modelId: entry.id }] : [],
@@ -200,7 +204,7 @@ export function useModels(session: SessionApi): ModelsApi {
         // Collapsed before availability is applied rather than inside it: a backend
         // that reports no availability (or whose lookup failed) still sent one model
         // as five entries, and its levels have to survive that path too.
-        const rows = collapseThinkingLevels(entries);
+        const rows = collapseThinkingLevels(entries, response?.__bff_starting_levels);
 
         if (Array.isArray(handles)) {
           setModels(
@@ -315,11 +319,57 @@ export function useCurrentModel(
     }
   }, [ready, agentId, conversationId, request]);
 
+  // A write can outlive the scope it was started from, and its `refresh` with it: it
+  // re-reads the scope on screen by then, never the one the write was for.
+  const latest = useRef(read);
   useEffect(() => {
+    latest.current = read;
     void read();
   }, [read]);
+  const refresh = useCallback(() => void latest.current(), []);
 
-  return { handle, setHandle, thinking, refresh: () => void read() };
+  return { handle, setHandle, thinking, refresh };
+}
+
+/**
+ * The level the composer may claim: the one in force, unless the model in force is known
+ * to offer none. A conversation on such a model inherits its agent's stored level, which
+ * nothing is sent with.
+ *
+ * A model once seen offering levels is not asked about again, except after
+ * `levelsMayChange`: true while a screen is open that can change which levels a model
+ * offers (Settings, the model sheet). When it closes, the list is read once more.
+ */
+export function useClaimedEffort(
+  session: SessionApi,
+  { handle, thinking }: Pick<CurrentModel, "handle" | "thinking">,
+  levelsMayChange: boolean,
+): string | null {
+  const { request, ready } = session;
+  const { effort } = thinking;
+  const [offers, setOffers] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const known = handle !== null && offers.get(handle) === true;
+  const stale = useRef(false);
+
+  useEffect(() => {
+    if (levelsMayChange) {
+      stale.current = true;
+      return;
+    }
+    if (!ready || !handle || !effort || (known && !stale.current)) return;
+    stale.current = false;
+    request<ListModelsResponse>("list_models", {})
+      .then((response) => {
+        const rows = collapseThinkingLevels(parseModelEntries(response?.entries ?? []));
+        setOffers(new Map(rows.map((row) => [row.handle, row.levels.length > 0])));
+      })
+      // Not knowing is not evidence: the stored level stands.
+      .catch(() => {
+        stale.current = true;
+      });
+  }, [ready, handle, effort, known, levelsMayChange, request]);
+
+  return handle && offers.get(handle) === false ? null : effort;
 }
 
 /** `agent.model`, falling back to reassembling it from the LLM config. */

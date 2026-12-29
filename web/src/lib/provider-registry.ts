@@ -88,6 +88,7 @@ export async function fetchProviders(): Promise<{
   types: ProviderType[];
   providers: Provider[];
   connections: Record<string, ConnectionModels>;
+  defaultEffort: DefaultEffort;
   defaultModel: string | null;
   /** Whether one of the operator's providers publishes that handle. */
   defaultModelPublished: boolean;
@@ -98,6 +99,7 @@ export async function fetchProviders(): Promise<{
     types: ProviderType[];
     providers: Provider[];
     connections: Record<string, ConnectionModels>;
+    defaultEffort: DefaultEffort;
     defaultModel: string | null;
     defaultModelPublished: boolean;
     defaultModelServed: boolean;
@@ -111,10 +113,28 @@ export async function fetchProviders(): Promise<{
       heldBack: provider.heldBack ?? [],
     })),
     connections: body.connections ?? {},
+    defaultEffort: body.defaultEffort ?? "medium",
     defaultModel: body.defaultModel ?? null,
     defaultModelPublished: body.defaultModelPublished ?? true,
     defaultModelServed: body.defaultModelServed ?? true,
   };
+}
+
+/**
+ * The level a model starts on when it is set and none carries over. The BFF owns the
+ * list (`bff/src/providers/default-effort.ts`); `model` follows what the provider
+ * publishes.
+ */
+export type DefaultEffort = "model" | "none" | "low" | "medium" | "high";
+
+export async function saveDefaultEffort(effort: DefaultEffort): Promise<void> {
+  await ok(
+    await fetch("/api/providers/default-effort", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ effort }),
+    }),
+  );
 }
 
 /** Which of a connection's served models the browsers are shown. */

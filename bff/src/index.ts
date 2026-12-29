@@ -152,12 +152,20 @@ import type { PiRunMeta } from "./pi/runner.ts";
 import { PI_TOOL_NAMES, PI_TOOL_SPECS, PiService } from "./pi/service.ts";
 import { installProcessGuards } from "./process-guards.ts";
 import { filterServedModels } from "./providers/allowlist.ts";
+import { DefaultEffortStore } from "./providers/default-effort.ts";
 import { DefaultModelStore } from "./providers/default-model.ts";
 import { ModelFallback } from "./providers/fallback.ts";
+import { PUBLISHING_PREFIX, PublishedEfforts } from "./providers/published-effort.ts";
 import { reconcileProviders } from "./providers/reconcile.ts";
 import { registerProviderRoutes } from "./providers/routes.ts";
 import { ServedContextCache } from "./providers/served-context.ts";
 import { ProviderSight } from "./providers/sight.ts";
+import {
+  type ServedLevel,
+  startingLevel,
+  storedEffort,
+  withStartingLevels,
+} from "./providers/starting-level.ts";
 import { ModelCapsStore } from "./providers/store.ts";
 import {
   buildProviderModGroups,
@@ -377,8 +385,12 @@ function handleFrame(frame: WsProtocolMessage): void {
   // to move an agent off (`providers/fallback.ts`). Fed before any heal, so the
   // first list of a cold start arms it and nothing before it can.
   modelFallback?.observe(handlesInMirror());
-  // After the mirror saw the whole list: browsers do not get what was unticked.
-  registry.handleUpstreamFrame(filterServedModels(frame, modelCaps.hiddenModels()));
+  // After the mirror saw the whole list: browsers do not get what was unticked, and
+  // are told which level each model starts on. The unticked ones included, because a
+  // preset can still create an agent on one.
+  registry.handleUpstreamFrame(
+    filterServedModels(withStartingLevels(frame, startFor), modelCaps.hiddenModels()),
+  );
   turnErrors.observe(frame);
   turnOutcomeWatcher?.observe(frame, (scopeKey) => registry.isScopeWatched(scopeKey));
   approvalWatcher?.observe(frame, (scopeKey) => registry.isScopeWatched(scopeKey));
@@ -395,6 +407,11 @@ function handleFrame(frame: WsProtocolMessage): void {
     // gone — which is what a fallback pass needs, and why it is here rather than timed.
     void modelFallback?.heal("model list changed").catch(() => {});
   }
+}
+
+/** The level a model starts on right now, by the operator's default effort. */
+function startFor(handle: string, levels: readonly ServedLevel[]): ServedLevel | null {
+  return startingLevel(levels, defaultEffort.get(), publishedEfforts.get(handle));
 }
 
 /** Every `prefix/model` handle on the mirror right now. */
@@ -420,7 +437,9 @@ function healConversationOnSight(frame: WsProtocolMessage): void {
   const conversationId = typeof conversation.id === "string" ? conversation.id : "";
   const handle = typeof conversation.model === "string" ? conversation.model : null;
   if (!agentId || !conversationId) return;
-  void modelFallback.healConversation(agentId, conversationId, handle).catch(() => null);
+  void modelFallback
+    .healConversation(agentId, conversationId, handle, storedEffort(conversation.model_settings))
+    .catch(() => null);
 }
 
 // ── The one permanent upstream connection ────────────────────────────────────
@@ -1130,9 +1149,27 @@ const servedContext = new ServedContextCache();
 const defaultModel = new DefaultModelStore(config.defaultModelFile, (error) =>
   log(`Default model persist failed: ${errorMessage(error)}`),
 );
+// The level a model starts on when it is set and none carries over, and what
+// OpenRouter publishes per model for the choice that follows the provider.
+const defaultEffort = new DefaultEffortStore(config.defaultEffortFile, (error) =>
+  log(`Default thinking effort persist failed: ${errorMessage(error)}`),
+);
+const publishedEfforts = new PublishedEfforts({
+  wanted: () => defaultEffort.get() === "model",
+  connection: () => ({
+    live: providerSight.isConnected(PUBLISHING_PREFIX),
+    baseUrl: providerSight.baseUrlFor(PUBLISHING_PREFIX),
+  }),
+  log,
+});
 modelFallback = new ModelFallback({
   defaults: defaultModel,
   sight: providerSight,
+  entryFor: (handle, effort) => {
+    const levels = providerSight.levelsOf(handle);
+    const start = startFor(handle, levels);
+    return start && (levels.find((level) => level.effort === effort) ?? start).modelId;
+  },
   request: async (command) =>
     (await upstream.request(command)) as { success?: boolean; error?: string },
   newRequestId: () => randomUUID(),
@@ -1311,7 +1348,11 @@ function resyncMods(
   const run = modsChain.then(async () => {
     if (!upstream.isReady()) return "unchanged" as const;
     // The providers mod is rendered from the mirror, so refresh it first.
-    if (options.refreshProviders) await providerSight.refresh();
+    if (options.refreshProviders) {
+      await providerSight.refresh();
+      // The connections are known now. Not awaited: nothing here waits on OpenRouter.
+      void publishedEfforts.ensure();
+    }
     if (options.refreshCatalog) await mcpCatalog.refresh();
     const result = await syncMods(modsIo, await renderAllMods(), RETIRED_MOD_PATHS);
     if (result !== "unchanged") log(`Native tools: mods ${result} (${reason})`);
@@ -2059,6 +2100,8 @@ registerProviderRoutes(app, {
   contextSizer,
   resyncMods,
   defaults: defaultModel,
+  defaultEffort,
+  publishedEfforts,
   fallback: { heal: (reason) => modelFallback?.heal(reason) ?? Promise.resolve([]) },
   reconcile: () => reconcileProviders({ modelCaps, log }),
   servedContext,

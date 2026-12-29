@@ -13,7 +13,6 @@ import {
 import type { AvatarPref } from "../lib/agent-tint.ts";
 import { errorMessage } from "../lib/errors.ts";
 import {
-  type AgentDraft,
   type AgentsApi,
   buildCompactionRecord,
   type CompactionMode,
@@ -24,6 +23,7 @@ import {
 } from "../state/use-agents.ts";
 import { useModels } from "../state/use-models.ts";
 import type { SessionApi } from "../state/use-session.ts";
+import { notSetLabel, thinkingLabel } from "../state/use-thinking-level.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ModelField } from "./AgentEditor.tsx";
 import { AvatarSheet } from "./AvatarSheet.tsx";
@@ -62,6 +62,18 @@ interface Props {
   session: SessionApi;
   agents: AgentsApi;
   agentId: string;
+  /** The agent's model or level was written: what shows it elsewhere has to re-read. */
+  onModelSaved?: () => void;
+}
+
+/** The agent record's own fields as this form stages them. */
+interface GeneralDraft {
+  name: string;
+  system: string;
+  /** Null is the sheet's "Unchanged" row: the agent keeps the model it has. */
+  modelHandle: string | null;
+  /** The thinking level, or null while the agent stores none. */
+  effort: string | null;
 }
 
 /**
@@ -74,11 +86,11 @@ interface Props {
  * plus the delete. Creating an agent stays a sheet (`AgentEditor`) — there is no
  * agent yet for this tab to be about.
  */
-export function AgentGeneralSection({ session, agents, agentId }: Props) {
+export function AgentGeneralSection({ session, agents, agentId, onModelSaved }: Props) {
   const models = useModels(session);
-  const [draft, setDraft] = useState<AgentDraft | null>(null);
+  const [draft, setDraft] = useState<GeneralDraft | null>(null);
   /** The agent as last loaded or saved, so Save knows what changed. */
-  const [saved, setSaved] = useState<AgentDraft | null>(null);
+  const [saved, setSaved] = useState<GeneralDraft | null>(null);
   /** The avatar choice, staged like every other field here: Save commits it. */
   const [avatar, setAvatar] = useState<AvatarPref>({});
   const [avatarSaved, setAvatarSaved] = useState<AvatarPref>({});
@@ -149,6 +161,7 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
           name: detail.name,
           system: detail.system,
           modelHandle: detail.modelHandle,
+          effort: detail.effort,
         };
         const chosen = avatarsRef.current[agentId] ?? {};
         const limitText = limit === null ? "" : String(limit);
@@ -191,10 +204,33 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
     return <p className="muted pad">{status ?? "Loading agent…"}</p>;
   }
 
+  /** The model this form would leave the agent on, which is whose levels are listed. */
+  const modelInForce = draft.modelHandle ?? saved.modelHandle;
+  const modelEntry = models.models.find((model) => model.handle === modelInForce);
+  const levels = modelEntry?.levels ?? [];
+  const modelDirty = modelInForce !== saved.modelHandle || draft.effort !== saved.effort;
   const agentFieldsDirty =
     draft.name !== saved.name ||
     draft.system !== saved.system ||
-    draft.modelHandle !== saved.modelHandle;
+    draft.modelHandle !== saved.modelHandle ||
+    draft.effort !== saved.effort;
+
+  /**
+   * A picked model re-lists the levels before anything is saved: the selected one stays
+   * if the new model offers it, and otherwise it is the level the model starts on. Back
+   * on the saved model, the saved level is back too.
+   */
+  const pickModel = (modelHandle: string | null) => {
+    if (modelHandle === null || modelHandle === saved.modelHandle) {
+      setDraft({ ...draft, modelHandle, effort: saved.effort });
+      return;
+    }
+    const next = models.models.find((model) => model.handle === modelHandle);
+    const offered = next?.levels ?? [];
+    const keeps = offered.some((level) => level.effort === draft.effort);
+    const start = offered.length > 0 ? (next?.reasoningEffort ?? null) : null;
+    setDraft({ ...draft, modelHandle, effort: keeps ? draft.effort : start });
+  };
   const avatarDirty =
     (avatar.tint ?? null) !== (avatarSaved.tint ?? null) ||
     (avatar.glyph ?? null) !== (avatarSaved.glyph ?? null) ||
@@ -244,13 +280,30 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
       // avatar-only edit sends no `agent_update` at all: the avatar is the BFF's,
       // not part of the agent record.
       if (agentFieldsDirty) {
-        await agents.updateAgent(agentId, {
-          ...draft,
-          modelHandle: draft.modelHandle === saved.modelHandle ? null : draft.modelHandle,
+        const applied = await agents.updateAgent(agentId, {
+          name: draft.name,
+          system: draft.system,
+          modelHandle: modelDirty ? modelInForce : null,
+          ...(modelDirty
+            ? { modelId: levels.find((level) => level.effort === draft.effort)?.modelId ?? null }
+            : {}),
         });
         // Marked saved as each part lands: when a later part fails, a retry
-        // must not send this one (and its model switch) again.
-        setSaved(draft);
+        // must not send this one (and its model switch) again. The level is the
+        // app-server's answer, not the pick.
+        const landed = {
+          modelHandle: modelInForce,
+          effort: applied ? applied.effort : draft.effort,
+        };
+        setSaved({ ...draft, ...landed });
+        // Over the draft as it is now: whatever was typed or picked while this was in
+        // flight stays staged.
+        setDraft((current) =>
+          current && current.modelHandle === draft.modelHandle && current.effort === draft.effort
+            ? { ...current, ...landed }
+            : current,
+        );
+        if (applied) onModelSaved?.();
       }
       if (avatarDirty) {
         await agents.setAvatar(agentId, {
@@ -342,8 +395,43 @@ export function AgentGeneralSection({ session, agents, agentId }: Props) {
         value={draft.modelHandle}
         emptyLabel="Unchanged"
         hint={modelHint}
-        onChange={(modelHandle) => setDraft({ ...draft, modelHandle })}
+        onChange={pickModel}
       />
+
+      {levels.length > 0 ? (
+        <label className="field">
+          Thinking effort
+          <select
+            value={draft.effort ?? ""}
+            onChange={(event) => setDraft({ ...draft, effort: event.target.value || null })}
+          >
+            {/* Two states the model's own list cannot show, so each is an option only
+                while it is true: nothing stored, and a stored level this model lacks. */}
+            {saved.effort === null && modelInForce === saved.modelHandle ? (
+              <option value="">
+                {notSetLabel(
+                  modelInForce,
+                  levels.map((level) => level.effort),
+                )}
+              </option>
+            ) : null}
+            {draft.effort !== null && !levels.some((level) => level.effort === draft.effort) ? (
+              <option value={draft.effort}>
+                {thinkingLabel(draft.effort)} (not offered by this model)
+              </option>
+            ) : null}
+            {levels.map((level) => (
+              <option key={level.effort} value={level.effort}>
+                {thinkingLabel(level.effort)}
+              </option>
+            ))}
+          </select>
+          <span className="small">
+            How hard this agent thinks, in chats, crons and Telegram alike. Conversations with their
+            own level are not affected.
+          </span>
+        </label>
+      ) : null}
 
       <label className="field">
         Model call limit

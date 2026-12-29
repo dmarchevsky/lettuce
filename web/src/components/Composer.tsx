@@ -1108,6 +1108,9 @@ export function Composer({
             >
               <Icon name="model" />
               {modelLabel ? <span className="model-name">{modelLabel}</span> : null}
+              {modelLabel && modelLevel ? (
+                <span className="model-level muted">{modelLevel}</span>
+              ) : null}
             </button>
 
             {actionButton("send-row")}

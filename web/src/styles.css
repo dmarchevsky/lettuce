@@ -2329,6 +2329,17 @@ nav.rail.rail-collapsed {
   white-space: nowrap;
   font-size: var(--text-sm);
 }
+/* Name and level side by side have to read as two things, and the button at rest is
+   already muted: the name takes the text colour, the level stays muted. The level is
+   outside the name's 14ch, so a long name is cut and the level never is. */
+.model-btn .model-name {
+  color: var(--text);
+}
+.model-level {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
 
 /* On the phone the composer row's last control is the round action button
    (`.glyph-btn`), sticky so it stays reachable however far the chips scroll;
@@ -3361,7 +3372,8 @@ p.warning code,
 
 @media (max-width: 899px) {
   /* Not enough room for a model name next to the controls — icon only. */
-  .composer-row .model-name {
+  .composer-row .model-name,
+  .composer-row .model-level {
     display: none;
   }
 

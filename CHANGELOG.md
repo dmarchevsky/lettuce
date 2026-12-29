@@ -5,6 +5,14 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Added
+- **Choose the thinking effort a model starts on.** Settings → Providers & models has a **Default thinking effort**, on Medium. Before, a model set on an agent usually started on Off and one picked in a conversation on its highest level.
+- **Set an agent's thinking effort in Agent → General**, under its model. Agents keep the level they have, so check the ones you never set: they may be on Off.
+- **The composer shows the thinking level next to the model name** on desktop.
+
+### Changed
+- `Endpoint default` in the Model sheet now reads `Not set`, or `Not set (Off)` on OpenRouter, where that is what it means.
+
 ## [v0.68.3-letta_0.34.127] - 2026-12-29
 
 ### Fixed

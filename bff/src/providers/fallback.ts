@@ -1,5 +1,6 @@
 import { errorMessage } from "../errors.ts";
 import { agentModelHandle } from "../session/context-size.ts";
+import { storedEffort } from "./starting-level.ts";
 
 /**
  * Moving a scope off a model that stopped existing, onto the default model.
@@ -48,6 +49,11 @@ export interface FallbackDeps {
     isLoaded(): boolean;
     servedSnapshot(): ReadonlyMap<string, readonly { id: string }[]>;
   };
+  /**
+   * The catalog entry to land on: the stored level's where the handle offers it, else
+   * its starting level's (`starting-level.ts`). Null where there is nothing to choose.
+   */
+  entryFor(handle: string, effort: string | null): string | null;
   /** A command over the one permanent upstream connection. */
   request(
     command: Record<string, unknown> & { type: string; request_id: string },
@@ -119,6 +125,7 @@ export class ModelFallback {
     agentId: string,
     conversationId: string,
     handle: string | null,
+    effort: string | null = null,
   ): Promise<FallbackMove | null> {
     if (!handle || !conversationId || conversationId === "default") return null;
     if (this.healedConversations.has(conversationId)) return null;
@@ -131,6 +138,7 @@ export class ModelFallback {
       { agent_id: agentId, conversation_id: conversationId },
       handle,
       to,
+      effort,
     );
     return moved ? { scope: `conversation:${conversationId}`, from: handle, to } : null;
   }
@@ -162,7 +170,12 @@ export class ModelFallback {
       // The only thing that makes a handle eligible: it was served, and is not now.
       if (!this.observed.has(from) || isHandleServed(this.deps.sight, from)) continue;
       if (this.deps.busy(agentId)) continue;
-      const moved = await this.move({ agent_id: agentId, conversation_id: "default" }, from, to);
+      const moved = await this.move(
+        { agent_id: agentId, conversation_id: "default" },
+        from,
+        to,
+        storedEffort(agent.model_settings),
+      );
       if (moved) moves.push({ scope: `agent:${agentId}`, from, to });
     }
 
@@ -178,15 +191,17 @@ export class ModelFallback {
     runtime: { agent_id: string; conversation_id: string },
     from: string,
     to: string,
+    effort: string | null,
   ): Promise<boolean> {
+    const entry = this.deps.entryFor(to, effort);
     const response = await this.deps
       .request({
         type: "update_model",
         request_id: `bff-fallback-${this.deps.newRequestId()}`,
         runtime,
-        // By handle alone on purpose: a handle the catalog has no entry for is
-        // exactly the case here, and inventing an id would be worse.
-        payload: { model_handle: to },
+        // Naming the entry names the level; the handle alone would land on the catalog's
+        // first one, which is usually Off. A model with no levels goes by handle alone.
+        payload: { ...(entry ? { model_id: entry } : {}), model_handle: to },
       })
       .catch((error: unknown) => {
         this.deps.log?.(

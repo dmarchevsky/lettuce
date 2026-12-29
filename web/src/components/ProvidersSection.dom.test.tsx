@@ -12,7 +12,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { SessionApi } from "../state/use-session.ts";
-import { click, mount, type RenderHandle, settle } from "../test/harness.tsx";
+import { click, mount, pick, type RenderHandle, settle } from "../test/harness.tsx";
 import { ProvidersSection } from "./ProvidersSection.tsx";
 import { ToastLayer } from "./Toast.tsx";
 
@@ -29,18 +29,25 @@ const PROVIDER = {
   headerNames: [],
 };
 
+/** Every `list_models` body sent, so a test can see the list being re-read. */
+const listed: unknown[] = [];
+
 const session = {
   ready: true,
-  request: async (type: string) =>
-    type === "list_connect_providers"
-      ? { success: true, providers: [] }
-      : { entries: [], available_handles: [] },
+  request: async (type: string, body?: unknown) => {
+    if (type === "list_connect_providers") return { success: true, providers: [] };
+    listed.push(body);
+    return { entries: [], available_handles: [] };
+  },
   send: () => {},
 } as unknown as SessionApi;
 
 /** Answer each route the pane fetches; `refresh` may be a promise a test holds open. */
 function stubFetch(routes: {
   defaultModel?: string | null;
+  /** What the BFF has stored, and how it answers a save of another. */
+  defaultEffort?: string;
+  saveEffort?: (body: unknown) => Response | Promise<Response>;
   defaultModelPublished?: boolean;
   defaultModelServed?: boolean;
   refresh?: unknown | Promise<unknown>;
@@ -50,8 +57,11 @@ function stubFetch(routes: {
   /** Per-model declarations, in the `/api/model-caps` shape. */
   modelCaps?: unknown;
 }): void {
-  globalThis.fetch = (async (input: unknown) => {
+  globalThis.fetch = (async (input: unknown, init?: { body?: string }) => {
     const path = String(input);
+    if (path === "/api/providers/default-effort" && routes.saveEffort) {
+      return routes.saveEffort(JSON.parse(String(init?.body)));
+    }
     if (path.startsWith("/api/model-caps")) {
       return Response.json({ models: routes.modelCaps ?? {}, endpoints: {} });
     }
@@ -66,6 +76,7 @@ function stubFetch(routes: {
         types: [],
         providers: routes.providers ?? [PROVIDER],
         connections: {},
+        ...(routes.defaultEffort ? { defaultEffort: routes.defaultEffort } : {}),
         defaultModel: routes.defaultModel ?? null,
         defaultModelPublished: routes.defaultModelPublished ?? true,
         defaultModelServed: routes.defaultModelServed ?? true,
@@ -232,7 +243,7 @@ describe("The default model row", () => {
     const h = await pane();
 
     // The section is named groups, in order, and none of them headed the old way.
-    expect(titles(h)).toEqual(["Default model", "Providers"]);
+    expect(titles(h)).toEqual(["Default model", "Default thinking effort", "Providers"]);
     expect(h.all(".section-note").length).toBe(0);
 
     // What is stored is a read-only fact, not an object with buttons on it: label …
@@ -387,5 +398,56 @@ describe("The context line of a local model row", () => {
     const text = await expandedRows({});
     expect(text).toContain("128k");
     expect(text).not.toContain("served");
+  });
+});
+
+describe("The default thinking effort", () => {
+  const select = (h: RenderHandle) =>
+    h.find('select[aria-label="Default thinking effort"]') as HTMLSelectElement;
+
+  test("it reads Medium until something else is stored, and offers five options", async () => {
+    stubFetch({});
+    const h = await pane();
+    expect(select(h).value).toBe("medium");
+    expect(Array.from(select(h).options).map((option) => option.textContent)).toEqual([
+      "Model's default",
+      "Off",
+      "Low",
+      "Medium",
+      "High",
+    ]);
+    expect(lines(h)).toContain("no thinking level carries over");
+    expect(lines(h)).toContain("keeps its thinking effort if this model offers it");
+
+    stubFetch({ defaultEffort: "model" });
+    expect(select(await pane()).value).toBe("model");
+  });
+
+  test("picking an option saves it at once and refreshes the model list", async () => {
+    const saves: unknown[] = [];
+    stubFetch({
+      saveEffort: (body) => {
+        saves.push(body);
+        return Response.json(body);
+      },
+    });
+    const h = await pane();
+    listed.length = 0;
+    await pick(select(h), "none");
+    await settle();
+    expect(saves).toEqual([{ effort: "none" }]);
+    expect(select(h).value).toBe("none");
+    // The list carries each model's starting level, so the old one is stale now.
+    expect(listed).toEqual([{ force: true }]);
+    expect(h.text(".toast")).toContain("Default thinking effort set");
+  });
+
+  test("a refused save puts the stored value back and says why", async () => {
+    stubFetch({ defaultEffort: "low", saveEffort: () => new Response("no room", { status: 500 }) });
+    const h = await pane();
+    await pick(select(h), "high");
+    await settle();
+    expect(select(h).value).toBe("low");
+    expect(h.text(".toast")).toContain("no room");
   });
 });

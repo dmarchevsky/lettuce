@@ -81,7 +81,7 @@ type Sheet = RenderHandle & { sent: Array<Record<string, string>> };
 
 /**
  * Mount the sheet over a fake session. `stored` is the level the conversation
- * arrives with (null = nothing stored, so the endpoint decides); `answersWith`,
+ * arrives with (null = nothing stored); `answersWith`,
  * when set, is the level every `update_model` reports back regardless of the ask.
  */
 async function sheet(options: {
@@ -89,6 +89,8 @@ async function sheet(options: {
   available: string[];
   stored: string | null;
   answersWith?: string | null;
+  /** What the BFF adds: handle → the entry it starts on by the default effort. */
+  starting?: Record<string, string>;
   /** The handle the conversation arrives with; the first served one by default. */
   current?: string | null;
   /** `"absent"` is a server too old to report availability at all; `"pending"` is a
@@ -106,6 +108,7 @@ async function sheet(options: {
         if (options.availability === "pending") return new Promise<never>(() => {});
         return {
           entries: options.entries,
+          __bff_starting_levels: options.starting ?? {},
           ...(options.availability === "absent" ? {} : { available_handles: options.available }),
         };
       }
@@ -201,14 +204,24 @@ describe("the thinking disclosure", () => {
     expect(markedTitles(h)).toEqual(["Low"]);
   });
 
-  test("nothing stored says the endpoint decides, and marks no level", async () => {
+  test("nothing stored reads Not set, and Not set (Off) on OpenRouter", async () => {
     const h = await sheet({ entries: QWEN_LIST, available: [QWEN], stored: null });
-    expect(value(h)).toBe("Endpoint default");
+    expect(value(h)).toBe("Not set");
     expect(markedTitles(h)).toEqual([]);
     // `none` is a choice someone made; nothing stored is not that, and the two must
     // not render the same row as selected.
     const off = levelRow(h, "Off");
     expect(off?.getAttribute("aria-current")).not.toBe("true");
+
+    // There a request without a level is sent with thinking off, so the header says so.
+    const mimo = "openrouter/xiaomi/mimo-v2.6-pro";
+    const routed = await sheet({
+      entries: ["none", "medium", "high"].map((effort) => entry(mimo, "mimo", effort)),
+      available: [mimo],
+      stored: null,
+    });
+    expect(value(routed)).toBe("Not set (Off)");
+    expect(markedTitles(routed)).toEqual([]);
   });
 
   test("a model with nothing to choose gets no section at all", async () => {
@@ -260,22 +273,49 @@ describe("the thinking disclosure", () => {
     expect(markedTitles(h)).toEqual(["Low"]);
   });
 
-  test("a model that cannot take the level is applied its own default, and says so", async () => {
+  test("a model that cannot take the level starts on the default effort, and says so", async () => {
     const entries = [
       ...["low", "medium", "high"].map((effort) => entry("p/Wide", "Wide", effort)),
-      ...["none", "medium"].map((effort) => entry("p/Narrow", "Narrow", effort)),
+      ...["none", "medium", "max"].map((effort) => entry("p/Narrow", "Narrow", effort)),
     ];
-    const h = await sheet({ entries, available: ["p/Wide", "p/Narrow"], stored: "high" });
+    const h = await sheet({
+      entries,
+      available: ["p/Wide", "p/Narrow"],
+      stored: "high",
+      starting: { "p/Narrow": "narrow-medium" },
+    });
     await click(modelRow(h, "Narrow")!);
-    // `high` is gone, so the entry the list collapses to is what goes — the same one
-    // every switch sent before the control existed — and the toast names the level
-    // actually applied, not the one that was lost.
+    // `high` is not offered, so the entry the BFF says the model starts on is what goes,
+    // not its last one, and the toast names the level applied, not the one lost.
     expect(h.sent).toEqual([{ model_id: "narrow-medium", model_handle: "p/Narrow" }]);
     expect(h.text(".toast")).toContain("Switched to Narrow · Medium");
     // The header follows the answer: `High` is gone from this conversation, and a
     // label left behind would be the same lie the feature exists to stop.
     expect(value(h)).toBe("Medium");
     expect(markedTitles(h)).toEqual(["Medium"]);
+  });
+
+  test("with no level in force a switch starts on the default effort", async () => {
+    const h = await sheet({
+      entries: [entry("p/Plain", "Plain"), ...QWEN_LIST],
+      available: ["p/Plain", QWEN],
+      stored: null,
+      starting: { [QWEN]: "qwen3.8-flash-next-medium" },
+    });
+    await click(modelRow(h, "Qwen3.8-Flash-Next")!);
+    expect(h.sent).toEqual([{ model_id: "qwen3.8-flash-next-medium", model_handle: QWEN }]);
+    expect(h.text(".toast")).toContain("Switched to Qwen3.8-Flash-Next · Medium");
+  });
+
+  test("a switch to a model with nothing to choose names no level", async () => {
+    // Its one entry carries a level, which the app-server duly reports back.
+    const h = await sheet({
+      entries: [...QWEN_LIST, entry("p/Solo", "Solo", "high")],
+      available: [QWEN, "p/Solo"],
+      stored: "low",
+    });
+    await click(modelRow(h, "Solo")!);
+    expect(h.text(".toast")).toContain("Switched to Solo.");
   });
 });
 

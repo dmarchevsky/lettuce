@@ -16,6 +16,7 @@ import type { Context, Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import type { ContextSizer } from "../session/context-size.ts";
+import { type DefaultEffortStore, isDefaultEffort } from "./default-effort.ts";
 import type { DefaultModelStore } from "./default-model.ts";
 import type { FallbackMove } from "./fallback.ts";
 import { isHandleServed } from "./fallback.ts";
@@ -59,6 +60,10 @@ export interface ProviderRouteDeps {
   readDiagnostics: () => Promise<string | null>;
   /** The fallback handle (`providers/default-model.ts`). */
   defaults: DefaultModelStore;
+  /** The level a model starts on when none carries over (`providers/default-effort.ts`). */
+  defaultEffort: Pick<DefaultEffortStore, "get" | "set">;
+  /** What OpenRouter publishes per model; does nothing unless that choice is in force. */
+  publishedEfforts: { refresh(): Promise<void> };
   /**
    * Moves scopes off models that stopped existing (`providers/fallback.ts`). Only
    * `heal` is asked of it here, so the route is not tied to the class behind it.
@@ -126,6 +131,8 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     disconnect,
     readDiagnostics,
     defaults,
+    defaultEffort,
+    publishedEfforts,
     fallback,
     reconcile,
     servedContext,
@@ -271,6 +278,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       types: PROVIDER_TYPES,
       providers,
       connections,
+      defaultEffort: defaultEffort.get(),
       defaultModel: defaultHandle,
       defaultModelPublished: published,
       defaultModelServed:
@@ -581,7 +589,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     if (!isReady()) return c.text("App-server is not connected", 503);
     let results: ReconciledProvider[];
     try {
-      results = await reconcile();
+      [results] = await Promise.all([reconcile(), publishedEfforts.refresh()]);
     } catch (error) {
       return c.text(providerText(error), 500);
     }
@@ -612,6 +620,23 @@ export function registerProviderRoutes<Env extends RouteEnv>(
    * able to name what it can move to.
    */
   app.get("/api/providers/default-model", (c) => c.json({ default: defaults.get() }));
+
+  /** The level a model starts on when it is set and none carries over. */
+  app.get("/api/providers/default-effort", (c) => c.json({ effort: defaultEffort.get() }));
+
+  app.put("/api/providers/default-effort", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { effort?: unknown } | null;
+    if (!isDefaultEffort(body?.effort)) {
+      return c.text(
+        "The default thinking effort is one of Model's default, Off, Low, Medium or High",
+        400,
+      );
+    }
+    defaultEffort.set(body.effort);
+    // Awaited, and bounded: a model set right after this answer must start by it.
+    await publishedEfforts.refresh();
+    return c.json({ effort: body.effort });
+  });
 
   /**
    * One handle's standing, for the two screens that have to say something about it:
