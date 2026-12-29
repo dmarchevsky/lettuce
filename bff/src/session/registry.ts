@@ -734,9 +734,10 @@ export class SessionRegistry {
   handleUpstreamFrame(frame: WsProtocolMessage): void {
     if (this.activity.observe(frame)) this.broadcastActivity();
     this.rememberAdvertisedMods(frame);
-    // Order is the point: retirement decides from what the **store** lists, so it reads the frame
-    // as it arrived; only then is the frame narrowed for the browsers, so no device ever sees a
-    // deleted conversation in a list — not even on a cold load before it has read the record.
+    // Order is the point: a record whose removal is done goes first, because its id may already
+    // belong to a new conversation in this very frame; only then is the frame narrowed for the
+    // browsers, so no device ever sees a deleted conversation in a list — not even on a cold load
+    // before it has read the record.
     if (this.deletions) {
       this.retireDeletions(frame);
       frame = this.deletions.filterListFrame(frame);
@@ -1179,38 +1180,32 @@ export class SessionRegistry {
   }
 
   /**
-   * Retire deleted-conversation records from what the app-server just said, and tell every browser
-   * to re-read the record for the ones that went. A tab open across an app-server restart would
-   * otherwise keep filtering with a record the BFF has dropped — and since ids are handed out
-   * again, that tab would hide a live conversation wearing the reused id.
+   * Retire the deletion records whose id is free again or already in use, and tell every browser to
+   * re-read the record for the ones that went: a tab still filtering with a record the BFF has
+   * dropped would hide a live conversation wearing the reused id. An id the app-server has just
+   * handed out is new by definition; in a list, the conversation's own date says whether it is.
    */
   private retireDeletions(frame: WsProtocolMessage): void {
     if (!this.deletions) return;
-    const notify = (retired: string[]): void => {
-      for (const id of retired) this.broadcastConversationDeleted(id);
-    };
+    const reused: string[] = [];
     if (frame.type === "conversation_list_response") {
-      const items = (frame as { conversations?: unknown }).conversations;
-      if (!Array.isArray(items)) return;
-      const agentIds = new Set<string>();
-      const ids = new Set<string>();
-      for (const raw of items) {
-        if (!raw || typeof raw !== "object") continue;
-        const item = raw as { id?: unknown; agent_id?: unknown };
-        if (typeof item.id === "string") ids.add(item.id);
-        if (typeof item.agent_id === "string") agentIds.add(item.agent_id);
+      const items: unknown = frame.conversations;
+      for (const raw of Array.isArray(items) ? items : []) {
+        const item = raw as { id?: unknown; created_at?: unknown } | null;
+        if (typeof item?.id === "string" && this.deletions.isReused(item.id, item.created_at)) {
+          reused.push(item.id);
+        }
       }
-      for (const agentId of agentIds) {
-        notify(this.deletions.retireIfGone(agentId, [...ids]));
-      }
+    } else if (
+      frame.type === "conversation_create_response" ||
+      frame.type === "conversation_fork_response"
+    ) {
+      if (typeof frame.conversation?.id === "string") reused.push(frame.conversation.id);
+    } else {
       return;
     }
-    if (frame.type === "conversation_create_response") {
-      const created = (frame as { conversation?: { id?: unknown } }).conversation;
-      if (typeof created?.id === "string" && this.deletions.retireIfReused(created.id)) {
-        this.broadcastConversationDeleted(created.id);
-      }
-    }
+    const retired = [...this.deletions.retireDrained(), ...this.deletions.retireReused(reused)];
+    for (const id of retired) this.broadcastConversationDeleted(id);
   }
 
   /**

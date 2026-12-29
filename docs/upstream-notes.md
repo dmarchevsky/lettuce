@@ -405,8 +405,25 @@ validated marker, and do the removal in the app-server container's **own start-u
 (`docker/codex/app-server-entrypoint.sh`), the only moment before the store reads the tree. Two
 consequences worth remembering when this area is touched: conversation ids are handed out as *max
 surviving + 1* (`local-store.ts:3076-3084`), so a deletion record that outlives its removal hides
-a new conversation wearing the reused id; and the marker name has to be the store's own spelling,
-`base64url("conversation:" + id)` (`local-store.ts:222`), or nothing will ever act on it.
+a new conversation wearing the reused id, and a *marker* that does erases it; and the marker name
+has to be the store's own spelling, `base64url("conversation:" + id)` (`local-store.ts:222`), or
+nothing will ever act on it.
+
+Up to v0.68.2 the second half of that was wrong, and it lost data (issue #268). The BFF starts after
+the app-server has drained the queue, found a record without a marker, and took "already removed"
+for "never queued": it queued the removal again, for whichever conversation got the id next. So a
+record now lives exactly as long as its marker, and nothing but a person's request writes one. The
+app-server's word is not asked for: a scheduled task creates its conversation in-process
+(`cron/scheduler.ts`, `resolveCronFireConversationId`), with no `conversation_create_response` to
+hear. The start-up step also spares a conversation whose `created_at` is later than its marker,
+because the start that upgrades an old install meets those stale markers before any BFF runs; when
+it cannot make that comparison it leaves the marker queued rather than guess. And a BFF replaced on
+its own (`up -d --no-deps bff`) drops a leftover marker when the app-server hands its id out.
+
+One leftover is accepted: v0.68.2 never re-dated a marker that was already there, so a conversation
+that had reused a deleted id *and was then deleted itself* on v0.68.2 looks newer than its marker.
+The upgrade keeps it, and it has to be deleted once more. Telling the two apart would mean queueing
+removals from a record again, which is the defect this replaced.
 
 ## Inline picture read hang
 

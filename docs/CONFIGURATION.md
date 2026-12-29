@@ -1002,7 +1002,9 @@ app-server container removes the transcript at its **next start**, before the
 store reads the tree. An empty queue is normal — it drains on every start — and
 `docker logs` of the BFF names the queue and how many deletions wait. So:
 restoring an old state tree can revive a marker whose directory is long gone; that
-marker simply drains (the start-up step logs it and moves on), and it can never
+marker simply drains (the start-up step logs it and moves on). Conversation ids
+are reused, so a marker also drains without removing anything when the conversation
+under that id was created after the deletion was requested. And it can never
 remove anything the queue does not name — the BFF writes only validated marker
 names there, and the step refuses a target that is not a real directory directly
 under `letta-data/local-backend/conversations`.
