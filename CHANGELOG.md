@@ -8,6 +8,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 ### Fixed
 - **Deleting a conversation no longer erases a newer one.** After a restart, the next new conversation can get the number of the one you deleted; the restart after that then removed the new one from disk, and one started by a schedule could also be missing from the list. A deletion now ends once it has been carried out, and leftovers from earlier versions are recognised and dropped during the upgrade. Conversations already lost this way cannot be brought back. If you had deleted a conversation that itself reused a deleted number, it may reappear once after this upgrade; delete it again. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
 
+## [v0.68.3-letta_0.34.127] - 2026-12-29
+
+### Fixed
+- **letta-code 0.34.121 → 0.34.127: hand-offs to coding workers read shorter, and background work reports while it runs.** A `Handoff` now carries a short `missing_context` note beside its title instead of a restated task, the shipped delegation skills teach the new keys, and the Codex worker spawn moved to the new `app-server` argv so the shim keeps declaring the container as the sandbox. A running background task reports after 90 s, reconnects no longer replay unchanged reminders, and a channel message keeps its UTF-8 text and image pastes. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
+
 ## [v0.68.2-letta_0.34.121] - 2026-12-25
 
 ### Fixed
