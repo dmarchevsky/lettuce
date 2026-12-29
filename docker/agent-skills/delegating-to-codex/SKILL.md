@@ -6,8 +6,9 @@ description: Load this before handing a self-contained coding job (write or fix 
 # Delegating coding work to a Codex worker
 
 A **Codex worker** is the Codex CLI running as one of your background subagents. It works in
-your current working directory with a shell and file editing, on the same local model setup the
-user configured, and reports back to this conversation when it finishes.
+your current working directory with a shell and file editing, on the user's ChatGPT subscription or
+on an OpenAI-compatible endpoint (whichever they configured), and reports back to this conversation
+when it finishes.
 
 ## When to use one
 
@@ -50,6 +51,16 @@ job — it resumes the same Codex session and still remembers the earlier work.
 `Codex workers are disabled. Enable them in the web UI under Settings → Codex.` means exactly
 that: tell the user, and do the work yourself meanwhile. Do not try to install, configure or
 log in to Codex yourself — the web UI owns its configuration and rewrites it.
+
+On a ChatGPT subscription, `Sign in again under Settings → Codex` or `Not signed in to ChatGPT` means
+the user's sign-in is missing or has ended, and a usage-limit or rate-limit error means the plan's
+allowance is spent for now. `the user switched it off` means the user stopped workers from using the
+plan. In each case tell the user, who fixes it in Settings → Codex workers, and do the work yourself
+meanwhile. Do not retry in a loop, and never send requests to the subscription yourself: it is the
+user's own allowance.
+
+A worker can be continued only in the mode it started in. If a follow-up to an older worker is refused
+because its model provider is missing, the user has switched since: start a new worker instead.
 
 `Codex workers are turned off for this agent` is a per-agent choice the user made in the web
 UI (Agent → Tools). Tell the user and do the work yourself. Do not run `codex` from a shell

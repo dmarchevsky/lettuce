@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   agentAppsBootLine,
   assertSessionSecretIsStrong,
+  codexPlanWritable,
   enabledFeatureNames,
   googleWritesAllowed,
   hasProfile,
@@ -328,6 +329,15 @@ describe("loadConfig access and sign-in", () => {
     });
     withEnv({ ...base, GOOGLE_ALLOW_DEV_BYPASS: "true" }, () => {
       expect(loadConfig).toThrow(/GOOGLE_ALLOW_DEV_BYPASS is gone/);
+    });
+  });
+
+  test("only a method that authenticates somebody may put Codex workers on a ChatGPT plan", () => {
+    withEnv({ ...base, SIGNIN: "none", GOOGLE_ALLOW_INSECURE_SIGNIN: "true" }, () => {
+      expect(codexPlanWritable(loadConfig())).toBe(false);
+    });
+    withEnv({ ...base, SIGNIN: "password" }, () => {
+      expect(codexPlanWritable(loadConfig())).toBe(true);
     });
   });
 

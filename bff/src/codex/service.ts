@@ -61,10 +61,14 @@ export async function suggestedCodexBaseUrl(io: CodexFileIo): Promise<string | n
   }
 }
 
-async function writeCodexFiles(io: CodexFileIo, settings: CodexSettings): Promise<void> {
+async function writeCodexFiles(
+  io: CodexFileIo,
+  settings: CodexSettings,
+  proxyBaseUrl: string | undefined,
+): Promise<void> {
   // Codex's own files first, the switch last: the shim must never see
   // `enabled: true` while config.toml still describes something else.
-  await io.write(CODEX_CONFIG_PATH, renderCodexConfigToml(settings));
+  await io.write(CODEX_CONFIG_PATH, renderCodexConfigToml(settings, proxyBaseUrl));
   await io.write(CODEX_AUTH_PATH, renderCodexAuthJson());
   await writeRenamed(
     io,
@@ -75,9 +79,19 @@ async function writeCodexFiles(io: CodexFileIo, settings: CodexSettings): Promis
 }
 
 /** Merge a browser update into the saved settings and write every file. Throws on invalid input. */
-export async function saveCodexSettings(io: CodexFileIo, body: unknown): Promise<CodexSettings> {
-  const next = applyCodexSettingsUpdate(await loadCodexSettings(io), body);
-  await writeCodexFiles(io, next);
+export async function saveCodexSettings(
+  io: CodexFileIo,
+  body: unknown,
+  options: {
+    signedIn?: boolean;
+    proxyBaseUrl?: string;
+    /** Runs once the update is known to be valid, before any file changes. */
+    beforeWrite?: (next: CodexSettings) => Promise<void>;
+  } = {},
+): Promise<CodexSettings> {
+  const next = applyCodexSettingsUpdate(await loadCodexSettings(io), body, options.signedIn);
+  await options.beforeWrite?.(next);
+  await writeCodexFiles(io, next, options.proxyBaseUrl);
   return next;
 }
 
@@ -94,7 +108,7 @@ export async function saveCodexSettings(io: CodexFileIo, body: unknown): Promise
  */
 export async function reapplyCodexSettings(
   io: CodexFileIo,
-  options: { profileEnabled?: boolean } = {},
+  options: { profileEnabled?: boolean; proxyBaseUrl?: string } = {},
 ): Promise<boolean> {
   const stored = await readRenamed(io, CODEX_SETTINGS_PATH, CODEX_SETTINGS_LEGACY_PATH);
   if (stored === null) return false;
@@ -102,6 +116,7 @@ export async function reapplyCodexSettings(
   await writeCodexFiles(
     io,
     options.profileEnabled === false ? { ...settings, enabled: false } : settings,
+    options.proxyBaseUrl,
   );
   return true;
 }
