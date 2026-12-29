@@ -10,6 +10,13 @@
  *
  * `lettuce.json` doubles as the shim's switch: absent, unreadable or
  * `enabled: false` and the shim refuses to run (docker/codex/shim-core.mjs).
+ *
+ * Two ways to run (`mode`):
+ * - `endpoint`: an OpenAI-compatible URL, a model and an optional key, rendered
+ *   into the `lettuce` provider.
+ * - `subscription`: the user's ChatGPT plan. The login never reaches these files:
+ *   the `lettuce_chatgpt` provider points at the BFF's own proxy with a
+ *   placeholder, and the proxy adds the login (`chatgpt/proxy.ts`).
  */
 
 /** On the letta-home bind mount (`CODEX_HOME` in docker/compose.yml). */
@@ -31,11 +38,19 @@ export const LETTA_PROVIDERS_PATH = "/data/local-backend/providers/auth.json";
 export const REASONING_EFFORTS = ["minimal", "low", "medium", "high"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
+export const CODEX_AUTH_MODES = ["endpoint", "subscription"] as const;
+export type CodexAuthMode = (typeof CODEX_AUTH_MODES)[number];
+
 export interface CodexSettings {
   enabled: boolean;
+  /** Absent in files saved before subscription mode existed: `endpoint`. */
+  mode: CodexAuthMode;
   /** OpenAI-compatible base URL serving the Responses API, e.g. `http://host:8080/v1`. */
   baseUrl: string;
+  /** Endpoint mode's model id, as the endpoint names it. */
   model: string;
+  /** Subscription mode's model; "" = Codex's default. */
+  subscriptionModel: string;
   /** Bearer token for `baseUrl`. Never sent back to a browser. */
   apiKey: string | null;
   reasoningEffort: ReasoningEffort | null;
@@ -49,8 +64,10 @@ export type PublicCodexSettings = Omit<CodexSettings, "apiKey"> & { hasApiKey: b
 
 export const DEFAULT_CODEX_SETTINGS: CodexSettings = {
   enabled: false,
+  mode: "endpoint",
   baseUrl: "",
   model: "",
+  subscriptionModel: "",
   apiKey: null,
   reasoningEffort: null,
   contextWindow: null,
@@ -71,6 +88,10 @@ function effortOf(value: unknown): ReasoningEffort | null {
   return REASONING_EFFORTS.includes(value as ReasoningEffort) ? (value as ReasoningEffort) : null;
 }
 
+function isAuthMode(value: unknown): value is CodexAuthMode {
+  return (CODEX_AUTH_MODES as readonly unknown[]).includes(value);
+}
+
 /** Lenient: a hand-edited or older file still loads, with defaults filling the gaps. */
 export function parseStoredCodexSettings(text: string | null): CodexSettings {
   if (!text) return { ...DEFAULT_CODEX_SETTINGS };
@@ -84,8 +105,10 @@ export function parseStoredCodexSettings(text: string | null): CodexSettings {
   }
   return {
     enabled: raw.enabled === true,
+    mode: isAuthMode(raw.mode) ? raw.mode : "endpoint",
     baseUrl: optionalString(raw.baseUrl) ?? "",
     model: optionalString(raw.model) ?? "",
+    subscriptionModel: optionalString(raw.subscriptionModel) ?? "",
     apiKey: optionalString(raw.apiKey),
     reasoningEffort: effortOf(raw.reasoningEffort),
     contextWindow: optionalPositiveInt(raw.contextWindow),
@@ -113,9 +136,14 @@ function bool(body: Record<string, unknown>, key: string, current: boolean): boo
 /**
  * Apply a browser update onto the stored settings. Absent fields keep their
  * value; `apiKey` in particular is write-only, so leaving it out keeps the
- * saved key and `null` / `""` clears it.
+ * saved key and `null` / `""` clears it. `signedIn` says whether there is a
+ * ChatGPT login to run on, which these settings do not hold.
  */
-export function applyCodexSettingsUpdate(current: CodexSettings, body: unknown): CodexSettings {
+export function applyCodexSettingsUpdate(
+  current: CodexSettings,
+  body: unknown,
+  signedIn = false,
+): CodexSettings {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new InvalidCodexSettingsError("Expected a JSON object");
   }
@@ -131,6 +159,18 @@ export function applyCodexSettingsUpdate(current: CodexSettings, body: unknown):
     ),
   };
 
+  if ("mode" in input) {
+    if (!isAuthMode(input.mode)) {
+      throw new InvalidCodexSettingsError(`mode must be one of ${CODEX_AUTH_MODES.join(", ")}`);
+    }
+    next.mode = input.mode;
+  }
+  if ("subscriptionModel" in input) {
+    if (input.subscriptionModel !== null && typeof input.subscriptionModel !== "string") {
+      throw new InvalidCodexSettingsError("subscriptionModel must be text");
+    }
+    next.subscriptionModel = optionalString(input.subscriptionModel) ?? "";
+  }
   if ("baseUrl" in input) {
     const url = typeof input.baseUrl === "string" ? input.baseUrl.trim().replace(/\/+$/, "") : "";
     if (url && !/^https?:\/\/[^\s/]+/.test(url)) {
@@ -164,7 +204,10 @@ export function applyCodexSettingsUpdate(current: CodexSettings, body: unknown):
     }
   }
 
-  if (next.enabled && (!next.baseUrl || !next.model)) {
+  if (next.enabled && next.mode === "subscription" && !signedIn) {
+    throw new InvalidCodexSettingsError("Sign in to ChatGPT before enabling Codex workers");
+  }
+  if (next.enabled && next.mode === "endpoint" && (!next.baseUrl || !next.model)) {
     throw new InvalidCodexSettingsError(
       "Set an endpoint URL and a model before enabling Codex workers",
     );
@@ -182,28 +225,55 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
-/** Codex's own config. Regenerated on every save and every upstream connect. */
-export function renderCodexConfigToml(settings: CodexSettings): string {
+/** The user's own endpoint, as a Codex provider. */
+function endpointProvider(settings: CodexSettings): string[] {
   const lines = [
-    "# Written by lettuce (Settings → Codex). Edits here are overwritten.",
-    `model = ${tomlString(settings.model)}`,
-    `model_provider = "lettuce"`,
-  ];
-  if (settings.reasoningEffort) {
-    lines.push(`model_reasoning_effort = ${tomlString(settings.reasoningEffort)}`);
-  }
-  if (settings.contextWindow) lines.push(`model_context_window = ${settings.contextWindow}`);
-  lines.push(
     "",
     "[model_providers.lettuce]",
     `name = "lettuce"`,
     `base_url = ${tomlString(settings.baseUrl)}`,
     `wire_api = "responses"`,
-  );
+  ];
   if (settings.apiKey) lines.push(`experimental_bearer_token = ${tomlString(settings.apiKey)}`);
   if (settings.streamIdleTimeoutSeconds) {
     lines.push(`stream_idle_timeout_ms = ${settings.streamIdleTimeoutSeconds * 1000}`);
   }
+  return lines;
+}
+
+/** Stands in for the login in `config.toml`; the proxy drops it. */
+export const CODEX_PROXY_PLACEHOLDER = "lettuce-proxy-adds-the-login";
+
+/**
+ * Codex's own config. Regenerated on every save and every upstream connect.
+ *
+ * Subscription mode leaves the context window out: it is set for a local model,
+ * and Codex knows OpenAI's. A saved endpoint keeps its provider block there,
+ * because a thread remembers its provider and refuses to resume without it.
+ */
+export function renderCodexConfigToml(settings: CodexSettings, proxyBaseUrl = ""): string {
+  const subscription = settings.mode === "subscription";
+  const model = subscription ? settings.subscriptionModel : settings.model;
+  const lines = ["# Written by lettuce (Settings → Codex). Edits here are overwritten."];
+  if (model || !subscription) lines.push(`model = ${tomlString(model)}`);
+  lines.push(`model_provider = "${subscription ? "lettuce_chatgpt" : "lettuce"}"`);
+  if (settings.reasoningEffort) {
+    lines.push(`model_reasoning_effort = ${tomlString(settings.reasoningEffort)}`);
+  }
+  if (settings.contextWindow && !subscription) {
+    lines.push(`model_context_window = ${settings.contextWindow}`);
+  }
+  if (subscription) {
+    lines.push(
+      "",
+      "[model_providers.lettuce_chatgpt]",
+      `name = "ChatGPT via lettuce"`,
+      `base_url = ${tomlString(proxyBaseUrl)}`,
+      `wire_api = "responses"`,
+      `experimental_bearer_token = ${tomlString(CODEX_PROXY_PLACEHOLDER)}`,
+    );
+  }
+  if (!subscription || settings.baseUrl) lines.push(...endpointProvider(settings));
   return `${lines.join("\n")}\n`;
 }
 

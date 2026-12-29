@@ -3616,8 +3616,8 @@ try {
     // a stack without one has no cell to open — the same guard the Remote Pi block
     // below uses. Without it this hung for 30s on the click instead of skipping.
     for (const [token, word, switchRow] of [
-      ["codex", "Codex", "Allow Codex workers"],
-      ["claude", "Claude", "Allow Claude Code workers"],
+      ["codex", "Codex workers", "Allow Codex workers"],
+      ["claude", "Claude Code workers", "Allow Claude Code workers"],
     ] as const) {
       if (!featureOn(desktopFeatures, token)) continue;
       await openSection(word);

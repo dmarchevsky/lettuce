@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.69.0-letta_0.34.127] - 2026-12-29
+
+### Added
+- **Run Codex workers on your ChatGPT subscription.** Settings → Codex workers can now sign in to ChatGPT with a one-time code instead of needing an endpoint. The login stays on the server, where agents cannot read it; existing endpoint setups are unchanged.
+
 ## [v0.68.3-letta_0.34.127] - 2026-12-29
 
 ### Fixed

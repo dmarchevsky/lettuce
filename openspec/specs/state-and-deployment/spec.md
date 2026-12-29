@@ -57,7 +57,8 @@ not read or edit cannot live there.
 #### Scenario: Losing each volume costs a known, recoverable thing
 
 - **WHEN** a named volume is deleted
-- **THEN** losing `bff-auth` means the first visitor sets a new sign-in password; losing
+- **THEN** losing `bff-auth` means the first visitor sets a new sign-in password and re-does the
+  Codex workers' ChatGPT sign-in; losing
   `google-policy` / `google-creds` means reconnecting Google from Settings; and losing `bff-data` means
   re-subscribing push, re-picking pins and archives, re-uploading avatar faces, re-entering the image
   generation key, the http/sse MCP tokens and the remote-Pi profiles and their captured run output —
