@@ -3,8 +3,8 @@
  * Installed as `/usr/local/bin/codex` in the app-server image; the real CLI
  * lives under /opt/codex.
  *
- * letta-code starts Codex subagent workers as `codex app-server --stdio` and
- * sends a sandbox policy on every turn. It used to ask for `workspaceWrite`,
+ * letta-code starts Codex subagent workers as `codex app-server` (`--stdio`
+ * was dropped in 0.34.127, #6520) and sends a sandbox policy on every turn. It used to ask for `workspaceWrite`,
  * which Codex builds with bubblewrap — needing user namespaces and mounts that
  * Docker's default seccomp and AppArmor profiles deny, and relaxing those
  * profiles is the trade-off this stack already rejected (AGENTS.md, sandbox
