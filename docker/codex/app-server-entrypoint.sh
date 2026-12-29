@@ -82,7 +82,9 @@ for marker in "$QUEUE_DIR"/*.req; do
   fi
   if [ ! -e "$target" ]; then
     log "conversation $name is already gone — marker drained, receipt left"
-    mv "$marker" "$QUEUE_DIR/$name.done"
+    # A receipt that cannot be written is not a reason to end the app-server: the removal is
+    # done either way, and a marker left here just reads "already gone" again next start.
+    mv "$marker" "$QUEUE_DIR/$name.done" || log "could not rename the marker for $name to a receipt — left in place"
     continue
   fi
   real="$(realpath "$target")"
@@ -107,7 +109,9 @@ for marker in "$QUEUE_DIR"/*.req; do
   # attribute, a read-only remount after an FS error, or a mount point inside the directory all
   # read like this. The marker stays queued and the next start tries again.
   if rm -rf "$real"; then
-    mv "$marker" "$QUEUE_DIR/$name.done"
+    # The transcript is gone no matter what the rename does; a failed receipt only means the
+    # next start sees "already gone" and drains the marker then.
+    mv "$marker" "$QUEUE_DIR/$name.done" || log "could not rename the marker for $name to a receipt — left in place"
     log "removed conversation $name (receipt written)"
   else
     log "could not remove $real — left in place, will try again at the next start"

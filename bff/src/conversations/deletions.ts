@@ -118,23 +118,26 @@ export class ConversationDeletions {
     } catch {
       // Nothing readable yet: nothing is deleted, which is the safe direction.
     }
-    let retiredAtBoot = false;
-    for (const id of [...this.records.keys()]) {
+    let bootRetire: string[] = [];
+    for (const id of this.records.keys()) {
       if (this.markerExists(id)) continue;
       if (this.receiptExists(id)) {
         // The start-up step proved this removal finished. Retire the record — the id is back
         // in circulation and a stale record would hide whoever wears it next.
         this.records.delete(id);
-        this.removeQuietly(this.receiptPath(id));
-        retiredAtBoot = true;
+        bootRetire.push(id);
         continue;
       }
       // A record with neither marker nor receipt never reached the queue: the ask died between
       // its two writes. Requeue it so the next start finishes what the last one interrupted.
       this.writeMarker(id);
     }
-    if (retiredAtBoot) this.persist();
-    this.sweepReceipts();
+    // Consume the receipts only once the retirement is on disk: a crash between the two would
+    // otherwise leave a record with neither marker nor receipt — the requeue this retires beats.
+    if (bootRetire.length > 0 && this.persist()) {
+      for (const id of bootRetire) this.removeQuietly(this.receiptPath(id));
+    }
+    this.sweepQueue();
   }
 
   ids(): string[] {
@@ -306,33 +309,42 @@ export class ConversationDeletions {
       .filter(([id, record]) => keep(id, record))
       .map(([id]) => id);
     if (retired.length === 0) return retired;
-    for (const id of retired) {
-      this.records.delete(id);
-      this.removeQuietly(this.receiptPath(id));
+    for (const id of retired) this.records.delete(id);
+    // The record must leave the record file before its receipt does, or a crash between the
+    // two re-arms the interrupted-ask requeue that would erase the recycled id's new owner.
+    const saved = this.persist();
+    if (saved) {
+      for (const id of retired) this.removeQuietly(this.receiptPath(id));
     }
-    this.persist();
     return retired;
   }
 
   /**
-   * Clear receipts no record still needs. `retireIfGone` can retire on the no-marker proof and
-   * boot-order races can drain a marker before this process starts, so a receipt can outlive its
-   * record; left in place it would retire a *new* record for the recycled id without the new
-   * removal ever running. A name that decodes to no conversation id is a bug a person should
-   * see, same rule as the start-up step's, and stays.
+   * Clear leftover queue files no record still needs — receipts and markers alike.
+   *
+   * A receipt can outlive its record: boot-order races, or retirement on the no-marker proof.
+   * Left in place it would retire a NEW record for the recycled id without the new removal ever
+   * running. A marker can outlive its record only through #268's own damage on a build that
+   * predates receipts — `request()` writes the record before the marker and rolls it back on
+   * failure — and such a marker is primed to erase a live conversation at the next start, so it
+   * goes too. A name that decodes to no conversation id is a bug a person should see, same rule
+   * as the start-up step's, and stays.
    */
-  private sweepReceipts(): void {
+  private sweepQueue(): void {
     let names: string[];
     try {
-      names = readdirSync(this.deps.queueDir).filter((n) => n.endsWith(".done"));
+      names = readdirSync(this.deps.queueDir).filter(
+        (n) => n.endsWith(".done") || n.endsWith(".req"),
+      );
     } catch {
       return;
     }
     for (const name of names) {
-      const id = decodeConversationId(name.slice(0, -".done".length));
+      const isReceipt = name.endsWith(".done");
+      const id = decodeConversationId(name.slice(0, isReceipt ? -".done".length : -".req".length));
       if (id === null || this.records.has(id)) continue;
       this.removeQuietly(join(this.deps.queueDir, name));
-      this.deps.log(`dropped a leftover removal receipt for ${id}`);
+      this.deps.log(`dropped a leftover removal ${isReceipt ? "receipt" : "marker"} for ${id}`);
     }
   }
 
@@ -366,15 +378,17 @@ export class ConversationDeletions {
     }
   }
 
-  private persist(): void {
+  private persist(): boolean {
     const body = JSON.stringify(Object.fromEntries(this.records), null, 2);
     const temp = `${this.deps.recordFile}.tmp`;
     try {
       mkdirSync(this.deps.recordFile.replace(/\/[^/]*$/, ""), { recursive: true });
       writeFileSync(temp, body);
       renameSync(temp, this.deps.recordFile);
+      return true;
     } catch (error) {
       this.deps.log(`could not save the deleted-conversation list: ${String(error)}`);
+      return false;
     }
   }
 }

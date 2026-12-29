@@ -244,15 +244,31 @@ describe("a completion receipt retires the record", () => {
     const { queue, make } = setup();
     // A receipt can outlive its record — boot-order races, or retirement on the no-marker
     // proof. Left in place it would retire a NEW record for the recycled id without the new
-    // removal ever running.
+    // removal ever running. The same holds for a marker orphaned by #268's damage on a build
+    // that predates receipts: it is primed to erase a live conversation at the next start.
     drainMarker(queue, "local-conv-2");
+    writeFileSync(markerPath(queue, "local-conv-10"), "");
     writeFileSync(join(queue, "not-a-conversation-id.done"), "");
     const afterRestart = make();
     expect(afterRestart.ids()).toEqual([]);
     expect(existsSync(receiptPath(queue, "local-conv-2"))).toBe(false);
+    expect(existsSync(markerPath(queue, "local-conv-10"))).toBe(false);
     // A name that decodes to no conversation is left for a person to see, like the entrypoint's.
     expect(existsSync(join(queue, "not-a-conversation-id.done"))).toBe(true);
     rmSync(join(queue, "not-a-conversation-id.done"));
+  });
+
+  test("a reused id clears the receipt a boot race left behind", () => {
+    // The app-server may drain its queue while this BFF process is already running and still
+    // holding the record. A receipt surviving the reuse would retire a future record for the
+    // recycled id before its own removal ever ran.
+    const { queue, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    drainMarker(queue, "local-conv-2"); // drained while the BFF stayed up
+    expect(deletions.retireIfReused("local-conv-2")).toBe(true);
+    expect(deletions.ids()).toEqual([]);
+    expect(markers(queue)).toEqual([]);
+    expect(existsSync(receiptPath(queue, "local-conv-2"))).toBe(false);
   });
 });
 
