@@ -45,7 +45,7 @@ Settings switch decides whether they run.
 
 | | Codex | Claude Code |
 |---|---|---|
-| Spawn | `codex app-server` (`codex-app-server-transport.ts`; #6520 dropped `--stdio` in 0.34.127) | `claude --print --input-format stream-json --output-format stream-json …`, prompt on stdin (`claude-stream-session.ts`) |
+| Spawn | `codex app-server` (`codex-app-server-transport.ts`; #6520 dropped `--stdio` in 0.34.126) | `claude --print --input-format stream-json --output-format stream-json …`, prompt on stdin (`claude-stream-session.ts`) |
 | Shim | `docker/codex/codex-shim.mjs` — rewrites `sandboxPolicy` | `docker/codex/claude-shim.mjs` — env injection and the switch only; argv/stdin verbatim |
 | Config dir | `CODEX_HOME=/root/.letta/codex` (persisted: threads survive recreates and `SendAgentMessage` can resume) | `CLAUDE_CONFIG_DIR=/root/.letta/claude` |
 | BFF config | `bff/src/codex/` renders `config.toml` (provider `lettuce`, `wire_api = "responses"` — the endpoint must serve `/v1/responses`, as llama.cpp does) and `auth.json` on every save and connect; the key never reaches a browser | `bff/src/claude/`; no config file, the shim injects env (`claude-shim-core.mjs` `buildEnv`) |
@@ -61,7 +61,7 @@ every other byte. Originally upstream's `workspaceWrite` needed bubblewrap, whic
 refuse; since 0.34.14 upstream asks for `dangerFullAccess`, and the rewrite keeps the policy ours. Since 0.34.44
 the spawn may lead with `-c key=value` overrides (Cloud tracing only), so the shim finds its subcommand at the
 first **non-option** argument (`isAppServerInvocation`) — otherwise the rewrite silently stops.
-0.34.127 (#6520) also dropped `--stdio` from the spawn argv (in `codex-app-server-transport.ts` and
+0.34.126 (#6520) also dropped `--stdio` from the spawn argv (in `codex-app-server-transport.ts` and
 `external-coding-agent.ts` alike); recognition keys on the subcommand, so the rewrite follows —
 regression-tested in `docker/codex/shim-core.test.ts`. Spike detail:
 docs/upstream-notes.md#codex-spike-findings-2026-09-27-codex-01571-measured-in-the-container.

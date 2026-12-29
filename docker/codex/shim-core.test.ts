@@ -100,7 +100,7 @@ describe("settings", () => {
   });
 
   test("the plain app-server argv is still an app-server invocation", () => {
-    // 0.34.127 (#6520) dropped `--stdio` from the spawn argv in both upstream
+    // 0.34.126 (#6520) dropped `--stdio` from the spawn argv in both upstream
     // call sites (`codex-app-server-transport.ts`, `external-coding-agent.ts`);
     // the rewrite must keep following the spawn or a turn carries upstream's policy.
     expect(shim.isAppServerInvocation(["app-server"])).toBe(true);
