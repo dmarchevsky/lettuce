@@ -12,8 +12,7 @@ what survives, where it sits, and how to prove the code you merged is the code b
 
 ## Where it lives
 
-Unchanged by this change: the six version sites and the sync script are where they were
-(`docker/compose.yml`, the three `package.json` files, `docs/CONFIGURATION.md`, `scripts/sync-upstream.sh`).
+`scripts/check-version-pin.ts` asserts the six pin sites; `scripts/sync-upstream.sh` moves them and the reference checkout; `docker/compose.yml` names the app-server and channel-gateway images; `bff/src/status.ts` serves the live-handshake component list behind Settings → About.
 
 ## Upstream boundary
 
@@ -397,23 +396,23 @@ deny rules come only from per-agent tool access and mode, and no policy file is 
 - **WHEN** the flow's review instance is deployed after the sync
 - **THEN** none of `/root/.letta/command-policy.json`, `/root/.letta/file-policy.json`, `/root/.letta/policy/command-policy.json` or `/root/.letta/policy/file-policy.json` exists inside the app-server container, so the new matcher has only the stack's own deny rules to match against
 
-### Requirement: The 0.34.121 pin reaches every artifact the flow builds
+### Requirement: The 0.34.127 pin reaches every artifact the flow builds
 
-The synced letta-code release v0.34.121 SHALL be the release every artifact the flow builds runs:
+The synced letta-code release v0.34.127 SHALL be the release every artifact the flow builds runs:
 `bun run check-version-pin` exits 0 with all six sites naming it, the review instance's app-server
 package reports it in its own `version` field, the worktree typechecks against the new package, and
 Settings → About shows it.
 
-#### Scenario: The sites agree on 0.34.121
+#### Scenario: The sites agree on 0.34.127
 
 - **WHEN** `bun run check-version-pin` runs in the worktree after the sync
-- **THEN** it exits 0 and every tracked site names 0.34.121
+- **THEN** it exits 0 and every tracked site names 0.34.127
 
 #### Scenario: The instance container runs the synced package
 
 - **WHEN** the flow's review instance is deployed after the sync
 - **THEN** `/usr/local/lib/node_modules/@letta-ai/letta-code/package.json` inside the app-server
-  container carries `0.34.121` as its `version` field value
+  container carries `0.34.127` as its `version` field value
 
 #### Scenario: The worktree types against the new package
 
@@ -423,4 +422,4 @@ Settings → About shows it.
 #### Scenario: About shows the synced release
 
 - **WHEN** the operator opens Settings → About on the review instance
-- **THEN** the letta-code component line reads 0.34.121
+- **THEN** the letta-code component line reads 0.34.127
