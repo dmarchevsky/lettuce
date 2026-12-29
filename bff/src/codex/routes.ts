@@ -1,9 +1,10 @@
 /**
  * Settings → Codex and the run viewer. The files themselves are explained in
- * `service.ts`; these four routes gate them by the `codex` compose-profile token
+ * `service.ts`; the settings and run routes gate them by the `codex` compose-profile token
  * and by a live app-server, because the io goes through the app-server file
  * channel. `index.ts` registers them where they used to sit, so middleware order
- * is unchanged.
+ * is unchanged. The ChatGPT sign-in routes touch no app-server file, so they need
+ * only the token.
  * The session check is not here on purpose: `index.ts` gates every `/api/*` route
  * with `requireSession` before registering these.
  * */
@@ -12,6 +13,8 @@ import type { Hono } from "hono";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import { parseAgentScope } from "../runs/attribution.ts";
+import type { ChatGptLogin } from "./chatgpt/login.ts";
+import type { ProxySwitch } from "./chatgpt/switch.ts";
 import { isCodexThreadId } from "./rollout.ts";
 import {
   type CodexFileIo,
@@ -21,7 +24,13 @@ import {
   saveCodexSettings,
   suggestedCodexBaseUrl,
 } from "./service.ts";
-import { InvalidCodexSettingsError, toPublicCodexSettings } from "./settings.ts";
+import {
+  type CodexSettings,
+  InvalidCodexSettingsError,
+  toPublicCodexSettings,
+} from "./settings.ts";
+
+const PROFILE_OFF = "Codex workers are off: COMPOSE_PROFILES";
 
 export interface CodexRouteDeps {
   /** The one upstream connection: the file channel dies with it. */
@@ -29,21 +38,32 @@ export interface CodexRouteDeps {
   /** The `codex` compose-profile token — nothing to configure without the CLI. */
   codexEnabled: boolean;
   io: CodexFileIo;
+  /** The login subscription mode runs on (`chatgpt/login.ts`). */
+  login: Pick<ChatGptLogin, "status" | "ready" | "start" | "cancel" | "signOut">;
+  /** Where subscription mode points Codex (`chatgpt/proxy.ts`). */
+  proxyBaseUrl: string;
+  /** What the proxy obeys, out of agents' reach (`chatgpt/switch.ts`). */
+  proxySwitch: ProxySwitch;
 }
+
+const spendsPlan = (s: CodexSettings) => s.enabled && s.mode === "subscription";
 
 export function registerCodexRoutes<Env extends RouteEnv>(
   app: Hono<Env>,
   deps: CodexRouteDeps,
 ): void {
-  const { isReady, codexEnabled, io } = deps;
+  const { isReady, codexEnabled, io, login, proxyBaseUrl, proxySwitch } = deps;
 
   app.get("/api/codex/settings", async (c) => {
     if (!isReady()) return c.text("App-server is not connected", 503);
     try {
-      const [settings, suggestedBaseUrl] = await Promise.all([
+      const [settings, suggestedBaseUrl, proxyOn] = await Promise.all([
         loadCodexSettings(io),
         suggestedCodexBaseUrl(io),
+        proxySwitch.isOn(),
       ]);
+      // The file can say more than the proxy allows (an agent can edit it): show what holds.
+      if (spendsPlan(settings) && !proxyOn) settings.enabled = false;
       return c.json({ settings: toPublicCodexSettings(settings), suggestedBaseUrl });
     } catch (error) {
       return c.text(errorMessage(error), 502);
@@ -53,16 +73,51 @@ export function registerCodexRoutes<Env extends RouteEnv>(
   app.put("/api/codex/settings", async (c) => {
     // Gated by the `codex` profile token: nothing to configure without the CLI,
     // and the connect-time reapply has already forced the stored switch off.
-    if (!codexEnabled) return c.text("Codex workers are off: COMPOSE_PROFILES", 404);
+    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
     if (!isReady()) return c.text("App-server is not connected", 503);
     const body = await c.req.json().catch(() => null);
     try {
-      const saved = await saveCodexSettings(io, body);
+      const saved = await saveCodexSettings(io, body, {
+        signedIn: await login.ready(),
+        proxyBaseUrl,
+        // Shut before the files change, so a write that fails cannot leave it open.
+        beforeWrite: async (next) => {
+          if (!spendsPlan(next)) await proxySwitch.set(false);
+        },
+      });
+      if (spendsPlan(saved)) await proxySwitch.set(true);
       return c.json({ settings: toPublicCodexSettings(saved) });
     } catch (error) {
       if (error instanceof InvalidCodexSettingsError) return c.text(error.message, 400);
       return c.text(errorMessage(error), 502);
     }
+  });
+
+  // Sign-in for subscription mode. No answer here ever carries a token.
+  app.get("/api/codex/chatgpt", async (c) => {
+    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    return c.json(await login.status());
+  });
+
+  app.post("/api/codex/chatgpt/login", async (c) => {
+    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    try {
+      return c.json(await login.start());
+    } catch (error) {
+      return c.text(errorMessage(error), 502);
+    }
+  });
+
+  app.delete("/api/codex/chatgpt/login", async (c) => {
+    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    login.cancel();
+    return c.json(await login.status());
+  });
+
+  app.delete("/api/codex/chatgpt", async (c) => {
+    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
+    await login.signOut();
+    return c.json(await login.status());
   });
 
   app.get("/api/codex/runs", async (c) => {

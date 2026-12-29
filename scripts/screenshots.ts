@@ -135,6 +135,11 @@ const SHOTS = [
     optIn: true,
   },
   {
+    name: "settings-codex",
+    label: "Settings, opened on Codex workers (opt-in)",
+    optIn: true,
+  },
+  {
     name: "settings-about",
     label: "Settings, opened on About with an update available (opt-in)",
     optIn: true,
@@ -1609,8 +1614,10 @@ async function builtinHttp(request: Request): Promise<Response> {
     return json({
       settings: {
         enabled: false,
+        mode: "endpoint",
         baseUrl: "http://host.docker.internal:8080/v1",
         model: "gpt-5-codex",
+        subscriptionModel: "",
         hasApiKey: false,
         reasoningEffort: null,
         contextWindow: null,
@@ -1619,6 +1626,7 @@ async function builtinHttp(request: Request): Promise<Response> {
       suggestedBaseUrl: "http://host.docker.internal:8080/v1",
     });
   }
+  if (pathname === "/api/codex/chatgpt") return json({ state: "signed_out", error: null });
   if (pathname.startsWith("/api/codex/runs")) {
     // `runs` must be an array: CodexRunsList calls `.some()` on it directly,
     // so an absent field takes down the whole React tree, not just this panel.
@@ -2060,6 +2068,7 @@ try {
   if (render.has("settings-telegram")) await settingsShot("settings-telegram", "telegram");
   if (render.has("settings-slack")) await settingsShot("settings-slack", "slack");
   if (render.has("settings-images")) await settingsShot("settings-images", "images");
+  if (render.has("settings-codex")) await settingsShot("settings-codex", "codex");
   if (render.has("settings-about")) await settingsShot("settings-about", "about");
 } finally {
   await browser.close();

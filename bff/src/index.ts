@@ -66,6 +66,9 @@ import { GoogleSignIn, registerGoogleSignInRoutes } from "./auth/signin-google.t
 import { registerChannelRoutes } from "./channels/routes.ts";
 import { registerClaudeRoutes } from "./claude/routes.ts";
 import { type ClaudeFileIo, reapplyClaudeSettings } from "./claude/service.ts";
+import { ChatGptLogin, createLoginFileIo } from "./codex/chatgpt/login.ts";
+import { CodexProxy, codexProxyBaseUrl } from "./codex/chatgpt/proxy.ts";
+import { createProxySwitch } from "./codex/chatgpt/switch.ts";
 import { AGENT_POLICY_MOD_PATH, renderAgentPolicyMod } from "./codex/policy-mod.ts";
 import { registerCodexRoutes } from "./codex/routes.ts";
 import { type CodexFileIo, reapplyCodexSettings } from "./codex/service.ts";
@@ -463,7 +466,10 @@ const upstream = new UpstreamConnection({
         .catch((error) => log(`Google: could not re-render config: ${errorMessage(error)}`))
         .then(() => resyncMods("connected", { refreshCatalog: true, refreshProviders: true }))
         .catch(() => {});
-      void reapplyCodexSettings(codexIo, { profileEnabled: config.features.codex })
+      void reapplyCodexSettings(codexIo, {
+        profileEnabled: config.features.codex,
+        proxyBaseUrl: codexProxyBaseUrl(config.port),
+      })
         .then((applied) => applied && log("Codex: re-rendered config from saved settings"))
         .catch((error) => log(`Codex: could not re-render config: ${errorMessage(error)}`));
       void reapplyClaudeSettings(claudeIo, { profileEnabled: config.features.claude })
@@ -1952,10 +1958,23 @@ app.get("/api/skills/content", async (c) => {
 // Settings → Codex, and the run viewer. See `codex/` for what the files are and
 // why the BFF, not the browser, touches them.
 
+// Subscription mode's login and the proxy that spends it. The login is on the
+// `bff-auth` volume because agent shells can read everything under LETTA_STATE_DIR.
+const codexLogin = new ChatGptLogin({ io: createLoginFileIo(config.signinDir), log });
+const codexProxySwitch = createProxySwitch(config.signinDir);
+const codexProxy = new CodexProxy({
+  login: codexLogin,
+  allowed: async () => config.features.codex && (await codexProxySwitch.isOn()),
+  log,
+});
+
 registerCodexRoutes(app, {
   isReady: () => upstream.isReady(),
   codexEnabled: config.features.codex,
   io: codexIo,
+  login: codexLogin,
+  proxyBaseUrl: codexProxyBaseUrl(config.port),
+  proxySwitch: codexProxySwitch,
 });
 
 // Settings → Telegram and Settings → Slack: a channel's account, routes and pairing,
@@ -2708,6 +2727,13 @@ const server = Bun.serve<SocketData>({
       );
     }
 
+    // A subscription-mode Codex worker's model calls (`codex/chatgpt/proxy.ts`).
+    const proxied = await codexProxy.handle(request, {
+      clientAddress: bunServer.requestIP(request)?.address,
+      keepOpen: () => bunServer.timeout(request, 0),
+    });
+    if (proxied) return proxied;
+
     // The web-tools mod's calls: loopback only, before Hono's session layer.
     const internal = await handleInternalTools(
       request,
@@ -2867,7 +2893,15 @@ async function shutdown(signal: string): Promise<void> {
   // cancel the very turns the drain is waiting on (LET-18).
   upstream.requestShutdown();
   await drainActiveTurns({
-    activeScopes: () => (upstream.isReady() ? registry.activeScopes() : []),
+    // A background worker can outlive the turn that started it, and its answers
+    // stream through this process.
+    activeScopes: () => [
+      ...(upstream.isReady() ? registry.activeScopes() : []),
+      ...Array.from({ length: codexProxy.activeWorkers }, (_, i) => ({
+        agent_id: "codex-worker",
+        conversation_id: `worker-${i + 1}`,
+      })),
+    ],
     timeoutMs: config.shutdownDrainTimeoutMs,
     log,
     interrupted,

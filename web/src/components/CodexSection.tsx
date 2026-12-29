@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  type CodexAuthMode,
   type CodexSettings,
   type CodexSettingsUpdate,
   fetchCodexSettings,
@@ -8,13 +9,16 @@ import {
   saveCodexSettings,
 } from "../lib/codex.ts";
 import { SAVED_NEXT_WORKER } from "../lib/save-result.ts";
+import { CodexSignIn } from "./CodexSignIn.tsx";
 import { ToggleRow } from "./MenuRow.tsx";
 import { toast } from "./Toast.tsx";
 
 interface Draft {
   enabled: boolean;
+  mode: CodexAuthMode;
   baseUrl: string;
   model: string;
+  subscriptionModel: string;
   reasoningEffort: ReasoningEffort | "";
   contextWindow: string;
   streamIdleTimeoutSeconds: string;
@@ -40,8 +44,10 @@ function storedBaseUrl(settings: CodexSettings, suggestedBaseUrl: string | null)
 function draftOf(settings: CodexSettings, suggestedBaseUrl: string | null): Draft {
   return {
     enabled: settings.enabled,
+    mode: settings.mode,
     baseUrl: storedBaseUrl(settings, suggestedBaseUrl),
     model: settings.model,
+    subscriptionModel: settings.subscriptionModel,
     reasoningEffort: settings.reasoningEffort ?? "",
     contextWindow: intText(settings.contextWindow),
     streamIdleTimeoutSeconds: intText(settings.streamIdleTimeoutSeconds),
@@ -53,19 +59,48 @@ function draftOf(settings: CodexSettings, suggestedBaseUrl: string | null): Draf
 /**
  * Whether the draft differs from what is stored — Save is dead until it does,
  * the `PiSection` shape: one record, one Save, so an endpoint typed but a model
- * left wrong is one half-configured worker we refuse to write.
+ * left wrong is one half-configured worker we refuse to write. It mirrors what
+ * `save` sends: a value typed for the mode that is then switched away from is
+ * neither asked about nor saved.
  */
 function isDirty(draft: Draft, settings: CodexSettings, suggestedBaseUrl: string | null): boolean {
-  return (
+  if (
     draft.enabled !== settings.enabled ||
+    draft.mode !== settings.mode ||
+    draft.reasoningEffort !== (settings.reasoningEffort ?? "")
+  ) {
+    return true;
+  }
+  if (draft.mode === "subscription") {
+    return draft.subscriptionModel.trim() !== settings.subscriptionModel;
+  }
+  return (
     draft.baseUrl.trim() !== storedBaseUrl(settings, suggestedBaseUrl) ||
     draft.model.trim() !== settings.model ||
     draft.apiKey.trim() !== "" ||
     draft.clearApiKey ||
-    draft.reasoningEffort !== (settings.reasoningEffort ?? "") ||
     draft.contextWindow.trim() !== intText(settings.contextWindow) ||
     draft.streamIdleTimeoutSeconds.trim() !== intText(settings.streamIdleTimeoutSeconds)
   );
+}
+
+/** What saving does to workers that already exist, when it does more than start the next one differently. */
+function switchNote(draft: Draft, settings: CodexSettings): string | null {
+  const leaving = draft.mode !== settings.mode;
+  if (settings.mode === "subscription") {
+    const stops = settings.enabled && (leaving || !draft.enabled);
+    return (
+      [
+        stops ? "Saving stops workers that are running on the subscription." : null,
+        leaving ? "Its earlier workers can be continued only after you switch back." : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || null
+    );
+  }
+  return leaving && settings.contextWindow !== null
+    ? "Earlier workers can still be continued on the endpoint, but without your context window setting: a long one may no longer fit the model."
+    : null;
 }
 
 function optionalInt(value: string): number | null {
@@ -74,8 +109,8 @@ function optionalInt(value: string): number | null {
 }
 
 /**
- * Settings → Codex: the endpoint and model Codex subagent workers run
- * against, and the switch that allows them at all. Saved server-side into
+ * Settings → Codex: what Codex subagent workers run on — the user's ChatGPT plan
+ * or an endpoint and model — and the switch that allows them at all. Saved server-side into
  * Codex's own config (see bff/src/codex/settings.ts); applies to the next
  * worker started, no restart needed.
  */
@@ -107,20 +142,27 @@ export function CodexSection() {
     if (!draft) return;
     const update: CodexSettingsUpdate = {
       enabled: draft.enabled,
-      baseUrl: draft.baseUrl,
-      model: draft.model,
+      mode: draft.mode,
       reasoningEffort: draft.reasoningEffort || null,
-      contextWindow: optionalInt(draft.contextWindow),
-      streamIdleTimeoutSeconds: optionalInt(draft.streamIdleTimeoutSeconds),
     };
-    if (draft.clearApiKey) update.apiKey = "";
-    else if (draft.apiKey.trim()) update.apiKey = draft.apiKey.trim();
+    if (draft.mode === "subscription") {
+      update.subscriptionModel = draft.subscriptionModel;
+    } else {
+      update.baseUrl = draft.baseUrl;
+      update.model = draft.model;
+      update.contextWindow = optionalInt(draft.contextWindow);
+      update.streamIdleTimeoutSeconds = optionalInt(draft.streamIdleTimeoutSeconds);
+      if (draft.clearApiKey) update.apiKey = "";
+      else if (draft.apiKey.trim()) update.apiKey = draft.apiKey.trim();
+    }
     setSaving(true);
     try {
       const saved = await saveCodexSettings(update);
       setSettings(saved);
-      setSuggestedBaseUrl(null);
-      setDraft(draftOf(saved, null));
+      // An endpoint save settles the address; a subscription save did not touch it.
+      const suggestion = draft.mode === "endpoint" ? null : suggestedBaseUrl;
+      setSuggestedBaseUrl(suggestion);
+      setDraft(draftOf(saved, suggestion));
       toast(SAVED_NEXT_WORKER);
     } catch (error) {
       toast(
@@ -153,6 +195,8 @@ export function CodexSection() {
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const dirty = isDirty(draft, settings, suggestedBaseUrl);
+  const note = switchNote(draft, settings);
+  const onEndpoint = draft.mode === "endpoint";
 
   return (
     <>
@@ -173,53 +217,101 @@ export function CodexSection() {
       </section>
 
       <section className="pane-section">
-        <p className="pane-section-title">Endpoint</p>
-        <p className="section-copy">The endpoint must serve the OpenAI Responses API.</p>
+        <p className="pane-section-title">Where it runs</p>
+        <p className="section-copy">
+          It runs on your ChatGPT plan, or on any endpoint that serves the OpenAI Responses API.
+        </p>
         <div className="pad-x">
           <label className="field">
-            Endpoint URL
-            <input
-              value={draft.baseUrl}
-              placeholder="http://host:8080/v1"
-              autoComplete="off"
-              onChange={(event) => set({ baseUrl: event.target.value })}
-            />
+            Run on
+            <select
+              value={draft.mode}
+              onChange={(event) => set({ mode: event.target.value as CodexAuthMode })}
+            >
+              <option value="subscription">ChatGPT subscription</option>
+              <option value="endpoint">OpenAI-compatible endpoint</option>
+            </select>
           </label>
-
-          <label className="field">
-            Model
-            <input
-              value={draft.model}
-              placeholder="Model id as the endpoint names it"
-              autoComplete="off"
-              onChange={(event) => set({ model: event.target.value })}
-            />
-          </label>
-
-          <label className="field">
-            API key
-            <input
-              type="password"
-              value={draft.apiKey}
-              disabled={draft.clearApiKey}
-              placeholder={settings.hasApiKey ? "Saved — type to replace" : "None (optional)"}
-              autoComplete="off"
-              onChange={(event) => set({ apiKey: event.target.value })}
-            />
-          </label>
-          {settings.hasApiKey ? (
-            <ToggleRow
-              title="Remove the saved key"
-              checked={draft.clearApiKey}
-              onChange={(clearApiKey) => set({ clearApiKey, apiKey: "" })}
-            />
-          ) : null}
+          {onEndpoint ? null : (
+            <>
+              <CodexSignIn />
+              <p className="section-copy">
+                Workers count against your plan&apos;s usage limits, shared with your own ChatGPT
+                and Codex use.
+              </p>
+              <p className="section-copy">
+                The sign-in stays on the server, where agents cannot read it. Any agent shell can
+                still send requests through it while workers are allowed.
+              </p>
+            </>
+          )}
         </div>
       </section>
+
+      {onEndpoint ? (
+        <section className="pane-section">
+          <p className="pane-section-title">Endpoint</p>
+          <div className="pad-x">
+            <label className="field">
+              Endpoint URL
+              <input
+                value={draft.baseUrl}
+                placeholder="http://host:8080/v1"
+                autoComplete="off"
+                onChange={(event) => set({ baseUrl: event.target.value })}
+              />
+            </label>
+
+            <label className="field">
+              Model
+              <input
+                value={draft.model}
+                placeholder="Model id as the endpoint names it"
+                autoComplete="off"
+                onChange={(event) => set({ model: event.target.value })}
+              />
+            </label>
+
+            <label className="field">
+              API key
+              <input
+                type="password"
+                value={draft.apiKey}
+                disabled={draft.clearApiKey}
+                placeholder={settings.hasApiKey ? "Saved — type to replace" : "None (optional)"}
+                autoComplete="off"
+                onChange={(event) => set({ apiKey: event.target.value })}
+              />
+            </label>
+            {settings.hasApiKey ? (
+              <ToggleRow
+                title="Remove the saved key"
+                checked={draft.clearApiKey}
+                onChange={(clearApiKey) => set({ clearApiKey, apiKey: "" })}
+              />
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       <section className="pane-section">
         <p className="pane-section-title">Model behaviour</p>
         <div className="pad-x">
+          {onEndpoint ? null : (
+            <label className="field">
+              Model
+              <input
+                value={draft.subscriptionModel}
+                placeholder="Codex's default"
+                autoComplete="off"
+                onChange={(event) => set({ subscriptionModel: event.target.value })}
+              />
+              <span className="field-help">
+                Optional: the full id of a model your plan includes, such as gpt-6-luna.
+              </span>
+            </label>
+          )}
+
           <label className="field">
             Reasoning effort
             <select
@@ -237,39 +329,46 @@ export function CodexSection() {
             </select>
           </label>
 
-          <label className="field">
-            Context window (tokens)
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={draft.contextWindow}
-              placeholder="Codex's guess"
-              onChange={(event) => set({ contextWindow: event.target.value })}
-            />
-            <span className="field-help">
-              Set it for a local model: Codex knows only OpenAI&apos;s, and falls back to a guess.
-            </span>
-          </label>
+          {onEndpoint ? (
+            <>
+              <label className="field">
+                Context window (tokens)
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={draft.contextWindow}
+                  placeholder="Codex's guess"
+                  onChange={(event) => set({ contextWindow: event.target.value })}
+                />
+                <span className="field-help">
+                  Set it for a local model: Codex knows only OpenAI&apos;s, and falls back to a
+                  guess.
+                </span>
+              </label>
 
-          <label className="field">
-            Stream idle timeout (seconds)
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={draft.streamIdleTimeoutSeconds}
-              placeholder="300"
-              onChange={(event) => set({ streamIdleTimeoutSeconds: event.target.value })}
-            />
-            <span className="field-help">
-              How long Codex waits for the next token. Raise it if long prompts are slow to start.
-            </span>
-          </label>
+              <label className="field">
+                Stream idle timeout (seconds)
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={draft.streamIdleTimeoutSeconds}
+                  placeholder="300"
+                  onChange={(event) => set({ streamIdleTimeoutSeconds: event.target.value })}
+                />
+                <span className="field-help">
+                  How long Codex waits for the next token. Raise it if long prompts are slow to
+                  start.
+                </span>
+              </label>
+            </>
+          ) : null}
 
           {/* The whole row is the draft's: nothing differs, so there is nothing to
               offer — a Save that would write what is already stored is a button
               whose press means nothing. */}
+          {note ? <p className="section-copy switch-note">{note}</p> : null}
           {dirty ? (
             <div className="button-row">
               <button
