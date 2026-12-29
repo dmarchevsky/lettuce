@@ -105,7 +105,7 @@ services:
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.358}
     # Tagged by release, not by pins: what is inside is what the tag's commit
     # built, and /opt/lettuce/features plus Settings → About report the CLIs.
-    image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.3-letta_0.34.127}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-app-server:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.69.0-letta_0.34.127}}
     # An init process as PID 1, so exited orphans are reaped. Without it PID 1
     # is `node … letta server`, which waits only on children it spawned: every
     # process an agent shell backgrounds (`&`, nohup, servers) and outlives is
@@ -339,7 +339,7 @@ services:
       # and `bun run build:bff` passes it from the host checkout.
       args:
         GIT_SHA: ${GIT_SHA:-}
-    image: ${LETTA_IMAGE_NS:-}lettuce-bff:${BFF_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.3-letta_0.34.127}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-bff:${BFF_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.69.0-letta_0.34.127}}
     depends_on:
       app-server:
         condition: service_healthy
@@ -416,7 +416,7 @@ services:
       AGENT_APP_PORTS: ${AGENT_APP_PORTS:-3000-3099}
       AGENT_APPS_HOST_PORTS: ${AGENT_APPS_HOST_PORTS:-}
       AGENT_APPS_BIND: ${AGENT_APPS_BIND:-0.0.0.0}
-      # Where the `SIGNIN=password` hash lives. A named volume on purpose: it
+      # Where the `SIGNIN=password` hash and the Codex workers' ChatGPT login live. A named volume on purpose: it
       # must not sit under LETTA_STATE_DIR, which the app-server that runs agent
       # shells mounts read-write as root.
       SIGNIN_DIR: /app/auth
@@ -520,7 +520,9 @@ services:
       # not under LETTA_STATE_DIR: the app-server mounts that tree read-write as
       # uid 0 and agent shells run in it, so a password hash parked there is
       # readable by anything an agent can convince to run a command. Losing it
-      # means the first visitor sets a new password.
+      # means the first visitor sets a new password. The ChatGPT login Codex
+      # workers run on (bff/src/codex/chatgpt/login.ts) is here for the same
+      # reason; losing it means signing in to ChatGPT again.
       - bff-auth:/app/auth
       # Same host directory the app-server mounts read-write at /work, and at
       # the same absolute path inside the container — file-stat.ts stats paths
@@ -674,7 +676,7 @@ services:
       context: searxng
       args:
         SEARXNG_VERSION: ${SEARXNG_VERSION:-2026.12.23-83df62b08}
-    image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.3-letta_0.34.127}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-searxng:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.69.0-letta_0.34.127}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
     restart: unless-stopped
@@ -693,7 +695,7 @@ services:
       context: ddg-mcp
       args:
         DDG_MCP_VERSION: ${DDG_MCP_VERSION:-0.8.0}
-    image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.3-letta_0.34.127}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-ddg-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.69.0-letta_0.34.127}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
       DDG_REGION: ${DDG_REGION:-us-en}
@@ -726,7 +728,7 @@ services:
       context: google-mcp
       args:
         WORKSPACE_MCP_VERSION: ${WORKSPACE_MCP_VERSION:-2.10.0}
-    image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.68.3-letta_0.34.127}}
+    image: ${LETTA_IMAGE_NS:-}lettuce-google-mcp:${STACK_IMAGE_TAG:-${LETTA_IMAGE_TAG:-v0.69.0-letta_0.34.127}}
     environment:
       TZ: ${TZ:-America/Los_Angeles}
     volumes:
@@ -774,7 +776,7 @@ volumes:
   # settings.json, agent workspaces — lives under LETTA_STATE_DIR on the host
   # instead, where it can be inspected and backed up with ordinary tools.
   bff-data:
-  # The sign-in password hash. Small, precious, and deliberately outside the
+  # The sign-in password hash and the Codex workers' ChatGPT login. Small, precious, and deliberately outside the
   # state tree the agent can reach (see the bff service's mounts).
   bff-auth:
   # Settings → Google Workspace: the BFF and google-mcp only (see those services). Losing

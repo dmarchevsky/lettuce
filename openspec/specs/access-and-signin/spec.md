@@ -165,7 +165,8 @@ been chosen.
 - **WHEN** an agent runs a command in the app-server container as root and reads the whole state tree
 - **THEN** the hash is not there — it is on a volume only the BFF mounts — so an offline crack needs a
   volume, not a workspace
-- **AND** losing `bff-auth` costs only that the first visitor sets a new password
+- **AND** losing `bff-auth` costs only that the first visitor sets a new password and re-does the
+  Codex workers' ChatGPT sign-in
 
 #### Scenario: A credential that cannot be read is not "no credential"
 

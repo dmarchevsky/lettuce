@@ -1,6 +1,6 @@
 ---
 name: lettuce-coding-workers
-description: 'lettuce Codex and Claude Code worker mechanics: `Handoff` with `harness: "codex"` / "claude-code", the docker/codex shims on PATH, the sandboxPolicy → externalSandbox rewrite, preflights (`codex --version`, `claude auth status --json`), CODEX_HOME / CLAUDE_CONFIG_DIR config, Claude subscription vs endpoint auth, rollout and transcript files behind /api/codex/runs and /api/claude/runs, codex_<thread>/claude_<session> ids, worker cwd, pin sites, and proving a CLI bump without the shared stack. Read before touching docker/codex/, bff/src/codex/, bff/src/claude/, Settings → Codex/Claude Code workers, or the app-server Dockerfile.'
+description: 'lettuce Codex and Claude Code worker mechanics: `Handoff` with `harness: "codex"` / "claude-code", the docker/codex shims on PATH, the sandboxPolicy → externalSandbox rewrite, preflights (`codex --version`, `claude auth status --json`), CODEX_HOME / CLAUDE_CONFIG_DIR config, Codex and Claude subscription vs endpoint auth, the ChatGPT login and its proxy, rollout and transcript files behind /api/codex/runs and /api/claude/runs, codex_<thread>/claude_<session> ids, worker cwd, pin sites, and proving a CLI bump without the shared stack. Read before touching docker/codex/, bff/src/codex/, bff/src/claude/, Settings → Codex/Claude Code workers, or the app-server Dockerfile.'
 ---
 
 # Codex and Claude Code workers
@@ -48,7 +48,7 @@ Settings switch decides whether they run.
 | Spawn | `codex app-server` (`codex-app-server-transport.ts`; #6520 dropped `--stdio` in 0.34.126) | `claude --print --input-format stream-json --output-format stream-json …`, prompt on stdin (`claude-stream-session.ts`) |
 | Shim | `docker/codex/codex-shim.mjs` — rewrites `sandboxPolicy` | `docker/codex/claude-shim.mjs` — env injection and the switch only; argv/stdin verbatim |
 | Config dir | `CODEX_HOME=/root/.letta/codex` (persisted: threads survive recreates and `SendAgentMessage` can resume) | `CLAUDE_CONFIG_DIR=/root/.letta/claude` |
-| BFF config | `bff/src/codex/` renders `config.toml` (provider `lettuce`, `wire_api = "responses"` — the endpoint must serve `/v1/responses`, as llama.cpp does) and `auth.json` on every save and connect; the key never reaches a browser | `bff/src/claude/`; no config file, the shim injects env (`claude-shim-core.mjs` `buildEnv`) |
+| BFF config | `bff/src/codex/` renders `config.toml` (endpoint mode: provider `lettuce`, `wire_api = "responses"` — the endpoint must serve `/v1/responses`, as llama.cpp does) and `auth.json` on every save and connect; the key never reaches a browser | `bff/src/claude/`; no config file, the shim injects env (`claude-shim-core.mjs` `buildEnv`) |
 | Preflight | `codex --version` (`-V` too; `-v` is a CLI error) | `claude auth status --json` → `{"loggedIn": true}`, exit 0 (`-v`/`-V`/`--version` answer on the inherited env, switch ignored) |
 | Disabled | refusal on spawn: "Codex app-server closed (exit code 1): <our message>" | "claude-code authentication is not ready: …" |
 | Runs | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<thread>.jsonl` (UUIDv7 → day dir from the id); `GET /api/codex/runs[/:threadId]` (`codex/rollout.ts`); thread names from append-only `$CODEX_HOME/session_index.jsonl` (`{id, thread_name}`, newest wins) titled the Runs row, prompt as fallback | `$CLAUDE_CONFIG_DIR/projects/<cwd-slug>/<session>.jsonl` (slug = cwd, non-alphanumerics → `-`; UUIDv4; recency from the newest entry; "running" = an entry in the last 5 min); `GET /api/claude/runs[/:sessionId]` (`claude/transcript.ts`, lenient — internal format) |
@@ -65,6 +65,27 @@ first **non-option** argument (`isAppServerInvocation`) — otherwise the rewrit
 `external-coding-agent.ts` alike); recognition keys on the subcommand, so the rewrite follows —
 regression-tested in `docker/codex/shim-core.test.ts`. Spike detail:
 docs/upstream-notes.md#codex-spike-findings-2026-09-27-codex-01571-measured-in-the-container.
+
+**Codex auth modes** (`mode` in `lettuce.json`; absent = `endpoint`, whose files are pinned byte for byte in
+`bff/src/codex/settings.test.ts`).
+- `subscription`: the BFF holds a Codex device login (`bff/src/codex/chatgpt/login.ts`) on `bff-auth`, never
+  under `LETTA_STATE_DIR`. `config.toml` gets a second provider, `lettuce_chatgpt`, whose base URL is the BFF's
+  loopback proxy (`chatgpt/proxy.ts`) and whose token is a placeholder. The proxy forwards only
+  `POST …/responses`, only from loopback, only while workers are enabled in this mode (else 400 with the reason); everything else is 404. It reads
+  that switch from `bff-auth` (`chatgpt/switch.ts`), written by the settings save: `lettuce.json` is writable by
+  every agent shell, so never gate the plan on it. Under `SIGNIN=none` a session proves nobody asked, so turning
+  the subscription on, signing in and signing out answer 403 (`codexPlanWritable`); endpoint saves are untouched.
+- **One owner per login**: a refresh token works once, and presenting it twice ends the login. Never copy the
+  file, or run a second BFF on a copy of `bff-auth`.
+- **Keep the `lettuce` provider block while an endpoint is saved**: a thread remembers its provider, and Codex
+  refuses to resume one whose provider is gone (so a subscription thread cannot resume in endpoint mode).
+  Known limit: `model_context_window` is one setting for the whole file and is left out in subscription mode, so
+  an endpoint thread resumed there gets Codex's guess (258,400 measured at 0.180.0). The screen says so.
+- The proxy lifts Bun's 10 s idle timeout (`server.timeout(request, 0)`) or a slow answer is cut, and the
+  shutdown drain waits for its open streams plus a minute after the last one (`WORKER_GRACE_MS`); a worker
+  running a longer command at that moment can still be cut. A dead login answers a plain-text **400**: Codex shows the body as is
+  and does not retry, whereas it retries a 401 or 404 five times.
+- Client id and endpoints are Codex's own: re-check them against `codex-rs/login` on a `CODEX_VERSION` bump.
 
 **Claude auth modes** (`mode` in `lettuce.json`; absent = `endpoint`). The shim sets each variable only if
 unset, except as noted.

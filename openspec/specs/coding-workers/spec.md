@@ -6,7 +6,8 @@ Two external coding CLIs — Codex and Claude Code — run as workers for the ag
 real binary and talks to it, and everything this repo owns makes the thing fit the container and decide
 whether it may run at all. That is a `docker/codex/` shim on PATH, which rewrites Codex's sandbox
 declaration to name the container as the boundary and refuses every execution while the Settings switch
-is off; the endpoint, model and key rendered into `CODEX_HOME` / `CLAUDE_CONFIG_DIR` from Settings; and
+is off; the endpoint, model and key — or the user's ChatGPT plan, whose login sits on `bff-auth` where
+agents cannot read it — rendered into `CODEX_HOME` / `CLAUDE_CONFIG_DIR` from Settings; and
 the run viewer, which reconstructs each worker's session from the rollout and transcript files the CLIs
 append to themselves. The capability is that arrangement: what a worker is told about its sandbox, what
 a disabled worker still answers, what a Settings save writes and never echoes back, and where a finished
@@ -14,7 +15,37 @@ run can be read afterwards.
 
 ## Where it lives
 
-letta-code spawns the real CLIs; `docker/codex/` ships the shims that make them fit the container, `bff/src/codex/` and `bff/src/claude/` render each CLI's own config from the Settings switches, and the run files behind `/api/codex/runs` and `/api/claude/runs` are the CLI's own transcripts.
+- `docker/codex/Dockerfile` — installs the real CLIs under `/opt/codex` and `/opt/claude-code`
+  unconditionally, symlinks the shims to `/usr/local/bin/codex` and `/usr/local/bin/claude`, writes the
+  `/opt/lettuce/features` marker, and keeps agent-installed tools in `/opt/agent-tools`.
+- `docker/codex/codex-shim.mjs` + `shim-core.mjs` — `isEnabled`, `isVersionInvocation` (`--version`,
+  `-V`), `isAppServerInvocation` (first non-option argument), `rewriteLine` →
+  `EXTERNAL_SANDBOX_POLICY`, `DISABLED_MESSAGE`.
+- `docker/codex/claude-shim.mjs` + `claude-shim-core.mjs` — `buildEnv` (`endpoint` / `subscription`),
+  `PLACEHOLDER_AUTH_TOKEN`, `SUBSCRIPTION_UNSAFE_ENV`, `isVersionInvocation` (`--version`, `-v`, `-V`).
+- `bff/src/codex/settings.ts` — `CODEX_HOME` (`/root/.letta/codex`), `lettuce.json` (+ legacy
+  `letta-ui.json`) with its `mode` and `subscriptionModel`, `renderCodexConfigToml` (endpoint:
+  provider `lettuce`, `wire_api = "responses"`; subscription: `lettuce_chatgpt` at the proxy),
+  `renderCodexAuthJson`, `suggestCodexBaseUrl`.
+- `bff/src/codex/chatgpt/` — the ChatGPT subscription behind `mode: "subscription"`: `login.ts`
+  (Codex device login on `bff-auth`, one-owner renewal), `proxy.ts` (the loopback model-call proxy),
+  `switch.ts` (the proxy's own on/off on `bff-auth`), `private-file.ts` (write-then-rename 0600).
+- `bff/src/codex/service.ts` / `routes.ts` — `saveCodexSettings`, `reapplyCodexSettings`, `GET`/`PUT
+  /api/codex/settings`, the sign-in routes `GET`/`POST`/`DELETE /api/codex/chatgpt[/login]`,
+  `GET /api/codex/runs[/:threadId]`.
+- `bff/src/codex/rollout.ts` — `parseRollout`, `candidateDayDirs` (the day comes from the UUIDv7 thread
+  id), `isCodexThreadId`, `summarizeRun`, `parseSessionIndex`.
+- `bff/src/claude/settings.ts` — `CLAUDE_HOME` (`/root/.letta/claude`), `mode`, per-mode
+  `authToken`/`model` and `oauthToken`/`subscriptionModel`, `toPublicClaudeSettings`.
+- `bff/src/claude/service.ts` / `routes.ts` / `transcript.ts` — `reapplyClaudeSettings`,
+  `GET`/`PUT /api/claude/settings`, `GET /api/claude/runs[/:sessionId]`, `parseTranscript`,
+  `RUNNING_WINDOW_MS`.
+- `bff/src/codex/policy-mod.ts` — the agent-policy mod that denies a blocked agent's worker launch for
+  both spellings (`harness:` and `subagent_type:`) and asks the BFF about ids the baked list has never
+  seen (`/internal/agent-access/`).
+- `docker/compose.yml` — `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, the `CODEX_VERSION` / `CLAUDE_CODE_VERSION`
+  build args, the `codex` / `claude` virtual profile tokens (see `feature-profiles`).
+- Web: Settings → Codex workers, Settings → Claude Code workers, and the Tasks → runs viewer.
 
 ## Upstream boundary
 
@@ -106,7 +137,8 @@ identifying the session by the first non-option argument rather than `argv[1]`.
 
 The BFF SHALL keep each worker's saved settings as `lettuce.json` under `CODEX_HOME` /
 `CLAUDE_CONFIG_DIR` on the letta-home mount and render from them on every save and every upstream
-connect — Codex's `config.toml` (provider `lettuce`, `wire_api = "responses"`) and `auth.json`; Claude
+connect — Codex's `config.toml` (endpoint mode: provider `lettuce`, `wire_api = "responses"`;
+subscription mode: `lettuce_chatgpt` at the proxy with a placeholder token) and `auth.json`; Claude
 Code's env at spawn time — and the public settings SHALL carry only whether a secret is set.
 
 #### Scenario: A save writes the files in the safe order
@@ -118,8 +150,8 @@ Code's env at spawn time — and the public settings SHALL carry only whether a 
 
 #### Scenario: Enabling without an endpoint is refused
 
-- **WHEN** a save turns Codex on with no base URL or no model, or Claude on in subscription mode with no
-  OAuth token
+- **WHEN** a save turns Codex on in endpoint mode with no base URL or no model, or Claude on in
+  subscription mode with no OAuth token
 - **THEN** the save answers 400 naming what is missing and writes nothing
 
 #### Scenario: A BFF upgrade changes the rendering
@@ -302,3 +334,44 @@ and the `/opt/lettuce/features` marker SHALL list the pinned `codex`, `claude` a
 
 - **WHEN** the operator launches a Codex and a Claude Code worker on their own endpoint
 - **THEN** each run starts and returns its final message
+
+### Requirement: Codex workers run on an endpoint or on a ChatGPT sign-in only the proxy can spend
+
+Settings SHALL offer Codex two modes: `endpoint`, unchanged and the default, and `subscription`,
+which runs workers on the user's ChatGPT plan through the BFF's loopback proxy. The login behind
+it SHALL live on `bff-auth`, never under `LETTA_STATE_DIR`; the proxy SHALL spend it only for
+`POST …/responses`, only from loopback and never with an `Origin`, and only while a switch on
+`bff-auth` — not `lettuce.json`, which agents can write — allows it.
+
+#### Scenario: The operator signs in with a one-time code
+
+- **WHEN** a sessioned operator starts a ChatGPT sign-in from Settings → Codex workers
+- **THEN** the answer carries the page and the one-time code, never a token, until approval lands
+  and the status reports the account's email and plan
+- **AND** renewal has one owner: parallel workers share one renewal, and a refusal to renew marks
+  the login expired and asks for a new sign-in instead of trying again
+
+#### Scenario: Enabling subscription mode without a sign-in is refused
+
+- **WHEN** a save turns Codex on in subscription mode with no usable login
+- **THEN** the save answers 400 asking to sign in to ChatGPT first, and writes nothing
+
+#### Scenario: The proxy gates its own path
+
+- **WHEN** a request reaches the proxy path that is not a loopback `POST …/responses` without an
+  `Origin`
+- **THEN** it answers 404 as if the path did not exist
+- **AND** an allowed worker call has its placeholder bearer replaced with the stored token on the
+  way out, and a call while the switch is off gets a 400 naming the switch
+
+#### Scenario: SIGNIN=none keeps the subscription read-only
+
+- **WHEN** `SIGNIN=none` and something enables subscription mode, starts a sign-in, or signs out
+- **THEN** each answers 403: nothing proves a person asked, and an agent could sign itself in
+- **AND** endpoint-mode saves and every way to stop workers are untouched
+
+#### Scenario: Leaving the subscription closes the door before anything else changes
+
+- **WHEN** a save disables workers or switches back to endpoint mode
+- **THEN** the switch is set off before any file is written, so running workers are told the user
+  switched them off, and a save that fails cannot leave the switch open
