@@ -70,7 +70,8 @@ docs/upstream-notes.md#codex-spike-findings-2026-09-27-codex-01571-measured-in-t
   loopback proxy (`chatgpt/proxy.ts`) and whose token is a placeholder. The proxy forwards only
   `POST …/responses`, only from loopback, only while workers are enabled in this mode (else 400 with the reason); everything else is 404. It reads
   that switch from `bff-auth` (`chatgpt/switch.ts`), written by the settings save: `lettuce.json` is writable by
-  every agent shell, so never gate the plan on it.
+  every agent shell, so never gate the plan on it. Under `SIGNIN=none` a session proves nobody asked, so turning
+  the subscription on, signing in and signing out answer 403 (`codexPlanWritable`); endpoint saves are untouched.
 - **One owner per login**: a refresh token works once, and presenting it twice ends the login. Never copy the
   file, or run a second BFF on a copy of `bff-auth`.
 - **Keep the `lettuce` provider block while an endpoint is saved**: a thread remembers its provider, and Codex

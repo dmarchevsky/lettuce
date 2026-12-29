@@ -76,6 +76,7 @@ import { ResponseCompressor } from "./compress.ts";
 import {
   agentAppsBootLine,
   type BffConfig,
+  codexPlanWritable,
   enabledFeatureNames,
   googleWritesAllowed,
   loadConfig,
@@ -1971,6 +1972,7 @@ const codexProxy = new CodexProxy({
 registerCodexRoutes(app, {
   isReady: () => upstream.isReady(),
   codexEnabled: config.features.codex,
+  planWritable: codexPlanWritable(config),
   io: codexIo,
   login: codexLogin,
   proxyBaseUrl: codexProxyBaseUrl(config.port),

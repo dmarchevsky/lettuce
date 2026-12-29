@@ -189,7 +189,8 @@ changes it later and asks for the current one.
 Only a scrypt hash is kept, on the `bff-auth` volume — deliberately *not* under
 `LETTA_STATE_DIR`, which the app-server mounts read-write as root and agent shells
 run inside. Losing that volume means choosing a new password, not recovering the
-old one. Five wrong attempts pause sign-in for a minute, doubling up to fifteen.
+old one, and signing in to ChatGPT again if [Codex workers](#codex-workers) run on
+a subscription. Five wrong attempts pause sign-in for a minute, doubling up to fifteen.
 
 **One Google client signs in and grants Workspace.** `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET` serve sign-in *and* the Google Workspace consent in
@@ -354,7 +355,9 @@ may no longer fit your model. Switch back first to continue it safely.
 
 **What an agent can still do.** While workers are allowed in this mode, any agent
 shell can send requests through that address and use up your plan's allowance. It
-cannot switch that on itself, copy the login or use it for anything else on your account.
+cannot copy the login or use it for anything else on your account. Switching the
+subscription on takes a signed-in session, so under `SIGNIN=none`, where nobody
+signs in, it is read-only: set `SIGNIN=password`, or use an endpoint.
 
 **This is not a documented OpenAI integration.** It signs in the way the Codex CLI
 does (`codex login --device-auth`) and runs the real CLI, but OpenAI does not

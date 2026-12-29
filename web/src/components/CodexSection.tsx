@@ -219,7 +219,9 @@ export function CodexSection() {
       <section className="pane-section">
         <p className="pane-section-title">Where it runs</p>
         <p className="section-copy">
-          It runs on your ChatGPT plan, or on any endpoint that serves the OpenAI Responses API.
+          {onEndpoint
+            ? "It runs on your ChatGPT plan, or on any endpoint that serves the OpenAI Responses API."
+            : "It runs on your ChatGPT plan and counts against its usage limits, shared with your own ChatGPT and Codex use. The sign-in stays on the server, where agents cannot read it, but any agent shell can send requests through it while workers are allowed."}
         </p>
         <div className="pad-x">
           <label className="field">
@@ -232,19 +234,7 @@ export function CodexSection() {
               <option value="endpoint">OpenAI-compatible endpoint</option>
             </select>
           </label>
-          {onEndpoint ? null : (
-            <>
-              <CodexSignIn />
-              <p className="section-copy">
-                Workers count against your plan&apos;s usage limits, shared with your own ChatGPT
-                and Codex use.
-              </p>
-              <p className="section-copy">
-                The sign-in stays on the server, where agents cannot read it. Any agent shell can
-                still send requests through it while workers are allowed.
-              </p>
-            </>
-          )}
+          {onEndpoint ? null : <CodexSignIn />}
         </div>
       </section>
 
@@ -368,7 +358,11 @@ export function CodexSection() {
           {/* The whole row is the draft's: nothing differs, so there is nothing to
               offer — a Save that would write what is already stored is a button
               whose press means nothing. */}
-          {note ? <p className="section-copy switch-note">{note}</p> : null}
+          {note ? (
+            <p className="pane-status" role="status">
+              {note}
+            </p>
+          ) : null}
           {dirty ? (
             <div className="button-row">
               <button
