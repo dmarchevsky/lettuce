@@ -20,19 +20,21 @@ memory, your skills or a conversation with the user — the worker has none of t
 
 ## Launching
 
-Use your **Handoff** tool with `harness: "codex"`, `fork_context: false`, a `title` (a short label,
-at most 100 characters — upstream refuses a launch without one), and a `task` that stands alone. Say
+Use your **Handoff** tool with `harness: "codex"`, `start_fresh: true`, a `title` (a short label,
+at most 100 characters — upstream refuses a launch without one), and a `missing_context` that stands
+alone. Say
 which directory and files, what "done" means (e.g. "tests pass"),
-and what to report back. `fork_context: false` matters: a Handoff defaults to inheriting this
-conversation's context, which is the opposite of a self-contained job and just spends the worker's
-window on your chat. `Handoff` is the tool for any coding CLI; `Agent` is for a local Letta subagent
+and what to report back. `start_fresh: true` matters: a Handoff defaults to inheriting this
+conversation, and then `missing_context` is only a note about what the worker cannot already see.
+Inheriting your chat is the opposite of a self-contained job — with `start_fresh: true` the worker
+sees none of this conversation, so `title` plus `missing_context` are its entire brief. `Handoff` is the tool for any coding CLI; `Agent` is for a local Letta subagent
 and will not start Codex — the older spelling (`Task`/`Agent` with `subagent_type: "codex"`) is gone
 and upstream refuses it.
 
 - It always runs in the background; its result arrives later as a task notification.
 - A worker inherits your per-agent MCP list, and in this install that list is empty — the shared
   servers live behind a wrapper script instead. So if it needs web search or another shared MCP
-  server, say so in the task and give it the wrapper:
+  server, say so in `missing_context` and give it the wrapper:
   `sh /root/.letta/skills/mcp-servers/scripts/mcp.sh` (see the `mcp-servers` skill for its commands).
   It runs in the same container, so it can call it. `Handoff`'s `mcp` argument only opts out of, or
   narrows, what you already inherit; it cannot grant a server you do not have.
