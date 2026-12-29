@@ -74,6 +74,12 @@ async function ended(login: ChatGptLogin) {
   return login.status();
 }
 
+/** Until a background step reached its point, bounded by one loose ceiling. */
+async function settled(condition: () => boolean) {
+  for (let i = 0; i < 200 && !condition(); i++) await Bun.sleep(1);
+  if (!condition()) throw new Error("The background step never reached the point.");
+}
+
 const code = () => Response.json({ device_auth_id: "dev", user_code: "ABCD-1234", interval: "5" });
 
 describe("signing in", () => {
@@ -353,19 +359,17 @@ describe("signing out", () => {
   });
 
   test("ends the login a renewal has just replaced", async () => {
+    const held = Promise.withResolvers<Response>();
     const { login, calls } = setup({
       login: stored({ accessToken: access(-1) }),
-      answer: async ({ url }) => {
-        if (url.endsWith("/revoke")) return new Response("{}");
-        await Bun.sleep(5);
-        return Response.json({ access_token: access(60), refresh_token: "refresh-2" });
-      },
+      answer: ({ url }) => (url.endsWith("/revoke") ? new Response("{}") : held.promise),
     });
     const renewal = login.credentials();
-    await Bun.sleep(1);
+    await settled(() => calls.some((c) => c.url.endsWith("/oauth/token")));
     await login.signOut();
+    held.resolve(Response.json({ access_token: access(60), refresh_token: "refresh-2" }));
     await renewal;
-    await Bun.sleep(5);
+    await settled(() => calls.some((c) => c.url.endsWith("/revoke")));
     expect(calls.find((c) => c.url.endsWith("/revoke"))?.body).toContain("refresh-2");
   });
 
@@ -383,17 +387,15 @@ describe("signing out", () => {
   });
 
   test("a renewal under way cannot bring the login back", async () => {
-    const { login, state } = setup({
+    const held = Promise.withResolvers<Response>();
+    const { login, state, calls } = setup({
       login: stored({ accessToken: access(-1) }),
-      answer: async ({ url }) => {
-        if (url.endsWith("/revoke")) return new Response("{}");
-        await Bun.sleep(5);
-        return Response.json({ access_token: access(60), refresh_token: "refresh-2" });
-      },
+      answer: ({ url }) => (url.endsWith("/revoke") ? new Response("{}") : held.promise),
     });
     const renewal = login.credentials();
-    await Bun.sleep(1);
+    await settled(() => calls.some((c) => c.url.endsWith("/oauth/token")));
     await login.signOut();
+    held.resolve(Response.json({ access_token: access(60), refresh_token: "refresh-2" }));
     await renewal;
     expect(state.login).toBeNull();
   });
