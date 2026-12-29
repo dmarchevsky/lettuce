@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.69.1-letta_0.34.127] - 2026-12-29
+
+### Fixed
+- **Deleting a conversation can no longer erase a newer one that later wore its id.** Deleting the newest conversation and restarting twice used to remove the wrong conversation from disk for good; the start-up purge now leaves a receipt of each finished removal, so a done deletion is never queued again and a recycled id keeps its live conversation — including ones scheduled tasks create into a freed id. The receipt is written by the app-server image's start-up step, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
+
 ## [v0.69.0-letta_0.34.127] - 2026-12-29
 
 ### Added
