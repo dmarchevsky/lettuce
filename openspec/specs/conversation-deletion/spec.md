@@ -97,8 +97,9 @@ keyed by agent — SHALL never be in scope, and no browser-supplied string SHALL
 #### Scenario: The queue drains at start
 
 - **WHEN** the app-server container starts with pending markers
-- **THEN** each conversation directory it can validate is gone before the store reads it and its marker is
-  unlinked, and a failed removal keeps its marker for the next start
+- **THEN** each conversation directory it can validate is gone before the store reads it and its marker
+  is replaced by a receipt for the same conversation, and a failed removal keeps its marker for the
+  next start
 
 #### Scenario: Memory survives
 
@@ -121,3 +122,66 @@ request, so the BFF and the start-up step never rewrite a shared file.
 
 - **WHEN** a browser session sends any command naming a deleted conversation
 - **THEN** the BFF refuses it with its own error and forwards nothing upstream
+
+### Requirement: A drained marker becomes a completion receipt
+
+Each queue marker the app-server's start-up step drains SHALL become a receipt in the queue
+(`<name>.done`), whether the directory was removed or was already gone, instead of vanishing.
+A failed or refused removal SHALL keep its marker queued. A receipt binds one conversation id to
+its finished removal.
+
+#### Scenario: The transcript is removed
+
+- **WHEN** the start-up step removes a validated conversation directory
+- **THEN** the marker is gone from the queue and a receipt of the same name takes its place
+
+#### Scenario: The directory was already gone
+
+- **WHEN** a marker names a conversation whose directory is no longer on disk
+- **THEN** the marker becomes a receipt the same way
+
+#### Scenario: The removal fails or cannot be validated
+
+- **WHEN** a directory cannot be removed, or a marker name cannot validate
+- **THEN** the marker stays queued and no receipt is written
+
+### Requirement: A completed deletion is never queued again
+
+The BFF SHALL retire a deletion record whose marker is absent while its receipt exists, and SHALL
+consume that receipt. A record with neither marker nor receipt SHALL have its marker queued again:
+its ask was interrupted before the queue saw it. No marker SHALL be queued for a removal the
+start-up step already finished.
+
+#### Scenario: The record retires at the next BFF start
+
+- **WHEN** the BFF starts and finds a record with no marker but with its receipt
+- **THEN** the record is dropped, the receipt is consumed, and the queue holds nothing for that id
+
+#### Scenario: An interrupted ask still completes
+
+- **WHEN** the BFF starts and finds a record with neither marker nor receipt
+- **THEN** the marker is queued again, as before this change
+
+#### Scenario: A leftover receipt is swept away
+
+- **WHEN** the BFF starts and finds a receipt for an id it holds no record for
+- **THEN** the receipt is removed, and a file whose name decodes to no conversation id is left alone
+
+### Requirement: A reused conversation id carries no pending removal
+
+When a record is dropped because a live conversation wears its id — a create response names it, or
+a list answer lists it while its marker is gone and its receipt exists — the BFF SHALL remove any
+marker and any receipt queued for that id. A queued removal may never outlive its record.
+
+#### Scenario: A scheduled conversation wears a recycled id
+
+- **WHEN** a scheduled task creates its conversation inside the app-server and that conversation
+  gets a deleted conversation's id, so no create response reaches the BFF
+- **THEN** the stale record retires once the id is listed again with its receipt in place, and no
+  later start removes the live conversation
+
+#### Scenario: Nothing is left against the new owner
+
+- **WHEN** a record is dropped because a new conversation was created into its id
+- **THEN** the queue holds no marker and no receipt naming that id, and a further restart keeps the
+  new conversation on disk
