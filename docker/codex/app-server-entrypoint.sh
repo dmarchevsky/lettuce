@@ -22,7 +22,9 @@
 # exactly the store's own spelling (base64url of "conversation:<id>", computed by the BFF,
 # never by a browser), and only a real directory that is a direct child of the conversations
 # root. A marker whose name cannot be such a directory is left in place and logged: an
-# unparsable name is a bug a person should see, not something to delete on trust.
+# unparsable name is a bug a person should see, not something to delete on trust. Nor may it
+# remove a conversation created AFTER its marker was written: ids are reused, so that one is a
+# different conversation wearing a deleted one's id (`created_after_marker` below).
 # Agent memory — the memfs git repos under memfs/<agentId>/memory, the only record of what
 # an agent learned — is not in this root and is never in scope.
 
@@ -47,6 +49,33 @@ log() { printf '[lettuce-purge] %s\n' "$1"; }
 # the queue forever, hiding a conversation whose bytes nothing will remove.
 name_ok() {
   printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_-]{1,171}$'
+}
+
+# Whether the conversation in $1 was created after the marker $2 was written, in which case the
+# marker is not about it. Lettuce up to v0.68.3 re-queued removals that had already been done, and
+# the start that upgrades such an install comes through here before any BFF can tidy up.
+#   0  it was
+#   1  it was not, or its record holds no creation time: a request as made, and it is carried out
+#   2  the check could not run (a full disk, a tool gone from the base image)
+created_after_marker() {
+  [ -e "$1/conversation.json" ] || return 1
+  record="$(cat "$1/conversation.json" 2>/dev/null)" || return 2
+  # jq's own complaints about the record are below 126; from there on jq did not run, or was killed.
+  created="$(printf '%s' "$record" | jq -r '.created_at // empty' 2>/dev/null)" || {
+    if [ "$?" -ge 126 ]; then return 2; else return 1; fi
+  }
+  case "$created" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*) ;;
+    *) return 1 ;;
+  esac
+  stamp="$(mktemp 2>/dev/null)" || return 2
+  verdict=2
+  if touch -d "$created" "$stamp" 2>/dev/null; then
+    verdict=1
+    if [ "$stamp" -nt "$2" ]; then verdict=0; fi
+  fi
+  rm -f "$stamp"
+  return "$verdict"
 }
 
 # Resolve the real conversations root once. A symlinked root would make every check below
@@ -93,6 +122,18 @@ for marker in "$QUEUE_DIR"/*.req; do
   esac
   if [ ! -d "$real" ]; then
     log "REFUSING $name: $real is not a directory — left in place"
+    continue
+  fi
+  newer=0
+  created_after_marker "$real" "$marker" || newer=$?
+  if [ "$newer" -eq 0 ]; then
+    rm -f "$marker"
+    log "kept conversation $name: it was created after this deletion was requested — stale marker drained"
+    continue
+  fi
+  # What is removed here cannot be brought back, so not knowing means not yet.
+  if [ "$newer" -ne 1 ]; then
+    log "could not tell whether $name is newer than its deletion — left in place, will try again at the next start"
     continue
   fi
   # A removal that fails must not take the app-server down with it. `set -e` would end the

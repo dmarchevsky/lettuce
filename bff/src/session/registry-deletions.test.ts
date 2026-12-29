@@ -138,7 +138,7 @@ describe("a deleted conversation cannot be addressed", () => {
 });
 
 describe("retiring the record (ids are reused)", () => {
-  test("the list no longer carrying it and no marker queued retires it", () => {
+  test("a queued removal keeps the record, and a carried-out one retires it", () => {
     const t = setup();
     t.askToDelete();
     // Still queued: the store may have restarted without the start-up step having run.
@@ -149,13 +149,12 @@ describe("retiring the record (ids are reused)", () => {
     expect(t.deletions.ids()).toEqual([]);
   });
 
-  test("what the browsers are shown is not what retirement decides from", () => {
+  test("a scheduled task's conversation in the reused id is shown by the first list", () => {
     const t = setup();
     t.askToDelete();
     rmSync(join(t.queue, `${conversationDirName(DELETED)}.req`));
-    // The store still lists the conversation — its start-up step has not run yet — so the record
-    // has to stand. Narrow the frame first and retirement reads the BFF's own hiding as proof the
-    // removal happened, which is exactly how a reused id ends up hidden from every device.
+    // Created inside the app-server, so this list is the first the BFF hears of it. Its marker is
+    // gone, so the id names a new conversation: narrowing before retiring would hide it.
     t.frame({
       type: "conversation_list_response",
       conversations: [
@@ -163,23 +162,22 @@ describe("retiring the record (ids are reused)", () => {
         { id: LIVE, agent_id: AGENT },
       ],
     });
-    expect(t.deletions.ids()).toEqual([DELETED]);
-    // And the browser was shown neither of the two truths about the deleted one.
+    expect(t.deletions.ids()).toEqual([]);
     const seen = t.received.filter((m) => m.type === "conversation_list_response");
     expect(seen).toHaveLength(1);
     const listed = seen[0] as unknown as { conversations: { id: string }[] };
-    expect(listed.conversations.map((c) => c.id)).toEqual([LIVE]);
+    expect(listed.conversations.map((c) => c.id)).toEqual([DELETED, LIVE]);
   });
 
-  test("a conversation created into the recorded id wins over the record", () => {
+  test("a conversation created into the reused id is addressable", () => {
     const t = setup();
     t.askToDelete();
+    rmSync(join(t.queue, `${conversationDirName(DELETED)}.req`));
     t.frame({
       type: "conversation_create_response",
       conversation: { id: DELETED, agent_id: AGENT },
     });
     expect(t.deletions.ids()).toEqual([]);
-    // And it is addressable again from now on: hiding a live conversation is the one failure.
     t.toUpstream.length = 0;
     t.send({
       type: "conversation_messages_list",
@@ -188,6 +186,53 @@ describe("retiring the record (ids are reused)", () => {
       request_id: "r",
     });
     expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+  });
+});
+
+describe("a stale marker is still queued (a new BFF on an app-server that has not restarted)", () => {
+  // v0.68.3 queued a removal again after it had been carried out, and a BFF-only deploy does not
+  // drain the queue. The marker says nothing here; the app-server handing the id out does.
+  const marker = (queue: string) => readdirSync(queue).filter((n) => n.endsWith(".req"));
+
+  for (const type of ["conversation_create_response", "conversation_fork_response"]) {
+    test(`${type}: the new conversation is addressable, and its marker is gone`, () => {
+      const t = setup();
+      t.askToDelete();
+      // A fork answers with the id alone, so the id alone has to be enough.
+      t.frame({ type, success: true, conversation: { id: DELETED } });
+      expect(t.deletions.ids()).toEqual([]);
+      expect(marker(t.queue)).toEqual([]);
+      expect(t.received).toContainEqual({
+        type: "__bff_conversation_deleted",
+        conversation_id: DELETED,
+      });
+      t.send({
+        type: "conversation_messages_list",
+        conversation_id: DELETED,
+        agent_id: AGENT,
+        request_id: "r",
+      });
+      expect(t.toUpstream.map((f) => f.type)).toEqual(["conversation_messages_list"]);
+    });
+  }
+
+  test("a scheduled task's conversation is recognised in a list by its date", () => {
+    const t = setup();
+    t.askToDelete();
+    const listing = (createdAt: string) => ({
+      type: "conversation_list_response",
+      conversations: [{ id: DELETED, agent_id: AGENT, created_at: createdAt }],
+    });
+    // Older than the request: it is the deleted one, still waiting for the next start.
+    t.frame(listing("2020-01-01T00:00:00.000Z"));
+    expect(t.deletions.ids()).toEqual([DELETED]);
+    expect(marker(t.queue)).toHaveLength(1);
+    // Newer: another conversation wearing the id.
+    t.frame(listing("2999-01-01T00:00:00.000Z"));
+    expect(t.deletions.ids()).toEqual([]);
+    expect(marker(t.queue)).toEqual([]);
+    const lists = t.received.filter((m) => m.type === "conversation_list_response");
+    expect(lists.map((l) => (l.conversations as unknown[]).length)).toEqual([0, 1]);
   });
 });
 

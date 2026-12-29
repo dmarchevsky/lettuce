@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Fixed
+- **Deleting a conversation no longer erases a newer one.** After a restart, the next new conversation can get the number of the one you deleted; the restart after that then removed the new one from disk, and one started by a schedule could also be missing from the list. A deletion now ends once it has been carried out, and leftovers from earlier versions are recognised and dropped during the upgrade. Conversations already lost this way cannot be brought back. If you had deleted a conversation that itself reused a deleted number, it may reappear once after this upgrade; delete it again. Built into the app-server image, so the deploy that carries this recreates `app-server` (and the channel gateway with it) and drops any turn in flight.
+
 ## [v0.68.3-letta_0.34.127] - 2026-12-29
 
 ### Fixed

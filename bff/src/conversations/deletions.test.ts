@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -43,6 +53,10 @@ function setup() {
 
 const markers = (queue: string) => readdirSync(queue).filter((n) => n.endsWith(".req"));
 const markerPath = (queue: string, id: string) => join(queue, `${conversationDirName(id)}.req`);
+/** What the app-server container's start leaves behind: every removal done, every marker gone. */
+const startAppServer = (queue: string) => {
+  for (const marker of markers(queue)) rmSync(join(queue, marker));
+};
 
 describe("the marker name", () => {
   test("is the store's own directory spelling", () => {
@@ -163,46 +177,100 @@ describe("request()", () => {
     expect(second.record("local-conv-2")?.agentId).toBe("agent-1");
   });
 
-  test("requeues a record whose marker never landed — the removal was interrupted", () => {
+  test("a removal already carried out is not queued again", () => {
     const { queue, make, deletions } = setup();
     deletions.request("agent-1", "local-conv-2");
-    rmSync(markerPath(queue, "local-conv-2"));
-    expect(make().pendingCount()).toBe(1);
-    expect(existsSync(markerPath(queue, "local-conv-2"))).toBe(true);
-    expect(deletions.pendingCount()).toBe(1);
+    startAppServer(queue);
+    expect(make().ids()).toEqual([]);
+    expect(markers(queue)).toEqual([]);
+  });
+
+  test("a removal still waiting stays recorded across a BFF restart", () => {
+    const { queue, make, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    expect(make().ids()).toEqual(["local-conv-2"]);
+    expect(markers(queue)).toHaveLength(1);
+  });
+
+  test("asking again re-dates a marker that is already there", () => {
+    // The start-up step spares a conversation created after its marker, so an old marker for a
+    // reused id must not make it spare the one a person has just deleted.
+    const { queue, deletions } = setup();
+    const path = markerPath(queue, "local-conv-2");
+    writeFileSync(path, "");
+    const old = new Date("2026-01-01T00:00:00Z");
+    utimesSync(path, old, old);
+    const before = Date.now();
+    expect(deletions.request("agent-1", "local-conv-2").ok).toBe(true);
+    expect(statSync(path).mtimeMs).toBeGreaterThanOrEqual(before - 1000);
   });
 });
 
 describe("retiring a record (conversation ids get reused)", () => {
-  test("a record retires when the conversation is gone, and never hides a reused id", () => {
+  test("a record lives exactly as long as its marker", () => {
     const { queue, deletions } = setup();
     deletions.request("agent-1", "local-conv-2");
-    // The store restarted while the marker still waits: retiring now would hide a conversation
-    // whose transcript is still on disk and will reappear at the next start.
-    expect(deletions.retireIfGone("agent-1", ["local-conv-1"])).toEqual([]);
-    expect(deletions.ids()).toEqual(["local-conv-2"]);
-    // Another agent's list says nothing about ours.
+    deletions.request("agent-1", "local-conv-3");
+    expect(deletions.retireDrained()).toEqual([]);
     rmSync(markerPath(queue, "local-conv-2"));
-    expect(deletions.retireIfGone("agent-2", ["local-conv-1"])).toEqual([]);
-    // Both proofs, and the id comes back into circulation.
-    expect(deletions.retireIfGone("agent-1", ["local-conv-1"])).toEqual(["local-conv-2"]);
-    expect(deletions.ids()).toEqual([]);
+    // Only the one that was carried out: the other's transcript is still on disk.
+    expect(deletions.retireDrained()).toEqual(["local-conv-2"]);
+    expect(deletions.ids()).toEqual(["local-conv-3"]);
   });
 
-  test("still-listed means still-hiding: the marker is gone but the store has not restarted", () => {
-    const { queue, deletions } = setup();
+  test("a conversation that reuses a deleted id survives every later start", () => {
+    const { queue, make, deletions } = setup();
     deletions.request("agent-1", "local-conv-2");
-    rmSync(markerPath(queue, "local-conv-2"));
-    expect(deletions.retireIfGone("agent-1", ["local-conv-1", "local-conv-2"])).toEqual([]);
-    expect(deletions.ids()).toEqual(["local-conv-2"]);
+    // Nothing tells the BFF that the id was handed out again: a scheduled task creates its
+    // conversation inside the app-server, with no create response on this connection.
+    for (let restart = 0; restart < 3; restart += 1) {
+      startAppServer(queue);
+      expect(make().has("local-conv-2")).toBe(false);
+      expect(markers(queue)).toEqual([]);
+    }
   });
 
-  test("a conversation created into a recorded id wins — hiding a live one is the one failure", () => {
-    const { deletions } = setup();
+  test("the reused id can itself be deleted", () => {
+    const { queue, make, deletions } = setup();
     deletions.request("agent-1", "local-conv-2");
-    expect(deletions.retireIfReused("local-conv-2")).toBe(true);
-    expect(deletions.ids()).toEqual([]);
-    expect(deletions.retireIfReused("local-conv-9")).toBe(false);
+    startAppServer(queue);
+    const second = make();
+    expect(second.request("agent-1", "local-conv-2").ok).toBe(true);
+    expect(second.ids()).toEqual(["local-conv-2"]);
+    expect(markers(queue)).toHaveLength(1);
+  });
+});
+
+describe("what a missing marker does not prove", () => {
+  test("a queue that cannot be read retires nothing", () => {
+    // A compose mount that did not come up: the markers are still in the real queue, so dropping the
+    // records would list conversations that the next app-server start then erases.
+    const { root, queue, make, deletions } = setup();
+    deletions.request("agent-1", "local-conv-2");
+    renameSync(queue, join(root, "elsewhere"));
+    const unmounted = make();
+    expect(unmounted.ids()).toEqual(["local-conv-2"]);
+    // Nor may asking for another deletion make an empty queue that reads as a drained one.
+    expect(unmounted.request("agent-1", "local-conv-3").ok).toBe(false);
+    expect(unmounted.retireDrained()).toEqual([]);
+    expect(unmounted.ids()).toEqual(["local-conv-2"]);
+    renameSync(join(root, "elsewhere"), queue);
+    expect(make().ids()).toEqual(["local-conv-2"]);
+  });
+
+  test("a repeated delete that cannot be written leaves the first one standing", () => {
+    // Whatever it answers, a marker still queued means the conversation stays hidden: listed again,
+    // it would be written to and then erased at the next start.
+    for (const readOnly of ["marker", "queue"] as const) {
+      const { queue, deletions } = setup();
+      deletions.request("agent-1", "local-conv-2");
+      const path = readOnly === "marker" ? markerPath(queue, "local-conv-2") : queue;
+      chmodSync(path, 0o500);
+      deletions.request("agent-1", "local-conv-2");
+      chmodSync(queue, 0o700);
+      expect(markers(queue)).toHaveLength(1);
+      expect(deletions.ids()).toEqual(["local-conv-2"]);
+    }
   });
 });
 

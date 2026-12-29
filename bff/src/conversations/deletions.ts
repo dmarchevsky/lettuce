@@ -27,8 +27,12 @@
  * - **Conversation ids are reused.** `nextConversationId` hands out *max surviving + 1*
  *   (`local-store.ts:3076-3084`) and the sequence is recomputed at load from what survived, so
  *   deleting the newest conversation frees its number and the next one created wears it. A record
- *   that outlives its removal would hide a live conversation, which is the one failure this design
- *   is not allowed — hence `retireIfGone`, and hence the collision test.
+ *   that outlives its removal would hide that live conversation, and a marker that does would erase
+ *   it. Hence one rule: **a record lives exactly as long as its marker**. Only the start-up step
+ *   carries a marker out, and it does so before the store loads, so a marker missing from a queue
+ *   that can be read is the proof that the removal is done and the id is free. A marker is only ever
+ *   written for a person's request, never to repair a record:
+ *   docs/upstream-notes.md#no-conversation-delete.
  */
 
 import {
@@ -37,6 +41,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -98,11 +103,8 @@ export class ConversationDeletions {
     } catch {
       // Nothing readable yet: nothing is deleted, which is the safe direction.
     }
-    for (const id of this.records.keys()) {
-      // A record whose marker is gone already had its removal (or never got one); requeue it so
-      // the next start finishes what the last one was interrupted mid-way.
-      if (!existsSync(this.markerPath(id))) this.writeMarker(id);
-    }
+    // The usual start: the app-server came up first and has just carried these out.
+    this.retireDrained();
   }
 
   ids(): string[] {
@@ -119,10 +121,15 @@ export class ConversationDeletions {
 
   /** How many removals are waiting for the app-server's next start (`0` is the normal answer). */
   pendingCount(): number {
+    return this.queuedMarkers()?.size ?? 0;
+  }
+
+  /** The marker files waiting in the queue, or null when the queue itself cannot be read. */
+  private queuedMarkers(): Set<string> | null {
     try {
-      return readdirSync(this.deps.queueDir).filter((name) => name.endsWith(".req")).length;
+      return new Set(readdirSync(this.deps.queueDir).filter((name) => name.endsWith(".req")));
     } catch {
-      return 0;
+      return null;
     }
   }
 
@@ -137,10 +144,10 @@ export class ConversationDeletions {
   /**
    * Ask for a conversation to be deleted. Idempotent — asking twice is the same ask.
    *
-   * The record is written before the marker on purpose: if the process dies in between, the
-   * conversation is hidden from every device and the next start of this class requeues the
-   * marker (see the constructor), so the delete lands late. The reverse order could leave a
-   * marker for a conversation nobody asked to delete, or a delete that silently did nothing.
+   * The record is written before the marker on purpose: if the process dies in between, the next
+   * start of this class drops the record and the conversation is simply back, to be deleted again.
+   * The reverse order would leave a marker for a conversation every device still lists, and erase
+   * it at the next start with whatever was written to it since.
    */
   request(agentId: string, conversationId: string): DeletionRequest {
     if (typeof conversationId !== "string" || !CONVERSATION_ID.test(conversationId)) {
@@ -185,7 +192,12 @@ export class ConversationDeletions {
     if (!this.writeMarker(conversationId)) {
       // Roll the record back rather than hide a conversation whose transcript nothing will ever
       // remove: a delete that silently did not happen is the failure this module exists to avoid.
-      this.retireMatching((id) => id === conversationId);
+      // Unless an earlier request is still queued — that one will be carried out, so listing the
+      // conversation again would only invite somebody to write to it first.
+      if (!this.markerExists(conversationId)) {
+        this.records.delete(conversationId);
+        this.persist();
+      }
       return {
         ok: false,
         status: 500,
@@ -199,31 +211,54 @@ export class ConversationDeletions {
   }
 
   /**
-   * Drop a record once its conversation is really gone.
+   * Drop every record whose removal has been carried out, and say which: its marker is gone.
    *
-   * Two proofs, and both are needed: the app-server no longer lists the id (so its store has been
-   * restarted since the removal), and the marker is no longer queued. Then the id can be reused by
-   * a new conversation without this list hiding it.
+   * What the store lists is deliberately not consulted. An id that is listed while its marker is
+   * gone belongs to a **new** conversation (see the header), and the app-server can create one
+   * without this connection hearing of it — a scheduled task that opens a new conversation does —
+   * so waiting for the id to leave the list would hide that conversation for good.
+   *
+   * A queue that cannot be read (a compose mount that did not come up) proves nothing: its markers
+   * are still waiting somewhere, and will be carried out.
    */
-  retireIfGone(agentId: string, listedIds: readonly string[]): string[] {
-    const listed = new Set(listedIds);
-    return this.retireMatching(
-      (id, record) => record.agentId === agentId && !listed.has(id) && !this.markerExists(id),
-    );
+  retireDrained(): string[] {
+    const queued = this.queuedMarkers();
+    if (queued === null) return [];
+    const retired = this.ids().filter((id) => !queued.has(`${conversationDirName(id)}.req`));
+    if (retired.length === 0) return retired;
+    for (const id of retired) this.records.delete(id);
+    this.persist();
+    return retired;
   }
 
   /**
-   * The id-reuse self-heal: the app-server just created a conversation carrying a recorded id, so
-   * that record is stale and hiding a live conversation. Hiding a live conversation is the one
-   * failure this list must not have, so this wins over any other consideration.
+   * Drop the records, and the markers, of ids the app-server has handed to a new conversation.
+   *
+   * Only a leftover can still be queued then: v0.68.3 queued removals again after they had been
+   * carried out, and a BFF replaced on its own meets them before any app-server start drains them.
+   * Hiding a live conversation is the one failure this list must not have, so this wins.
    */
-  retireIfReused(conversationId: string): boolean {
-    if (!this.records.has(conversationId)) return false;
-    this.retireMatching((id) => id === conversationId);
-    this.deps.log(
-      `conversation ${conversationId} was created again after its deletion — dropping the stale record`,
-    );
-    return true;
+  retireReused(newIds: readonly string[]): string[] {
+    const retired = newIds.filter((id) => this.records.has(id));
+    if (retired.length === 0) return retired;
+    for (const id of retired) {
+      this.records.delete(id);
+      try {
+        rmSync(this.markerPath(id), { force: true });
+      } catch (error) {
+        // Not fatal: the start-up step spares a conversation created after its marker.
+        this.deps.log(`could not drop the stale marker of ${id}: ${String(error)}`);
+      }
+    }
+    this.persist();
+    return retired;
+  }
+
+  /** Whether a listed conversation is newer than the deletion recorded for its id. */
+  isReused(id: string, createdAt: unknown): boolean {
+    const record = this.records.get(id);
+    if (!record || typeof createdAt !== "string") return false;
+    return Date.parse(createdAt) > Date.parse(record.requestedAt);
   }
 
   /**
@@ -232,8 +267,8 @@ export class ConversationDeletions {
    * The browser's own filter is a nicety on top of this: relaying the truth is what makes every
    * list right the first time — on a cold load before any record has been fetched, on a device
    * whose record fetch failed, and for every consumer of the same frame (the per-agent counts come
-   * through this same response). Ordering matters with `retireIfGone`: retirement decides from what
-   * the **store** lists, so it must see the frame before this narrows it.
+   * through this same response). Ordering matters with `retireDrained`: a record whose removal
+   * is done has to go first, or this would take out the conversation that reused its id.
    */
   filterListFrame<T>(frame: T): T {
     if (this.records.size === 0) return frame;
@@ -251,17 +286,6 @@ export class ConversationDeletions {
     } as unknown as T;
   }
 
-  /** Retire a record the app-server's own answer proves is finished. See `filterListFrame`. */
-  private retireMatching(keep: (id: string, record: DeletionRecord) => boolean): string[] {
-    const retired = [...this.records.entries()]
-      .filter(([id, record]) => keep(id, record))
-      .map(([id]) => id);
-    if (retired.length === 0) return retired;
-    for (const id of retired) this.records.delete(id);
-    this.persist();
-    return retired;
-  }
-
   private addRecord(conversationId: string, agentId: string): void {
     if (this.records.has(conversationId)) return;
     this.records.set(conversationId, { agentId, requestedAt: new Date().toISOString() });
@@ -270,9 +294,13 @@ export class ConversationDeletions {
 
   private writeMarker(conversationId: string): boolean {
     try {
-      mkdirSync(this.deps.queueDir, { recursive: true });
+      // Written even when one is already there: the start-up step spares a conversation created
+      // after its marker, so the marker's time has to be the time of this request. Renamed into
+      // place so that a failure leaves an earlier marker as it was. The queue directory is not
+      // created here: compose mounts it, and an empty one of our own would read as drained.
       const path = this.markerPath(conversationId);
-      if (!existsSync(path)) writeFileSync(path, "");
+      writeFileSync(`${path}.tmp`, "");
+      renameSync(`${path}.tmp`, path);
       return true;
     } catch (error) {
       // Loud, because the delete is otherwise reported as done: the queue is the only thing that
