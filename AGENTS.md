@@ -101,7 +101,7 @@ $LETTA_STATE_DIR/
 
 Its compose default `../..` is a trap in a worktree (resolves to `.dev-flow/<slug>`), hence the absolute path
 in `docker/.env`. Named volumes: `bff-data` (web-push endpoints, pin/archive lists, avatars, image key, MCP
-tokens), `bff-auth` (password hash), `google-policy` / `google-creds` (never mountable by app-server). A
+tokens), `bff-auth` (password hash, Codex's ChatGPT login), `google-policy` / `google-creds` (never mountable by app-server). A
 backup is a `tar` of `LETTA_STATE_DIR` plus those volumes. `bun run migrate-state` moves older installs off
 named volumes (copies, verifies, never deletes — memfs history is the only record of what an agent learned).
 

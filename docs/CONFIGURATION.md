@@ -73,7 +73,8 @@ Several others are Compose's own wiring and have no business in
 `docker/.env`: `LETTA_LOCAL_BACKEND_EXPERIMENTAL` and `LETTA_LOCAL_BACKEND_DIR`
 (where conversations live, under `/data`), `USER_CWD` (`/work`), `GH_CONFIG_DIR`,
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR` (worker state on the state root),
-`SIGNIN_DIR` (the password hash, deliberately on its own named volume), and
+`SIGNIN_DIR` (the password hash and the Codex workers' ChatGPT login,
+deliberately on their own named volume), and
 `PUSH_SUBSCRIPTIONS_FILE`.
 
 ## Modes and profiles
@@ -321,6 +322,44 @@ the empty box and the requests stop, across restarts.
 Comparing the tags is ours, not GitHub's: our release tags (`v0.51.1-letta_0.34.70`)
 are not valid semver, and the running version carries build metadata
 (`v0.51.1-letta_0.34.70+e41026bd`), which says who built it, not how new it is.
+
+## Codex workers
+
+With the `codex` profile on, Settings → Codex workers decides what agents' Codex
+workers (subagent type `codex`) run on:
+
+- **ChatGPT subscription.** Press *Sign in to ChatGPT*, open the page on any
+  device, sign in and enter the one-time code. It works for 15 minutes. If ChatGPT
+  refuses it, turn on device code login in ChatGPT's security settings; on a
+  workspace account an admin may have to allow it. Workers share your plan's usage
+  limits with your own ChatGPT and Codex use. The model is optional: leave it empty
+  for Codex's default, or give the full id (`gpt-6-luna`, not `luna`).
+- **OpenAI-compatible endpoint.** A base URL that serves the OpenAI Responses API
+  (llama.cpp does), a model id, and an optional API key.
+
+Each mode keeps its own model, so switching between them loses neither.
+
+**Where the ChatGPT login is kept.** On the `bff-auth` volume, next to the
+password hash and outside `LETTA_STATE_DIR`, so no agent shell can read it. Codex
+is given a placeholder and sends its requests to the BFF over loopback; the BFF
+adds the login and passes them on to ChatGPT. The BFF also renews the login. When
+OpenAI ends it, workers fail with "Sign in again" and so does this screen. Signing
+out ends the login at OpenAI and deletes it here.
+
+**Switching between the two.** Leaving the subscription, or switching workers off,
+stops the workers running on it. A worker can be continued only in the mode it
+started in, with one exception: an endpoint worker still runs on its endpoint while
+the subscription is selected, but without your context window setting, so a long one
+may no longer fit your model. Switch back first to continue it safely.
+
+**What an agent can still do.** While workers are allowed in this mode, any agent
+shell can send requests through that address and use up your plan's allowance. It
+cannot switch that on itself, copy the login or use it for anything else on your account.
+
+**This is not a documented OpenAI integration.** It signs in the way the Codex CLI
+does (`codex login --device-auth`) and runs the real CLI, but OpenAI does not
+describe another app holding that login, and could change or stop it. Going back is
+one choice: run on an endpoint instead.
 
 ## Claude Code workers
 
