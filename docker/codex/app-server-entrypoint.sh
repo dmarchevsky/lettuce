@@ -25,6 +25,13 @@
 # unparsable name is a bug a person should see, not something to delete on trust.
 # Agent memory — the memfs git repos under memfs/<agentId>/memory, the only record of what
 # an agent learned — is not in this root and is never in scope.
+#
+# THE RECEIPT: a marker this step drains — the transcript removed or already gone — is
+# RENAMED to <name>.done in the same directory, never unlinked. The BFF reads that receipt
+# as proof the removal finished: its own record of the deletion retires at the next start
+# instead of re-queueing the marker, which would erase a newer conversation wearing the
+# recycled id (GitHub #268). The BFF consumes receipts; a failed removal keeps its marker
+# queued and writes no receipt.
 
 set -eu
 
@@ -74,8 +81,10 @@ for marker in "$QUEUE_DIR"/*.req; do
     continue
   fi
   if [ ! -e "$target" ]; then
-    log "conversation $name is already gone — marker drained"
-    rm -f "$marker"
+    log "conversation $name is already gone — marker drained, receipt left"
+    # A receipt that cannot be written is not a reason to end the app-server: the removal is
+    # done either way, and a marker left here just reads "already gone" again next start.
+    mv "$marker" "$QUEUE_DIR/$name.done" || log "could not rename the marker for $name to a receipt — left in place"
     continue
   fi
   real="$(realpath "$target")"
@@ -100,8 +109,10 @@ for marker in "$QUEUE_DIR"/*.req; do
   # attribute, a read-only remount after an FS error, or a mount point inside the directory all
   # read like this. The marker stays queued and the next start tries again.
   if rm -rf "$real"; then
-    rm -f "$marker"
-    log "removed conversation $name"
+    # The transcript is gone no matter what the rename does; a failed receipt only means the
+    # next start sees "already gone" and drains the marker then.
+    mv "$marker" "$QUEUE_DIR/$name.done" || log "could not rename the marker for $name to a receipt — left in place"
+    log "removed conversation $name (receipt written)"
   else
     log "could not remove $real — left in place, will try again at the next start"
   fi
