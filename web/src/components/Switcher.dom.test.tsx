@@ -29,6 +29,7 @@ const agents = {
   refreshConversations: async () => undefined,
   retrieveAgent: async () => ({}),
   createAgent: async () => ({ id: "x", faceFailed: false }),
+  cloneAgent: async () => ({ id: "x", faceFailed: false, notCopied: [] }),
   updateAgent: async () => undefined,
   saveAgentCompaction: async () => undefined,
   deleteAgent: async () => undefined,

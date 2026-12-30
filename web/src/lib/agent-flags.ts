@@ -262,3 +262,25 @@ function dataUrlToBlob(dataUrl: string): Blob {
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return new Blob([bytes], { type: mediaType });
 }
+
+/** What a finished copy could not bring along (`bff/src/agents/clone.ts`, `CloneResult`). */
+export interface CopyGaps {
+  notCopied: string[];
+  notExecutable: string[];
+  sameReflection: boolean;
+}
+
+/** Asks the BFF for a copy of an agent; its refusal is already a sentence for the operator. */
+export async function requestAgentCopy(
+  source: string,
+  name: string,
+  model: string | null,
+): Promise<{ id: string } & CopyGaps> {
+  const response = await fetch("/api/agents/clone", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ source, name: name.trim(), model }),
+  });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return (await response.json()) as { id: string } & CopyGaps;
+}

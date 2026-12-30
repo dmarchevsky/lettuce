@@ -5,6 +5,9 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+### Added
+- **Start a new agent as a copy of another.** The New agent dialog's "Start from" list now offers your agents beside the presets: the copy gets the same memory and settings, tool access included, and starts without conversations or workspace files. Reflection settings are not copied; the app says so when they differ.
+
 ## [v0.69.1-letta_0.34.127] - 2026-12-29
 
 ### Fixed
