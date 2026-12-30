@@ -41,6 +41,7 @@ import {
   readAvatarBody,
 } from "./agents/avatar-library.ts";
 import { AgentAvatarStore, isAvatarImageId, parseAvatarPref } from "./agents/avatar-prefs.ts";
+import { registerAgentCloneRoutes } from "./agents/clone.ts";
 import { AgentFacts } from "./agents/facts.ts";
 import { AgentIdList, isAgentId } from "./agents/id-list.ts";
 import { AgentStepLimitStore, parseStepLimit } from "./agents/step-limit.ts";
@@ -205,6 +206,7 @@ import {
   SkillContentMissingError,
   SkillContentRefusedError,
 } from "./skills/content.ts";
+import { MEMFS_DIR } from "./skills/discovery.ts";
 import { hostSkillFs, upstreamSkillFs } from "./skills/fs.ts";
 import { InvalidSkillScopeError, SkillCatalog } from "./skills/service.ts";
 import { listSystemCron, withTopLevelOwners } from "./system-cron.ts";
@@ -1734,6 +1736,21 @@ app.post("/api/conversations/deleted", async (c) => {
 // Codex workers and Google, narrowed per agent (Agent → Tools); enforced by the
 // rendered mods, see `agents/tool-access.ts`.
 
+// ── Copying an agent ────────────────────────────────────────────────────────
+// The New agent dialog's "Copy an agent" (`agents/clone.ts`): memory and per-agent
+// settings, read from the source and written only to the agent just created.
+const agentCopies = registerAgentCloneRoutes(app, {
+  request: (command, timeoutMs) => upstream.request(command, timeoutMs) as never,
+  isReady: () => upstream.isReady(),
+  memfsRoot: MEMFS_DIR,
+  settingsFile: "/root/.letta/settings.json",
+  toolAccess: agentToolAccess,
+  stepLimits: agentStepLimits,
+  autoArchive: agentAutoArchive,
+  applyToolAccess: () => resyncMods("agent copied", { refreshCatalog: false }),
+  log,
+});
+
 // ── Per-agent avatar ────────────────────────────────────────────────────────
 // The tint, glyph or uploaded face picked for one agent
 // (`agents/avatar-prefs.ts`). The whole map comes back so one write can refresh
@@ -2746,9 +2763,11 @@ const server = Bun.serve<SocketData>({
     if (internal) return internal;
 
     // The peer address rides along as Hono's env: the one route that needs it
-    // (`GET /auth/login` under SIGNIN=none) has no other way to learn it.
+    // (`GET /auth/login` under SIGNIN=none) has no other way to learn it. `keepOpen`
+    // is for the one that answers late (`agents/clone.ts`).
     const response = await app.fetch(request, {
       clientAddress: bunServer.requestIP(request)?.address,
+      keepOpen: () => bunServer.timeout(request, 0),
     });
     return compressor.apply(request, url.pathname, response);
   },
@@ -2903,6 +2922,8 @@ async function shutdown(signal: string): Promise<void> {
         agent_id: "codex-worker",
         conversation_id: `worker-${i + 1}`,
       })),
+      // Cut off, a copy leaves half an agent behind.
+      ...agentCopies.active(),
     ],
     timeoutMs: config.shutdownDrainTimeoutMs,
     log,

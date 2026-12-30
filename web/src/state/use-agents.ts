@@ -4,8 +4,10 @@ import {
 } from "@letta-ai/letta-code/agent-presets";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type CopyGaps,
   fetchAgentFlags,
   orderByPins,
+  requestAgentCopy,
   saveAgentAvatar,
   saveArchivedAgent,
   savePinnedAgent,
@@ -255,6 +257,16 @@ export interface AgentsApi {
     preset: AgentPreset,
     draft: AgentDraft,
   ) => Promise<{ id: string; faceFailed: boolean }>;
+  /**
+   * Creates an agent as a copy of `sourceId`: its memory and per-agent settings, under the
+   * draft's name, model (null keeps the source's) and face. The BFF does the copying
+   * (`bff/src/agents/clone.ts`) and removes the new agent if it cannot finish; `CopyGaps`
+   * says what it had to leave out.
+   */
+  cloneAgent: (
+    sourceId: string,
+    draft: AgentDraft,
+  ) => Promise<{ id: string; faceFailed: boolean } & CopyGaps>;
   updateAgent: (agentId: string, draft: AgentDraft) => Promise<void>;
   /**
    * Writes the compaction record (from `buildCompactionRecord`). Rejects when the
@@ -588,28 +600,9 @@ export function useAgents(session: SessionApi): AgentsApi {
     [request],
   );
 
-  const createAgent = useCallback(
-    async (preset: AgentPreset, draft: AgentDraft) => {
-      const response = await request<{ agent_id?: string; name?: string }>("create_agent", {
-        personality: preset,
-        ...(draft.modelHandle ? { model: draft.modelHandle } : {}),
-      });
-      assertOk(response, "Failed to create the agent");
-
-      const created = response?.agent_id;
-      if (typeof created !== "string") throw new Error("Agent was created without an id");
-
-      // The preset names the agent; apply the user's own name and prompt after.
-      const body: Record<string, unknown> = {};
-      if (draft.name.trim() && draft.name.trim() !== response?.name) body.name = draft.name.trim();
-      if (draft.system.trim()) body.system = draft.system;
-      if (Object.keys(body).length > 0) {
-        assertOk(
-          await request("agent_update", { agent_id: created, body }),
-          "Agent created, but its name could not be applied",
-        );
-      }
-
+  /** What every new agent gets once it exists, whichever way it was made. */
+  const openCreatedAgent = useCallback(
+    async (created: string, draft: AgentDraft): Promise<{ id: string; faceFailed: boolean }> => {
       // A new agent opens on a conversation, ready to type in. It has none
       // otherwise: its default conversation is never listed, so the UI used
       // to land on an empty list with the composer disabled until "New"
@@ -654,6 +647,41 @@ export function useAgents(session: SessionApi): AgentsApi {
       return { id: created, faceFailed };
     },
     [request, refreshAgents, loadFlags],
+  );
+
+  const createAgent = useCallback(
+    async (preset: AgentPreset, draft: AgentDraft) => {
+      const response = await request<{ agent_id?: string; name?: string }>("create_agent", {
+        personality: preset,
+        ...(draft.modelHandle ? { model: draft.modelHandle } : {}),
+      });
+      assertOk(response, "Failed to create the agent");
+
+      const created = response?.agent_id;
+      if (typeof created !== "string") throw new Error("Agent was created without an id");
+
+      // The preset names the agent; apply the user's own name and prompt after.
+      const body: Record<string, unknown> = {};
+      if (draft.name.trim() && draft.name.trim() !== response?.name) body.name = draft.name.trim();
+      if (draft.system.trim()) body.system = draft.system;
+      if (Object.keys(body).length > 0) {
+        assertOk(
+          await request("agent_update", { agent_id: created, body }),
+          "Agent created, but its name could not be applied",
+        );
+      }
+
+      return openCreatedAgent(created, draft);
+    },
+    [request, openCreatedAgent],
+  );
+
+  const cloneAgent = useCallback(
+    async (sourceId: string, draft: AgentDraft) => {
+      const { id, ...gaps } = await requestAgentCopy(sourceId, draft.name, draft.modelHandle);
+      return { ...(await openCreatedAgent(id, draft)), ...gaps };
+    },
+    [openCreatedAgent],
   );
 
   const updateAgent = useCallback(
@@ -795,6 +823,7 @@ export function useAgents(session: SessionApi): AgentsApi {
     refreshConversations,
     retrieveAgent,
     createAgent,
+    cloneAgent,
     updateAgent,
     saveAgentCompaction,
     deleteAgent,

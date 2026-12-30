@@ -36,7 +36,12 @@ export interface RunGitOptions {
   timeoutMs?: number;
   /** Killing limit on stdout+stderr combined; exceeding it reports `output-too-large`. */
   maxBytes?: number;
+  /** What the child reads, for a command that takes its object names there. */
+  stdin?: Uint8Array;
 }
+
+/** A run whose output is file content, so never decoded. */
+export type GitBytesResult = { ok: true; stdout: Uint8Array } | { ok: false; error: GitFailure };
 
 /** The sliver of a child process this module needs; `service.test.ts` fakes exactly this. */
 export interface GitChild {
@@ -46,7 +51,7 @@ export interface GitChild {
   exited: Promise<number>;
 }
 
-export type GitSpawn = (cmdline: string[]) => GitChild;
+export type GitSpawn = (cmdline: string[], stdin?: Uint8Array) => GitChild;
 
 export type GitRunner = (dir: string, args: string[], opts?: RunGitOptions) => Promise<GitResult>;
 
@@ -96,10 +101,11 @@ export function privilegeDrop(
 
 let dropPrefix: string[] | null | undefined;
 
-const defaultSpawn: GitSpawn = (cmdline) => {
+const defaultSpawn: GitSpawn = (cmdline, stdin) => {
   if (dropPrefix === undefined) dropPrefix = privilegeDrop();
   const child = Bun.spawn([...(dropPrefix ?? []), ...cmdline], {
     env: gitEnv(),
+    stdin: stdin ?? "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -112,11 +118,21 @@ const defaultSpawn: GitSpawn = (cmdline) => {
 };
 
 /** The process-wide runner the routes use. */
-export const runGit: GitRunner = (dir, args, opts) => spawnRun(defaultSpawn, dir, args, opts);
+export const runGit: GitRunner = makeRunner(defaultSpawn);
+
+/** `runGit` for file content: the same limits and privileges, the bytes as they are. */
+export const runGitBytes = (
+  dir: string,
+  args: string[],
+  opts?: RunGitOptions,
+): Promise<GitBytesResult> => spawnRun(defaultSpawn, dir, args, opts);
 
 /** A runner over a different spawn implementation — the seam `service.test.ts` uses. */
 export function makeRunner(spawn: GitSpawn): GitRunner {
-  return (dir, args, opts) => spawnRun(spawn, dir, args, opts);
+  return async (dir, args, opts) => {
+    const result = await spawnRun(spawn, dir, args, opts);
+    return result.ok ? { ok: true, stdout: decode(result.stdout) } : result;
+  };
 }
 
 async function spawnRun(
@@ -124,7 +140,7 @@ async function spawnRun(
   dir: string,
   args: string[],
   opts: RunGitOptions = {},
-): Promise<GitResult> {
+): Promise<GitBytesResult> {
   if (inflight >= MAX_INFLIGHT) {
     return {
       ok: false,
@@ -144,13 +160,13 @@ async function runUncapped(
   dir: string,
   args: string[],
   opts: RunGitOptions,
-): Promise<GitResult> {
+): Promise<GitBytesResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
 
   let child: GitChild;
   try {
-    child = spawn(gitArgv(dir, args));
+    child = spawn(gitArgv(dir, args), opts.stdin);
   } catch (error) {
     if ((error as { code?: string })?.code === "ENOENT") {
       return {
@@ -198,15 +214,19 @@ async function runUncapped(
       }
       return { ok: false, error: { kind: "output-too-large", detail: "git output too large." } };
     }
-    if (exitCode === 0) return { ok: true, stdout: stdout.text };
-    return { ok: false, error: classifyGitFailure(stderr.text, exitCode) };
+    if (exitCode === 0) return { ok: true, stdout: stdout.bytes };
+    return { ok: false, error: classifyGitFailure(decode(stderr.bytes), exitCode) };
   } finally {
     clearTimeout(timer);
   }
 }
 
+function decode(bytes: Uint8Array): string {
+  return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+}
+
 interface StreamRead {
-  text: string;
+  bytes: Uint8Array;
   overflow: boolean;
 }
 
@@ -214,8 +234,7 @@ async function readStream(
   stream: ReadableStream<Uint8Array> | null,
   maxBytes: number,
 ): Promise<StreamRead> {
-  if (!stream) return { text: "", overflow: false };
-  const decoder = new TextDecoder("utf-8", { fatal: false });
+  if (!stream) return { bytes: new Uint8Array(), overflow: false };
   const chunks: Uint8Array[] = [];
   let total = 0;
   let overflow = false;
@@ -227,10 +246,7 @@ async function readStream(
       break;
     }
   }
-  let text = "";
-  for (const chunk of chunks) text += decoder.decode(chunk, { stream: true });
-  text += decoder.decode();
-  return { text, overflow };
+  return { bytes: Buffer.concat(chunks), overflow };
 }
 
 /** The three probes, then their fold into one repository answer. */

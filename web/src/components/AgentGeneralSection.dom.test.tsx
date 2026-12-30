@@ -82,6 +82,7 @@ async function setup(
     setPinned: async () => {},
     retrieveAgent: async () => detail(),
     createAgent: async () => ({ id: "a2", faceFailed: false }),
+    cloneAgent: async () => ({ id: "a2", faceFailed: false, notCopied: [] }),
     updateAgent: async (id: string, draft: unknown) => {
       calls.updateAgent.push({ id, draft });
       if (options.saveFails) throw new Error("upstream said no");

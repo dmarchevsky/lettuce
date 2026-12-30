@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { CopyGaps } from "../lib/agent-flags.ts";
 import { errorMessage } from "../lib/errors.ts";
 import {
   AGENT_PRESETS,
@@ -22,6 +23,30 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * Where a new agent's memory comes from. The two kinds share one `<select>`, so its values
+ * carry the kind: an agent may well be named (or, in principle, identified) like a preset.
+ */
+type Start = { kind: "preset"; preset: AgentPreset } | { kind: "agent"; id: string };
+
+function readStart(value: string): Start {
+  const [kind, rest] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
+  return kind === "agent" ? { kind, id: rest } : { kind: "preset", preset: rest as AgentPreset };
+}
+
+/** The toast's words for what a copy left out: short, so a long list is a name and a count. */
+export function copyGaps({ notCopied, notExecutable, sameReflection }: CopyGaps): string[] {
+  const named = ([first, ...rest]: string[]) =>
+    rest.length > 0 ? `${first} and ${rest.length} more` : first;
+  return [
+    ...(notCopied.length > 0
+      ? [`${named(notCopied)} ${notCopied.length > 1 ? "were" : "was"} not copied`]
+      : []),
+    ...(notExecutable.length > 0 ? [`${named(notExecutable)} lost the executable flag`] : []),
+    ...(sameReflection ? [] : ["its Reflection settings were not copied"]),
+  ];
+}
+
 const EMPTY: AgentDraft = { name: "", system: "", modelHandle: null, avatar: {} };
 
 /**
@@ -35,43 +60,66 @@ const EMPTY: AgentDraft = { name: "", system: "", modelHandle: null, avatar: {} 
 export function AgentEditor({ session, agents, onClose }: Props) {
   const models = useModels(session);
   const [draft, setDraft] = useState<AgentDraft>(EMPTY);
-  const [preset, setPreset] = useState<AgentPreset>("memo");
+  const [startValue, setStartValue] = useState("preset:memo");
   const [choosingAvatar, setChoosingAvatar] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A copy can take a while and opens the new agent when it is done, so the dialog stays with
+  // it: closed, it would hide a failure and later pull the operator out of another chat.
+  const [copying, setCopying] = useState(false);
 
   // The preview has no id to hash a colour from yet, so it is seeded from the name;
   // the sheet's note says which part of it is a promise and which is a guess.
   const seed = draft.name.trim() || "new-agent";
   const avatar = draft.avatar ?? {};
 
+  const start = readStart(startValue);
+  // Archived agents are hidden from every list until asked for, and this is one.
+  const copyable = agents.agents.filter((agent) => !agents.archivedAgents.has(agent.id));
+  const sourceName =
+    start.kind === "agent"
+      ? (agents.agents.find((agent) => agent.id === start.id)?.name ?? start.id)
+      : null;
+
   const create = async () => {
     setBusy(true);
+    setCopying(start.kind === "agent");
+    setStatus(null);
     try {
-      const { faceFailed } = await agents.createAgent(preset, draft);
+      let faceFailed: boolean;
+      let gaps: string[] = [];
+      if (start.kind === "agent") {
+        const copy = await agents.cloneAgent(start.id, draft);
+        faceFailed = copy.faceFailed;
+        gaps = copyGaps(copy);
+      } else {
+        ({ faceFailed } = await agents.createAgent(start.preset, draft));
+      }
       // `warn` is the kind that means "it happened, and one part of it did not":
       // the agent exists either way, so saying only "Created" would be a lie about
       // the face, and saying "failed" would be a lie about the agent.
       const name = draft.name.trim();
+      const missing = [...(faceFailed ? ["its face was not applied"] : []), ...gaps];
       toast(
-        faceFailed ? `Created ${name} — but its face was not applied.` : `Created ${name}.`,
-        faceFailed ? "warn" : "ok",
+        missing.length > 0 ? `Created ${name} — but ${missing.join("; ")}.` : `Created ${name}.`,
+        missing.length > 0 ? "warn" : "ok",
       );
       onClose();
     } catch (cause) {
       setStatus(errorMessage(cause));
       setBusy(false);
+      setCopying(false);
     }
   };
 
   return (
     <Sheet
       title="New agent"
-      onClose={onClose}
+      onClose={copying ? () => undefined : onClose}
       status={status}
       actions={
         <>
-          <button type="button" className="button ghost" onClick={onClose}>
+          <button type="button" className="button ghost" disabled={copying} onClick={onClose}>
             Cancel
           </button>
           <button
@@ -95,21 +143,36 @@ export function AgentEditor({ session, agents, onClose }: Props) {
       </label>
 
       <label className="field">
-        Personality preset
-        <select value={preset} onChange={(event) => setPreset(event.target.value as AgentPreset)}>
-          {AGENT_PRESETS.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
+        Start from
+        <select value={startValue} onChange={(event) => setStartValue(event.target.value)}>
+          <optgroup label="Presets">
+            {AGENT_PRESETS.map((name) => (
+              <option key={name} value={`preset:${name}`}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+          {copyable.length > 0 ? (
+            <optgroup label="Copy an agent">
+              {copyable.map((agent) => (
+                <option key={agent.id} value={`agent:${agent.id}`}>
+                  {agent.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
-        <span className="small">{agentPresetDescription(preset)}</span>
+        <span className="small">
+          {start.kind === "agent"
+            ? `Copies ${sourceName}'s memory and settings, not its conversations or files.`
+            : agentPresetDescription(start.preset)}
+        </span>
       </label>
 
       <ModelField
         models={models}
         value={draft.modelHandle}
-        emptyLabel="Preset default"
+        emptyLabel={sourceName === null ? "Preset default" : `Same as ${sourceName}`}
         onChange={(modelHandle) => setDraft({ ...draft, modelHandle })}
       />
 
