@@ -73,7 +73,7 @@ Several others are Compose's own wiring and have no business in
 `docker/.env`: `LETTA_LOCAL_BACKEND_EXPERIMENTAL` and `LETTA_LOCAL_BACKEND_DIR`
 (where conversations live, under `/data`), `USER_CWD` (`/work`), `GH_CONFIG_DIR`,
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR` (worker state on the state root),
-`SIGNIN_DIR` (the password hash and the Codex workers' ChatGPT login,
+`SIGNIN_DIR` (the password hash and the ChatGPT login,
 deliberately on their own named volume), and
 `PUSH_SUBSCRIPTIONS_FILE`.
 
@@ -189,8 +189,8 @@ changes it later and asks for the current one.
 Only a scrypt hash is kept, on the `bff-auth` volume — deliberately *not* under
 `LETTA_STATE_DIR`, which the app-server mounts read-write as root and agent shells
 run inside. Losing that volume means choosing a new password, not recovering the
-old one, and signing in to ChatGPT again if [Codex workers](#codex-workers) run on
-a subscription. Five wrong attempts pause sign-in for a minute, doubling up to fifteen.
+old one, and signing in to ChatGPT again if [Codex workers](#codex-workers) or the
+[ChatGPT plan provider](#chatgpt-plan) use it. Five wrong attempts pause sign-in for a minute, doubling up to fifteen.
 
 **One Google client signs in and grants Workspace.** `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET` serve sign-in *and* the Google Workspace consent in
@@ -345,7 +345,9 @@ password hash and outside `LETTA_STATE_DIR`, so no agent shell can read it. Code
 is given a placeholder and sends its requests to the BFF over loopback; the BFF
 adds the login and passes them on to ChatGPT. The BFF also renews the login. When
 OpenAI ends it, workers fail with "Sign in again" and so does this screen. Signing
-out ends the login at OpenAI and deletes it here.
+out ends the login at OpenAI and deletes it here. It is the same sign-in the
+[ChatGPT plan provider](#chatgpt-plan) uses, so signing out stops both. That
+provider, unlike workers, does put an access token where agents can read it.
 
 **Switching between the two.** Leaving the subscription, or switching workers off,
 stops the workers running on it. A worker can be continued only in the mode it
@@ -501,6 +503,43 @@ OpenAI-compatible endpoint that serves `org/model` ids (vLLM serving Hugging Fac
 names, for instance) has the same limit: **Test** lists only the ids it can
 register and says how many it skipped. The background is in
 [upstream-notes](upstream-notes.md#provider-mod-slash-ids).
+
+## ChatGPT plan
+
+Settings → Providers & models → **Add provider** → **ChatGPT plan** lets any agent
+run on the models of your ChatGPT plan. It is offered on every install and needs no
+compose profile. Sign in once with a one-time code (the same sign-in
+[Codex workers](#codex-workers) use), then pick which models to show. They are
+handled as `openai-codex/<model>`, and there is one ChatGPT plan per Lettuce. Turns
+count against your plan's usage limits, shared with your own ChatGPT and Codex use.
+
+**An agent can read the access token.** The BFF keeps the login itself, but the
+app-server has to hold an access token to make the calls, and agent shells can read
+the app-server's provider store. That is also true of every other provider's key.
+What differs here:
+
+- The token belongs to your personal ChatGPT account and has no spending limit of
+  its own.
+- It works for up to **10 days**. The BFF renews it when it is 8 days old, and checks
+  every hour that ChatGPT still accepts it.
+- **Signing out does not cut off a token that is already out.** In a test, ChatGPT
+  still accepted one minutes after the sign-out. It stops when it expires.
+
+The refresh token, which could renew the login forever, never leaves the BFF's
+`bff-auth` volume. If you do not want a token within agents' reach, do not add this
+provider: Codex workers on the subscription do not need it.
+
+**Removing it, or signing out,** disconnects the plan. Agents on one of its models
+move to the [default model](#refreshing-model-lists-and-the-default-model). Without
+a default they keep a model that no longer answers, and so does an agent that is busy
+at that moment. While you are signed out, the plan's row says how many are left.
+
+Under `SIGNIN=none` nobody signs in, so the plan cannot be added and the sign-in is
+read-only: set `SIGNIN=password`. A ChatGPT connection made earlier with
+`letta connect` is left alone; disconnect it before adding the plan here.
+
+Like the Codex workers' subscription, this is not a documented OpenAI integration,
+and OpenAI could change or stop it.
 
 ## Model capabilities (vision, thinking, real context window)
 
@@ -1326,7 +1365,9 @@ runs it, and no image ships it.
   TLS may not work yet would lock the operator out for a year.
 - **Agent tokens are not equally protected.** The GitHub token under
   `/root/.letta` is readable by every agent shell; the Google token and its
-  permission levels live on volumes only the BFF and the sidecar mount.
+  permission levels live on volumes only the BFF and the sidecar mount. The
+  [ChatGPT plan](#chatgpt-plan) is split: agents can read its access token, valid up
+  to 10 days, but not the login that renews it.
 - **The BFF can remove files from `workspaces/`.** The app-server protocol has no
   delete verb at all, so the Files tab's trash is our own route over the BFF's bind
   of that tree. That bind is read-write — like the app-server's own — and what is

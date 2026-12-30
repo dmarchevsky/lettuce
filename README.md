@@ -222,6 +222,9 @@ Then connect a model in Settings → Providers & models → **Add provider**:
 
 - **Pick a type** — llama.cpp, Ollama, LM Studio, any OpenAI-compatible endpoint,
   Anthropic, OpenAI, … — point it at the endpoint and **Test** before saving.
+- **ChatGPT plan** has no endpoint or key: sign in once and agents run on your subscription.
+  They can read its access token, so see
+  [what that means](docs/CONFIGURATION.md#chatgpt-plan) first.
 - **The name is the handle prefix** (`llama 3b` → `llama-3b/<model>`), so add as
   many endpoints of one type as you have.
 - **Custom headers** carry what an endpoint needs beyond a key: a Cloudflare

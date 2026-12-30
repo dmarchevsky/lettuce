@@ -3,18 +3,19 @@
  * `service.ts`; the settings and run routes gate them by the `codex` compose-profile token
  * and by a live app-server, because the io goes through the app-server file
  * channel. `index.ts` registers them where they used to sit, so middleware order
- * is unchanged. The ChatGPT sign-in routes touch no app-server file, so they need
- * only the token.
+ * is unchanged. The ChatGPT sign-in subscription mode runs on is not here: it is
+ * shared with the main-model provider (`chatgpt/routes.ts`).
  * The session check is not here on purpose: `index.ts` gates every `/api/*` route
  * with `requireSession` before registering these.
  * */
 
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
+import type { ChatGptLogin } from "../chatgpt/login.ts";
+import { CHATGPT_READ_ONLY } from "../chatgpt/routes.ts";
+import type { PlanSwitch } from "../chatgpt/switch.ts";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import { parseAgentScope } from "../runs/attribution.ts";
-import type { ChatGptLogin } from "./chatgpt/login.ts";
-import type { ProxySwitch } from "./chatgpt/switch.ts";
 import { isCodexThreadId } from "./rollout.ts";
 import {
   type CodexFileIo,
@@ -31,9 +32,7 @@ import {
 } from "./settings.ts";
 
 const PROFILE_OFF = "Codex workers are off: COMPOSE_PROFILES";
-const PLAN_READ_ONLY =
-  "The ChatGPT subscription is read-only while SIGNIN=none: nothing authenticates a session, " +
-  "so an agent could sign itself in. Choose SIGNIN=password, or run workers on an endpoint.";
+const PLAN_READ_ONLY = `${CHATGPT_READ_ONLY} Or run workers on an endpoint.`;
 
 class PlanReadOnlyError extends Error {}
 
@@ -42,15 +41,15 @@ export interface CodexRouteDeps {
   isReady: () => boolean;
   /** The `codex` compose-profile token — nothing to configure without the CLI. */
   codexEnabled: boolean;
-  /** Somebody signs in here, so a session proves a person asked (`codexPlanWritable`). */
+  /** Somebody signs in here, so a session proves a person asked (`chatGptWritable`). */
   planWritable: boolean;
   io: CodexFileIo;
-  /** The login subscription mode runs on (`chatgpt/login.ts`). */
-  login: Pick<ChatGptLogin, "status" | "ready" | "start" | "cancel" | "signOut">;
+  /** The login subscription mode runs on. */
+  login: Pick<ChatGptLogin, "ready">;
   /** Where subscription mode points Codex (`chatgpt/proxy.ts`). */
   proxyBaseUrl: string;
-  /** What the proxy obeys, out of agents' reach (`chatgpt/switch.ts`). */
-  proxySwitch: ProxySwitch;
+  /** What the proxy obeys, out of agents' reach. */
+  proxySwitch: PlanSwitch;
 }
 
 const spendsPlan = (s: CodexSettings) => s.enabled && s.mode === "subscription";
@@ -60,13 +59,6 @@ export function registerCodexRoutes<Env extends RouteEnv>(
   deps: CodexRouteDeps,
 ): void {
   const { isReady, codexEnabled, planWritable, io, login, proxyBaseUrl, proxySwitch } = deps;
-
-  /** What every route that changes the ChatGPT login passes first. */
-  const refusal = (c: Context): Response | null => {
-    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
-    return planWritable ? null : c.text(PLAN_READ_ONLY, 403);
-  };
-  const loginStatus = async () => ({ ...(await login.status()), writable: planWritable });
 
   app.get("/api/codex/settings", async (c) => {
     if (!isReady()) return c.text("App-server is not connected", 503);
@@ -107,37 +99,6 @@ export function registerCodexRoutes<Env extends RouteEnv>(
       if (error instanceof PlanReadOnlyError) return c.text(error.message, 403);
       return c.text(errorMessage(error), 502);
     }
-  });
-
-  // Sign-in for subscription mode. No answer here ever carries a token.
-  app.get("/api/codex/chatgpt", async (c) => {
-    if (!codexEnabled) return c.text(PROFILE_OFF, 404);
-    return c.json(await loginStatus());
-  });
-
-  app.post("/api/codex/chatgpt/login", async (c) => {
-    const refused = refusal(c);
-    if (refused) return refused;
-    try {
-      await login.start();
-      return c.json(await loginStatus());
-    } catch (error) {
-      return c.text(errorMessage(error), 502);
-    }
-  });
-
-  app.delete("/api/codex/chatgpt/login", async (c) => {
-    const refused = refusal(c);
-    if (refused) return refused;
-    login.cancel();
-    return c.json(await loginStatus());
-  });
-
-  app.delete("/api/codex/chatgpt", async (c) => {
-    const refused = refusal(c);
-    if (refused) return refused;
-    await login.signOut();
-    return c.json(await loginStatus());
   });
 
   app.get("/api/codex/runs", async (c) => {

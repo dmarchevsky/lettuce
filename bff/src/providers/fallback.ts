@@ -135,11 +135,20 @@ export class ModelFallback {
     return moved ? { scope: `conversation:${conversationId}`, from: handle, to } : null;
   }
 
-  private async healNow(reason: string): Promise<FallbackMove[]> {
-    const to = this.usableDefault();
-    if (!to) return [];
-    if (!this.deps.sight.isLoaded() || this.observed.size === 0) return [];
+  /**
+   * How many agents are set to one of `prefix`'s models, once any pass under way is
+   * done; null when nobody can say. What a pass moved does not tell who it left: a
+   * busy agent, or one on a model this process never saw served, stays put.
+   */
+  async countOn(prefix: string): Promise<number | null> {
+    await this.running;
+    const agents = await this.listAgents();
+    return (
+      agents?.filter((agent) => agentModelHandle(agent)?.startsWith(`${prefix}/`)).length ?? null
+    );
+  }
 
+  private async listAgents(): Promise<Record<string, unknown>[] | null> {
     const response = await this.deps
       .request({
         type: "agent_list",
@@ -150,8 +159,16 @@ export class ModelFallback {
         this.deps.log?.(`Model fallback: agent_list failed (${errorMessage(error)})`);
         return null;
       });
-    if (!response) return [];
-    const agents = ((response as { agents?: unknown }).agents ?? []) as Record<string, unknown>[];
+    const agents = (response as { agents?: unknown } | null)?.agents;
+    return Array.isArray(agents) ? agents : null;
+  }
+
+  private async healNow(reason: string): Promise<FallbackMove[]> {
+    const to = this.usableDefault();
+    if (!to) return [];
+    if (!this.deps.sight.isLoaded() || this.observed.size === 0) return [];
+
+    const agents = (await this.listAgents()) ?? [];
 
     const moves: FallbackMove[] = [];
     for (const agent of agents) {

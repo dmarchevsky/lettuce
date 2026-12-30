@@ -401,6 +401,27 @@ describe("signing out", () => {
   });
 });
 
+test("idle waits for a renewal under way to be stored, and for nothing otherwise", async () => {
+  const held = Promise.withResolvers<Response>();
+  const { login, state, calls } = setup({
+    login: stored({ accessToken: access(-1) }),
+    answer: () => held.promise,
+  });
+  await login.idle();
+  const renewal = login.credentials();
+  await settled(() => calls.length > 0);
+  let idle = false;
+  const waiting = login.idle().then(() => {
+    idle = true;
+  });
+  await Bun.sleep(5);
+  expect(idle).toBe(false);
+  held.resolve(Response.json({ access_token: access(60), refresh_token: "refresh-2" }));
+  await waiting;
+  expect(state.login?.refreshToken).toBe("refresh-2");
+  await renewal;
+});
+
 test("no log line or status carries a token", async () => {
   const secrets = stored({ accessToken: `${access(-1)}SECRET`, refreshToken: "SECRET-refresh" });
   const { login, logs } = setup({

@@ -1626,7 +1626,14 @@ async function builtinHttp(request: Request): Promise<Response> {
       suggestedBaseUrl: "http://host.docker.internal:8080/v1",
     });
   }
-  if (pathname === "/api/codex/chatgpt") return json({ state: "signed_out", error: null });
+  if (pathname === "/api/chatgpt") {
+    return json({
+      state: "signed_out",
+      error: null,
+      writable: true,
+      usedBy: { mainModel: false, codexWorkers: false },
+    });
+  }
   if (pathname.startsWith("/api/codex/runs")) {
     // `runs` must be an array: CodexRunsList calls `.some()` on it directly,
     // so an absent field takes down the whole React tree, not just this panel.

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { copyText } from "../lib/clipboard.ts";
 import {
-  type CodexLogin,
-  cancelCodexLogin,
-  fetchCodexLogin,
+  type ChatGptLogin,
+  cancelChatGptLogin,
+  fetchChatGptLogin,
   LOGIN_POLL_MS,
-  signOutCodex,
-  startCodexLogin,
-} from "../lib/codex.ts";
+  planLabel,
+  signOutChatGpt,
+  startChatGptLogin,
+} from "../lib/chatgpt.ts";
+import { copyText } from "../lib/clipboard.ts";
 import { useConfirmation } from "./ConfirmSheet.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -15,20 +16,31 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** "you@example.com · Plus plan", or whatever half of it ChatGPT told us. */
 function accountLabel(login: { email: string | null; plan: string | null }): string {
-  const plan = login.plan ? `${login.plan[0]?.toUpperCase()}${login.plan.slice(1)} plan` : null;
-  return [login.email, plan].filter(Boolean).join(" · ") || "your ChatGPT account";
+  const plan = planLabel(login.plan);
+  return (
+    [login.email, plan ? `${plan} plan` : null].filter(Boolean).join(" · ") ||
+    "your ChatGPT account"
+  );
 }
 
 /**
- * The ChatGPT sign-in Codex workers run on (bff/src/codex/chatgpt/login.ts).
+ * The ChatGPT sign-in (bff/src/chatgpt/login.ts), one login shown in two places:
+ * `codex` under Settings → Codex workers, `provider` in the ChatGPT plan's sheet.
+ * `onLogin` hears every state, so the place around it can follow.
  *
- * Not part of the section's draft: signing in happens at ChatGPT and signing out
+ * Not part of the draft it sits in: signing in happens at ChatGPT and signing out
  * ends a login there, so neither can wait for Save. While a code is waiting this
  * asks the server every few seconds, because the approval arrives on whatever
  * device the user opened the page on.
  */
-export function CodexSignIn() {
-  const [login, setLogin] = useState<CodexLogin | null>(null);
+export function ChatGptSignIn({
+  place,
+  onLogin,
+}: {
+  place: "codex" | "provider";
+  onLogin?: (login: ChatGptLogin) => void;
+}) {
+  const [login, setLogin] = useState<ChatGptLogin | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const confirmation = useConfirmation();
@@ -38,7 +50,7 @@ export function CodexSignIn() {
   const refresh = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const next = await fetchCodexLogin();
+      const next = await fetchChatGptLogin();
       if (mine !== latest.current) return;
       setLogin(next);
       setLoadError(null);
@@ -54,6 +66,10 @@ export function CodexSignIn() {
     };
   }, [refresh]);
 
+  useEffect(() => {
+    if (login) onLogin?.(login);
+  }, [login, onLogin]);
+
   const waiting = login?.state === "waiting";
   useEffect(() => {
     if (!waiting) return;
@@ -61,7 +77,7 @@ export function CodexSignIn() {
     return () => clearInterval(timer);
   }, [waiting, refresh]);
 
-  const act = async (action: () => Promise<CodexLogin>, failed: string) => {
+  const act = async (action: () => Promise<ChatGptLogin>, failed: string) => {
     const mine = ++latest.current;
     setBusy(true);
     try {
@@ -75,7 +91,10 @@ export function CodexSignIn() {
       setBusy(false);
     }
   };
-  const signIn = () => void act(startCodexLogin, "Could not start the sign-in");
+  const signIn = () => void act(startChatGptLogin, "Could not start the sign-in");
+  /** What stands on this login: what runs on it now, and the workers when this is their page. */
+  const workers = place === "codex" || login?.usedBy.codexWorkers === true;
+  const mainModel = login?.usedBy.mainModel === true;
   const askSignOut = () =>
     confirmation.ask({
       title: "Sign out of ChatGPT?",
@@ -84,16 +103,27 @@ export function CodexSignIn() {
       body: (
         <>
           <p className="warning small">
-            The login ends at OpenAI and is deleted here. Workers on the subscription stop, and none
-            can start until you sign in again.
+            The login ends at OpenAI and is deleted here.
+            {workers
+              ? " Workers on the subscription stop, and none can start until you sign in again."
+              : null}
+            {mainModel
+              ? " Agents on the ChatGPT plan move to the default model; without one they cannot answer."
+              : null}
           </p>
+          {mainModel ? (
+            <p className="muted small">
+              An access token an agent has already read keeps working until it expires, up to 10
+              days.
+            </p>
+          ) : null}
           <p className="muted small">The settings on this page stay as they are.</p>
         </>
       ),
       run: async () => {
         const mine = ++latest.current;
         try {
-          const next = await signOutCodex();
+          const next = await signOutChatGpt();
           if (mine === latest.current) setLogin(next);
         } catch (error) {
           // The sheet says why; behind it, show what is true.
@@ -135,22 +165,29 @@ export function CodexSignIn() {
       {login.writable ? null : (
         <p className="warning small">
           Read-only here: this deployment signs nobody in, and an agent could sign itself in the
-          same way and use your plan. Set <code>SIGNIN=password</code> in <code>docker/.env</code>,
-          or run workers on an endpoint.
+          same way and use your plan. Set <code>SIGNIN=password</code> in <code>docker/.env</code>
+          {place === "codex" ? ", or run workers on an endpoint" : null}.
         </p>
       )}
       {login.state === "waiting" ? (
         <WaitingForApproval
           login={login}
           busy={busy}
-          onCancel={() => void act(cancelCodexLogin, "Could not cancel the sign-in")}
+          onCancel={() => void act(cancelChatGptLogin, "Could not cancel the sign-in")}
         />
       ) : login.state === "expired" ? (
         <>
           <p className="warning small" role="alert">
             <span>
-              The ChatGPT sign-in for {login.email ?? "your account"} is no longer valid, so Codex
-              workers cannot run. Sign in again to give them access.
+              The ChatGPT sign-in for {login.email ?? "your account"} is no longer valid
+              {workers && mainModel
+                ? ", so neither Codex workers nor agents on the plan can use it"
+                : workers
+                  ? ", so Codex workers cannot run"
+                  : mainModel
+                    ? ", so agents on the plan cannot use it"
+                    : null}
+              . Sign in again to restore it.
               {login.error ? ` The last attempt failed: ${login.error}` : null}
             </span>
           </p>
@@ -163,6 +200,7 @@ export function CodexSignIn() {
         <>
           <p className="pane-status" role="status">
             Signed in as {accountLabel(login)}
+            {place === "codex" && mainModel ? " · shared with Providers & models" : null}
           </p>
           <div className="button-row">{signOut}</div>
         </>
@@ -192,7 +230,7 @@ function WaitingForApproval({
   busy,
   onCancel,
 }: {
-  login: Extract<CodexLogin, { state: "waiting" }>;
+  login: Extract<ChatGptLogin, { state: "waiting" }>;
   busy: boolean;
   onCancel: () => void;
 }) {

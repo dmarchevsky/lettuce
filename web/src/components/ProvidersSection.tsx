@@ -1,4 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ChatGptLogin,
+  fetchChatGptLogin,
+  fetchChatGptUsage,
+  planLabel,
+  type UsageWindow,
+  usageLine,
+} from "../lib/chatgpt.ts";
 import { errorMessage } from "../lib/errors.ts";
 import { KEEP_STORED_HINT } from "../lib/field-hints.ts";
 import { fetchModelCaps, type ModelCapsStore } from "../lib/model-caps.ts";
@@ -127,6 +135,40 @@ interface Row {
   capsFixed?: boolean;
   provider?: Provider;
   connection?: ConnectionEntry;
+  /** The ChatGPT plan: there while it is a provider here, signed in or not. */
+  plan?: ChatGptLogin;
+  /** The plan's connection while its sign-in cannot be read: ours or not, nobody can say. */
+  planUnread?: boolean;
+}
+
+/** Why the ChatGPT plan serves nothing, and what became of the agents on it; null while it does. */
+export function planProblem(
+  login: ChatGptLogin,
+  connected: boolean,
+  fallback: { handle: string | null; served: boolean },
+  prefix: string,
+): string | null {
+  if (login.state === "signed_in") {
+    return connected
+      ? null
+      : "Signed in, but the app-server has not taken the sign-in. It is tried again within the hour and whenever the app-server reconnects.";
+  }
+  if (!fallback.handle) {
+    return "Signed out of ChatGPT, and there is no default model to move to: agents on this plan cannot answer. Sign in again, or set a default model above.";
+  }
+  // A default on the plan itself went with it.
+  if (!fallback.served || fallback.handle.startsWith(`${prefix}/`)) {
+    return "Signed out of ChatGPT, and the default model is not served either: agents on this plan cannot answer. Sign in again, or change the default model above.";
+  }
+  const left = login.agentsLeft ?? null;
+  if (left === 0) {
+    return "Signed out of ChatGPT. Agents that were on this plan moved to the default model.";
+  }
+  const who =
+    left === null
+      ? "Any agent still on this plan cannot answer"
+      : `${left} ${left === 1 ? "agent is" : "agents are"} still on this plan and cannot answer`;
+  return `Signed out of ChatGPT. ${who}: sign in again, or choose another model for ${left === 1 || left === null ? "it" : "them"}.`;
 }
 
 /**
@@ -145,6 +187,10 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [connections, setConnections] = useState<ConnectionEntry[]>([]);
   const [picks, setPicks] = useState<Record<string, ConnectionModels>>({});
+  /** The ChatGPT sign-in, null when it could not be read. */
+  const [login, setLogin] = useState<ChatGptLogin | null>(null);
+  /** The plan's limits; null while unread or when ChatGPT did not say. */
+  const [usage, setUsage] = useState<UsageWindow[] | null>(null);
   const [picker, setPicker] = useState<ConnectionTarget | null>(null);
   const [caps, setCaps] = useState<ModelCapsStore>({ models: {}, endpoints: {} });
   const [status, setStatus] = useState("");
@@ -191,8 +237,23 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
         success?: boolean;
         error?: string;
       }>("list_connect_providers", { target: "local" });
-      setConnections((response?.providers ?? []).filter(isConnected));
       setCaps(await fetchModelCaps());
+      const signIn = await fetchChatGptLogin().catch(() => null);
+      // Together: the connection alone reads as the app-server's own, which has a
+      // Disconnect that goes past the BFF.
+      setConnections((response?.providers ?? []).filter(isConnected));
+      setLogin(signIn);
+      if (signIn?.usedBy.mainModel && signIn.state === "signed_in") {
+        // Asked of ChatGPT itself, so nothing on the pane waits for it.
+        void fetchChatGptUsage().then(setUsage, async () => {
+          setUsage(null);
+          // Reading them is also how the server finds out that ChatGPT ended the login.
+          const now = await fetchChatGptLogin().catch(() => null);
+          if (now) setLogin(now);
+        });
+      } else {
+        setUsage(null);
+      }
       setStatus(response?.success === false ? (response.error ?? "") : "");
     } catch (cause) {
       setStatus(errorMessage(cause));
@@ -290,8 +351,15 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     else modelsByPrefix.set(prefix, [entry]);
   }
 
+  const planType = types.find((type) => type.auth === "chatgpt");
+  /** The plan is ours to run: a connection made with `letta connect` stays a plain one. */
+  const planLogin = planType && login?.usedBy.mainModel ? login : null;
+
   const registryPrefixes = new Set(providers.map((provider) => provider.prefix));
   const connectionRows: Row[] = [];
+  /** The plan's models; null while the app-server holds no connection for it. */
+  let planHandles: string[] | null = null;
+  let planUnread = false;
   for (const entry of connections) {
     const keys = connectionKeys(entry);
     const owned: string[] = [];
@@ -302,6 +370,11 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
     }
     if (owned.length > 0) registryPrefixes.add(handleProvider(owned[0] ?? "unknown"));
     const served = picks[entry.id];
+    if (entry.id === planType?.connection && (planLogin || login === null)) {
+      planHandles = owned;
+      planUnread = login === null;
+      continue;
+    }
     connectionRows.push({
       prefix: entry.id,
       name: entry.display_name,
@@ -315,6 +388,49 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       connection: entry,
       ...(served?.selected ? { total: served.served.length } : {}),
       capsFixed: types.some((type) => type.connection === entry.id),
+    });
+  }
+
+  if (planUnread && planType?.connection) {
+    connectionRows.push({
+      prefix: planType.connection,
+      name: planType.label,
+      typeLabel: "ChatGPT",
+      meta: "",
+      metaOk: false,
+      scope: "cloud",
+      models: [],
+      headerCount: 0,
+      owned: false,
+      planUnread: true,
+      problem: "The ChatGPT sign-in could not be read, so this plan cannot be changed right now.",
+      capsFixed: true,
+    });
+  }
+  if (planLogin && planType?.connection) {
+    const problem = planProblem(
+      planLogin,
+      planHandles !== null,
+      { handle: defaultModel, served: defaultModelServed },
+      planType.handlePrefix ?? planType.connection,
+    );
+    const signedIn = planLogin.state === "signed_in";
+    const served = picks[planType.connection];
+    connectionRows.push({
+      prefix: planType.connection,
+      name: planType.label,
+      typeLabel: signedIn ? (planLabel(planLogin.plan) ?? "ChatGPT") : "signed out",
+      meta: signedIn ? (planLogin.email ?? "") : "",
+      metaOk: true,
+      scope: "cloud",
+      // The served list can outlive a sign-out by a moment; what cannot answer is not offered.
+      models: problem ? [] : (planHandles ?? []),
+      headerCount: 0,
+      owned: false,
+      plan: planLogin,
+      ...(problem ? { problem } : {}),
+      ...(served?.selected ? { total: served.served.length } : {}),
+      capsFixed: true,
     });
   }
 
@@ -353,6 +469,7 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   const claimed = new Set<string>();
   for (const row of [...registryRows, ...connectionRows])
     for (const handle of row.models) claimed.add(handle);
+  for (const handle of planHandles ?? []) claimed.add(handle);
   // A held-back handle is claimed too. "Other models" is the answer to "nobody owns
   // this", and an untick says the opposite: it is this provider's model, one they chose
   // not to offer. Out of the row above *and* out of here is the whole point — leaving it
@@ -399,13 +516,49 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
   // A connection of one of the hosts naming models `vendor/model` edits in the
   // picker (endpoint, key, which models to show); any other keeps its own fields.
   const editConnection = (entry: ConnectionEntry) => {
-    const type = types.find((candidate) => candidate.connection === entry.id);
+    const type = types.find((candidate) => candidate.connection === entry.id && !candidate.auth);
     if (!type) {
       setEditingConnection(entry);
       return;
     }
     // Blank when the app-server stores none: the connection uses the catalog's own.
     setPicker({ type, baseUrl: connectionUrl(entry), editing: true });
+  };
+
+  const editPlan = () => {
+    if (planType) setPicker({ type: planType, baseUrl: "", editing: true });
+  };
+
+  // Through the BFF, not the raw command: it owns the switch, and would connect the
+  // plan again on its next pass.
+  const disconnectPlan = (row: Row) => {
+    confirmation.ask({
+      title: `Disconnect ${row.name}?`,
+      confirmLabel: "Disconnect",
+      pendingLabel: "Disconnecting…",
+      body: (
+        <>
+          <p className="warning small">
+            Agents on its models move to the default model; without one they cannot answer.
+          </p>
+          {row.plan?.state === "signed_in" ? (
+            <p className="muted small">
+              You stay signed in to ChatGPT, so Codex workers on the subscription carry on.
+            </p>
+          ) : null}
+        </>
+      ),
+      run: async () => {
+        try {
+          await removeProvider(row.prefix);
+        } catch (cause) {
+          throw new Error(`Could not disconnect ${row.name}: ${errorMessage(cause)}`);
+        }
+        toast(`Disconnected ${row.name}.`);
+        await load();
+        void models.refresh();
+      },
+    });
   };
 
   const disconnect = async (entry: ConnectionEntry) => {
@@ -456,19 +609,25 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
                 Remove
               </button>
             </>
-          ) : (
+          ) : row.planUnread ? null : (
             <>
               <button
                 type="button"
                 className="link"
-                onClick={() => editConnection(row.connection as ConnectionEntry)}
+                onClick={() =>
+                  row.plan ? editPlan() : editConnection(row.connection as ConnectionEntry)
+                }
               >
                 Edit
               </button>
               <button
                 type="button"
                 className="link danger"
-                onClick={() => void disconnect(row.connection as ConnectionEntry)}
+                onClick={() =>
+                  row.plan
+                    ? disconnectPlan(row)
+                    : void disconnect(row.connection as ConnectionEntry)
+                }
               >
                 Disconnect
               </button>
@@ -476,7 +635,31 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
           )}
         </div>
         {row.problem ? (
-          <p className="warning small">{row.problem}</p>
+          <p className="warning small">
+            <span>{row.problem}</span>
+            {row.plan && row.plan.state !== "signed_in" ? (
+              <button type="button" className="link" onClick={editPlan}>
+                Sign in
+              </button>
+            ) : null}
+            {row.planUnread ? (
+              <button type="button" className="link" onClick={() => void load()}>
+                Try again
+              </button>
+            ) : null}
+          </p>
+        ) : row.plan ? (
+          <>
+            <div className="prov-meta muted small">
+              <span className="ok">Connected</span>
+              {row.meta ? ` · ${row.meta}` : null}
+            </div>
+            {(usage ?? []).map((window) => (
+              <div key={window.label} className="prov-meta muted small">
+                {usageLine(window)}
+              </div>
+            ))}
+          </>
         ) : (
           <div className="prov-meta muted small">
             {row.metaOk ? <span className="ok">Connected</span> : null}
@@ -746,6 +929,9 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
         <ProviderFormSheet
           types={types}
           editing={form.editing}
+          planAdded={
+            planLogin !== null || connections.some((entry) => entry.id === planType?.connection)
+          }
           onClose={() => {
             setForm(null);
             // A save the app-server refused kept the sheet open; its row now says why.
@@ -788,7 +974,14 @@ export function ProvidersSection({ session }: { session: SessionApi }) {
       {picker ? (
         <ConnectionPickerSheet
           target={picker}
-          onClose={() => setPicker(null)}
+          onClose={() => {
+            setPicker(null);
+            // The plan's sheet signs in and out without a Save.
+            if (picker.type.auth) {
+              void load();
+              void models.refresh();
+            }
+          }}
           onSaved={() => {
             setPicker(null);
             toast(SAVED_NOW);

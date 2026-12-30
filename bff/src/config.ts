@@ -274,11 +274,11 @@ export interface GoogleConfig {
 }
 
 /**
- * Whether a session may put Codex workers on the ChatGPT plan or touch its login.
+ * Whether a session may put anything on the ChatGPT plan or touch its login.
  * The same reason as Google above, without an override: the plan is one person's
  * allowance, and an endpoint needs none of this.
  */
-export function codexPlanWritable(config: BffConfig): boolean {
+export function chatGptWritable(config: BffConfig): boolean {
   return config.signin !== "none";
 }
 

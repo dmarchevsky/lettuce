@@ -25,6 +25,10 @@ export interface ProviderType {
    * connects it, one per type, with this id as its handle prefix.
    */
   connection?: string;
+  /** What a connection's models are handled under, when that is not its id. */
+  handlePrefix?: string;
+  /** Set for the ChatGPT plan: it runs on the ChatGPT sign-in, with no key and no address. */
+  auth?: "chatgpt";
   /** What a base URL other than `baseUrl` costs; see `customEndpointNote`. */
   endpointNote?: string;
 }

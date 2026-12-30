@@ -5000,6 +5000,116 @@ try {
       await page.close();
     }
 
+  // The ChatGPT plan's sheet and its signed-out row, at both widths. The sign-in is
+  // answered here: a real one needs a person at ChatGPT, and pressing it on a live
+  // instance would start one. Anything but a read is refused, so a check that went
+  // too far fails instead of changing the instance.
+  if (await go("ChatGPT plan provider"))
+    for (const [label, options] of [
+      ["desktop", { viewport: DESKTOP }],
+      ["phone", { viewport: PHONE, isMobile: true, hasTouch: true }],
+    ] as const) {
+      const context = await browser.newContext(options);
+      const page = await context.newPage();
+      await signIn(page);
+      let login: Record<string, unknown> = { state: "signed_out", error: null };
+      let mainModel = false;
+      const written: string[] = [];
+      await page.route(/\/api\/chatgpt(\/|$)/, (route) => {
+        if (route.request().method() !== "GET") {
+          written.push(route.request().url());
+          return route.fulfill({ status: 403, body: "ui-check only looks" });
+        }
+        return route.fulfill({
+          json: {
+            ...login,
+            writable: true,
+            usedBy: { mainModel, codexWorkers: false },
+            agentsLeft: 2,
+          },
+        });
+      });
+      const sheet = page.locator(".sheet-panel");
+      const connect = sheet.locator('.sheet-actions button:text-is("Connect")');
+      // The panel's own buttons: before them it only says it is checking the sign-in.
+      const panel = sheet.locator(".button-row button").first();
+      /** Add provider, with the plan picked as its type. */
+      const openSheet = async () => {
+        await page.locator('.pane-bar button:has-text("Add provider")').click();
+        await sheet.locator(".picker-trigger").click();
+        await sheet.locator('.menu-row:has-text("ChatGPT plan")').click();
+        await panel.waitFor({ timeout: 10_000 });
+      };
+      // One load for every state: the BFF limits requests, and a reload per state meets
+      // that limit. Closing the sheet re-reads the providers, sign-in included.
+      const closeSheet = async () => {
+        await sheet.locator('.sheet-actions button:text-is("Cancel")').click();
+        await sheet.waitFor({ state: "detached", timeout: 5_000 });
+      };
+      await page.goto(`${ORIGIN}/?settings=providers`, { waitUntil: "networkidle" });
+      const states = [
+        ["signed-out", { state: "signed_out", error: null }],
+        [
+          "waiting",
+          {
+            state: "waiting",
+            url: "https://auth.openai.com/codex/device",
+            code: "ABCD-12345",
+            expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+          },
+        ],
+        ["signed-in", { state: "signed_in", email: "you@example.com", plan: "plus" }],
+      ] as const;
+      for (const [state, answer] of states) {
+        login = answer;
+        await openSheet();
+        const text = await sheet.innerText();
+        check(
+          `the plan's sheet asks for no address, key or headers (${state}, ${label})`,
+          !/Base URL|API key|Custom headers|Fetch models/.test(text),
+        );
+        check(
+          `it says agents can read the access token, and for how long (${state}, ${label})`,
+          /Agents can read/.test(text) && /10 days/.test(text),
+        );
+        check(
+          `Connect ${state === "signed-in" ? "is ready" : "waits for the sign-in"} (${state}, ${label})`,
+          (await connect.isEnabled()) === (state === "signed-in"),
+        );
+        const { clipped } = await overflow(page);
+        check(`the sheet does not overflow (${state}, ${label})`, clipped.length === 0, {
+          clipped,
+        });
+        await shot(page, `chatgpt-plan-sheet-${state}-${label}`);
+        if (state === "signed-in") {
+          login = { state: "signed_out", error: null };
+          mainModel = true;
+        }
+        await closeSheet();
+      }
+
+      const row = page.locator('.settings-pane li:has(strong:text-is("ChatGPT plan"))');
+      await row.waitFor({ timeout: 10_000 });
+      const warning = await row.locator("p.warning").innerText();
+      check(
+        `a signed-out plan keeps its row and says what that means (${label})`,
+        /Signed out of ChatGPT/.test(warning) && /default model|2 agents are still/.test(warning),
+        { warning },
+      );
+      await row.scrollIntoViewIfNeeded();
+      const { clipped } = await overflow(page);
+      check(`the signed-out row does not overflow (${label})`, clipped.length === 0, { clipped });
+      await shot(page, `chatgpt-plan-row-signed-out-${label}`);
+      await row.locator('button:text-is("Sign in")').click();
+      await panel.waitFor({ timeout: 10_000 });
+      check(
+        `its Sign in opens the sheet that has one (${label})`,
+        (await sheet.locator('button:text-is("Sign in to ChatGPT")').count()) === 1,
+      );
+      check(`nothing was written while looking (${label})`, written.length === 0, { written });
+      await context.close();
+    }
+
   if (await go("Memory link graph"))
     for (const [label, options] of [
       ["desktop", { viewport: DESKTOP }],

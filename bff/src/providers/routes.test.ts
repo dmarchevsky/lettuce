@@ -3,6 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { SignInNeededError } from "../chatgpt/login.ts";
 import type { ContextSizer } from "../session/context-size.ts";
 import type { DefaultModelStore } from "./default-model.ts";
 import type { FallbackMove } from "./fallback.ts";
@@ -38,6 +39,8 @@ async function setup(
     served?: Record<string, string[]>;
     diagnostics?: string | null;
     connectError?: string;
+    /** The ChatGPT plan: whether it is a provider already, may be changed, and how adding it fails. */
+    plan?: { on?: boolean; writable?: boolean; error?: Error };
     /** Base URLs the app-server holds for a connection (`connected.base_url`). */
     bases?: Record<string, string>;
     /** A default already stored — the way to ask about one that stopped being served. */
@@ -93,6 +96,18 @@ async function setup(
     },
     disconnect: async (providerId) => {
       calls.push(`disconnect ${providerId}`);
+    },
+    chatGpt: {
+      writable: overrides.plan?.writable ?? true,
+      isOn: async () => overrides.plan?.on ?? false,
+      enable: async () => {
+        if (overrides.plan?.error) throw overrides.plan.error;
+        calls.push("plan on");
+      },
+      disable: async () => {
+        if (overrides.plan?.error) throw overrides.plan.error;
+        calls.push("plan off");
+      },
     },
     readDiagnostics: async () => overrides.diagnostics ?? null,
     defaults: {
@@ -976,5 +991,120 @@ describe("GET /api/providers/served-context", () => {
       "/api/providers/served-context?handle=llama-cpp/Qwen&handle=ollama/qwen3&handle=our-ollama/qwen3&handle=groq/llama",
     );
     expect(probedBases()).toEqual(["http://192.0.2.7:8080/v1"]);
+  });
+});
+
+describe("the ChatGPT plan", () => {
+  const add = (app: Hono<TestEnv>) => send(app, "POST", "/api/providers", { type: "chatgpt-plan" });
+
+  test("is added from the login the BFF holds, never through the key path", async () => {
+    const f = await setup();
+    f.modelCaps.setHiddenModels("openai-codex", ["left-out-before"]);
+    const answer = await add(f.app);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({
+      provider: { prefix: "openai-codex", connection: "openai-codex-oauth" },
+    });
+    expect(f.calls).toEqual(["plan on"]);
+    expect(f.modelCaps.hiddenModels().size).toBe(0);
+    expect(f.modelCaps.endpoints()).toEqual({});
+    expect(f.refreshes()).toBe(1);
+  });
+
+  test("there is one: a second add is refused, and so is one over the app-server's own", async () => {
+    for (const over of [{ plan: { on: true } }, { connected: ["openai-codex"] }]) {
+      const f = await setup(over);
+      expect((await add(f.app)).status).toBe(409);
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  test("with nobody signing in it cannot be added, and can still be removed", async () => {
+    const f = await setup({ plan: { writable: false } });
+    const refused = await add(f.app);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("SIGNIN=password");
+    const removed = await send(f.app, "DELETE", "/api/providers?prefix=openai-codex-oauth");
+    expect(removed.status).toBe(200);
+    expect(f.calls).toEqual(["plan off"]);
+  });
+
+  test("no sign-in and a refused connect are told apart", async () => {
+    const unsigned = await setup({ plan: { error: new SignInNeededError("Sign in first") } });
+    expect((await add(unsigned.app)).status).toBe(409);
+    const broken = await setup({ plan: { error: new Error("upstream said no") } });
+    const answer = await add(broken.app);
+    expect(answer.status).toBe(502);
+    expect(await answer.text()).toBe("upstream said no");
+  });
+
+  test("its models are listed and picked by connection id, and hidden by handle prefix", async () => {
+    const f = await setup({
+      connected: ["openai-codex"],
+      served: { "openai-codex": ["gpt-a", "gpt-b"] },
+    });
+    const picked = await send(f.app, "PUT", "/api/providers/connection-models", {
+      prefix: "openai-codex-oauth",
+      models: ["gpt-b"],
+    });
+    expect(picked.status).toBe(200);
+    expect([...(f.modelCaps.hiddenModels().get("openai-codex") ?? [])]).toEqual(["gpt-a"]);
+    const listed = (await (await send(f.app, "GET", "/api/providers")).json()) as {
+      connections: Record<string, unknown>;
+    };
+    expect(listed.connections["openai-codex-oauth"]).toEqual({
+      selected: ["gpt-b"],
+      served: ["gpt-a", "gpt-b"],
+    });
+  });
+
+  const named = (name: string, over = {}) => ({
+    name,
+    type: "openai-compatible",
+    baseUrl: "http://192.0.2.1/v1",
+    models: ["m"],
+    ...over,
+  });
+
+  test("signed out, its handles stay its own: no named provider can take the prefix", async () => {
+    const f = await setup({ plan: { on: true } });
+    const answer = await send(f.app, "POST", "/api/providers", named("OpenAI Codex"));
+    expect(answer.status).toBe(409);
+    expect(f.modelCaps.endpoints()).toEqual({});
+    // Not added here, the name is free.
+    const free = await setup();
+    expect((await send(free.app, "POST", "/api/providers", named("OpenAI Codex"))).status).toBe(
+      200,
+    );
+  });
+
+  test("a provider cannot take its connection id, and one that did before is removed as itself", async () => {
+    const f = await setup({ plan: { on: true } });
+    const answer = await send(f.app, "POST", "/api/providers", named("OpenAI Codex OAuth"));
+    expect(answer.status).toBe(409);
+    f.modelCaps.setEndpoint("openai-codex-oauth", {
+      baseUrl: "http://192.0.2.1/v1",
+      api: "openai-completions",
+      apiKey: null,
+      models: ["m"],
+      name: "OpenAI Codex OAuth",
+    } as never);
+    const removed = await send(f.app, "DELETE", "/api/providers?prefix=openai-codex-oauth");
+    expect(removed.status).toBe(200);
+    expect(f.calls).toEqual([]);
+    expect(f.modelCaps.endpoints()).toEqual({});
+  });
+
+  test("a stored provider cannot be turned into it", async () => {
+    const f = await setup();
+    await send(f.app, "POST", "/api/providers", named("mine", { type: "openai", apiKey: "k" }));
+    const answer = await send(
+      f.app,
+      "POST",
+      "/api/providers",
+      named("mine", { type: "chatgpt-plan", prefix: "mine" }),
+    );
+    expect(answer.status).toBe(400);
+    expect(f.modelCaps.endpoints().mine?.api).not.toBe("openai-codex-responses");
   });
 });
