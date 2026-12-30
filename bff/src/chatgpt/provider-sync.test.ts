@@ -320,15 +320,15 @@ describe("getting back in step", () => {
 
 describe("renewing early", () => {
   test("tokens that never live two days are renewed once a check, not in a loop", async () => {
-    const { f, sync } = setup();
+    const { f, sync, settled } = setup();
     f.lifetime = DAY;
     f.now = START + 9 * DAY;
     await sync.reconcile();
-    await Bun.sleep(30);
+    await settled();
     expect(f.renewals).toBe(1);
     f.now += 60 * 60_000;
     sync.settle();
-    await Bun.sleep(30);
+    await settled();
     expect(f.renewals).toBe(2);
   });
 
@@ -337,6 +337,7 @@ describe("renewing early", () => {
     f.lifetime = -DAY;
     f.now = START + 11 * DAY;
     await sync.reconcile().catch(() => {});
+    // Not `settled()`: its own passes would each renew a token that is over.
     await Bun.sleep(30);
     expect(f.renewals).toBe(1);
   });
