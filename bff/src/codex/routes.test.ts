@@ -1,17 +1,17 @@
 /**
- * Subscription mode over the real routes, with an in-memory Codex home and a fake
- * ChatGPT: what is written where agents can read, what a browser is told, and what
- * the `codex` profile token still switches off.
+ * Subscription mode over the real routes, with an in-memory Codex home: what is
+ * written where agents can read, what a browser is told, and what the `codex`
+ * profile token still switches off.
  */
 import { expect, test } from "bun:test";
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { ChatGptLogin, type StoredLogin } from "../chatgpt/login.ts";
+import { createWorkerSwitch } from "../chatgpt/switch.ts";
 import type { RouteEnv } from "../route-env.ts";
-import { ChatGptLogin, type StoredLogin } from "./chatgpt/login.ts";
 import { codexProxyBaseUrl } from "./chatgpt/proxy.ts";
-import { createProxySwitch } from "./chatgpt/switch.ts";
 import { registerCodexRoutes } from "./routes.ts";
 import { type CodexFileIo, reapplyCodexSettings } from "./service.ts";
 import { CODEX_AUTH_PATH, CODEX_CONFIG_PATH, CODEX_SETTINGS_PATH } from "./settings.ts";
@@ -39,30 +39,9 @@ function setup(
     write: async (path, content) => void files.set(path, content),
     listFiles: async () => null,
   };
-  let stored = options.login ?? null;
-  const asked: string[] = [];
   const chatgpt = new ChatGptLogin({
     log: () => {},
-    fetch: async (url) => {
-      asked.push(new URL(url).pathname);
-      if (url.includes("usercode")) {
-        return Response.json({
-          device_auth_id: "SECRET-device",
-          user_code: "AB-12",
-          interval: "5",
-        });
-      }
-      return new Response("{}", { status: url.includes("deviceauth") ? 403 : 200 });
-    },
-    io: {
-      read: async () => stored,
-      write: async (next) => {
-        stored = next;
-      },
-      clear: async () => {
-        stored = null;
-      },
-    },
+    io: { read: async () => options.login ?? null, write: async () => {}, clear: async () => {} },
   });
   let on = false;
   const switched: boolean[] = [];
@@ -91,7 +70,7 @@ function setup(
     });
     return { status: response.status, text: await response.text() };
   };
-  return { files, io, proxySwitch, switched, chatgpt, asked, call, stored: () => stored };
+  return { files, io, proxySwitch, switched, call };
 }
 
 const everyFile = (files: Map<string, string>) => [...files.values()].join("\n");
@@ -159,64 +138,21 @@ test("dropping the profile switches subscription workers off and keeps the choic
   expect(f.files.has(CODEX_AUTH_PATH)).toBe(true);
 });
 
-test("the sign-in routes answer 404 with the profile off, and reach nobody", async () => {
+test("with the profile off the worker settings stay shut", async () => {
   const f = setup({ login: login(), codexEnabled: false });
-  for (const [method, path] of [
-    ["GET", "/api/codex/chatgpt"],
-    ["POST", "/api/codex/chatgpt/login"],
-    ["DELETE", "/api/codex/chatgpt/login"],
-    ["DELETE", "/api/codex/chatgpt"],
-  ] as const) {
-    expect((await f.call(method, path)).status).toBe(404);
-  }
-  expect(f.asked).toEqual([]);
-  expect(f.stored()).not.toBeNull();
+  expect((await f.call("PUT", "/api/codex/settings", { enabled: true })).status).toBe(404);
 });
 
-test("no sign-in answer carries a token", async () => {
-  const f = setup({ login: login() });
-  const status = await f.call("GET", "/api/codex/chatgpt");
-  expect(JSON.parse(status.text)).toEqual({
-    state: "signed_in",
-    email: "you@example.com",
-    plan: "plus",
-    writable: true,
-  });
-  const out = await f.call("DELETE", "/api/codex/chatgpt");
-  expect(JSON.parse(out.text)).toEqual({ state: "signed_out", error: null, writable: true });
-  expect(f.stored()).toBeNull();
-
-  const started = await f.call("POST", "/api/codex/chatgpt/login");
-  expect(JSON.parse(started.text)).toMatchObject({ state: "waiting", code: "AB-12" });
-  const cancelled = await f.call("DELETE", "/api/codex/chatgpt/login");
-  expect(JSON.parse(cancelled.text)).toEqual({
-    state: "signed_out",
-    error: null,
-    writable: true,
-  });
-  expect(status.text + out.text + started.text + cancelled.text).not.toContain("SECRET");
-});
-
-test("with nobody signing in, nothing can put workers on the plan or touch the login", async () => {
+test("with nobody signing in, nothing can put workers on the plan", async () => {
   const f = setup({ login: login(), signedInByUser: false });
-  const put = (body: unknown) => f.call("PUT", "/api/codex/settings", body);
-  for (const answer of [
-    await put({ enabled: true, mode: "subscription" }),
-    await f.call("POST", "/api/codex/chatgpt/login"),
-    await f.call("DELETE", "/api/codex/chatgpt/login"),
-    await f.call("DELETE", "/api/codex/chatgpt"),
-  ]) {
-    expect(answer.status).toBe(403);
-    expect(answer.text).toContain("SIGNIN=password");
-  }
-  expect(f.files.size).toBe(0);
-  expect(f.asked).toEqual([]);
-  expect(f.stored()).not.toBeNull();
-  expect(await f.proxySwitch.isOn()).toBe(false);
-  expect(JSON.parse((await f.call("GET", "/api/codex/chatgpt")).text)).toMatchObject({
-    state: "signed_in",
-    writable: false,
+  const answer = await f.call("PUT", "/api/codex/settings", {
+    enabled: true,
+    mode: "subscription",
   });
+  expect(answer.status).toBe(403);
+  expect(answer.text).toContain("SIGNIN=password");
+  expect(f.files.size).toBe(0);
+  expect(await f.proxySwitch.isOn()).toBe(false);
 });
 
 test("with nobody signing in, an endpoint still saves and workers can still be stopped", async () => {
@@ -269,10 +205,10 @@ test("a save that fails leaves the proxy shut", async () => {
 test("the switch is a private file, off when missing or unreadable", async () => {
   const dir = await mkdtemp(join(tmpdir(), "codex-switch-"));
   try {
-    const proxySwitch = createProxySwitch(dir);
+    const proxySwitch = createWorkerSwitch(dir);
     expect(await proxySwitch.isOn()).toBe(false);
     await proxySwitch.set(true);
-    expect(await createProxySwitch(dir).isOn()).toBe(true);
+    expect(await createWorkerSwitch(dir).isOn()).toBe(true);
     const [name, ...rest] = await readdir(dir);
     expect(rest).toEqual([]);
     expect((await stat(join(dir, name as string))).mode & 0o777).toBe(0o600);

@@ -101,7 +101,7 @@ $LETTA_STATE_DIR/
 
 Its compose default `../..` is a trap in a worktree (resolves to `.dev-flow/<slug>`), hence the absolute path
 in `docker/.env`. Named volumes: `bff-data` (web-push endpoints, pin/archive lists, avatars, image key, MCP
-tokens), `bff-auth` (password hash, Codex's ChatGPT login), `google-policy` / `google-creds` (never mountable by app-server). A
+tokens), `bff-auth` (password hash, the ChatGPT login), `google-policy` / `google-creds` (never mountable by app-server). A
 backup is a `tar` of `LETTA_STATE_DIR` plus those volumes. `bun run migrate-state` moves older installs off
 named volumes (copies, verifies, never deletes — memfs history is the only record of what an agent learned).
 
@@ -132,7 +132,7 @@ files and traps.
 | `channel-gateway`, Telegram pairing, the Slack app's agent binding, compose profiles for channels | `lettuce-channels` |
 | `bff/src/mcp/`, `bff/src/mcp-bridge/`, `bff/src/internal-tools/`, Settings → MCP / Web search | `lettuce-mcp-and-mods` |
 | `bff/src/skills/`, `docker/agent-skills/`, Settings → Global skills, `skill_enable` | `lettuce-skill-discovery` |
-| `docker/codex/`, `bff/src/codex/`, `bff/src/claude/`, Settings → Codex / Claude Code workers | `lettuce-coding-workers` |
+| `docker/codex/`, `bff/src/codex/`, `bff/src/claude/`, `bff/src/chatgpt/`, Settings → Codex / Claude Code workers | `lettuce-coding-workers` |
 | `bff/src/google/`, `docker/google-mcp/`, OAuth scopes, Settings → Google Workspace | `lettuce-google-integration` |
 | `bff/src/agents/tool-access.ts`, the policy mod, the Agent tab's Tools chip, `bff/src/pi/agent-settings.ts` | `lettuce-per-agent-tool-access` |
 | `ACCESS`/`SIGNIN`, `bff/src/auth/`, the password store, Settings → Access / Sign-in | `lettuce-access-and-signin` |

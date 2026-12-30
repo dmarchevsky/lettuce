@@ -13,6 +13,9 @@
  */
 
 import type { Context, Hono } from "hono";
+import { SignInNeededError } from "../chatgpt/login.ts";
+import type { ChatGptProviderSync } from "../chatgpt/provider-sync.ts";
+import { CHATGPT_READ_ONLY } from "../chatgpt/routes.ts";
 import { errorMessage } from "../errors.ts";
 import type { RouteEnv } from "../route-env.ts";
 import type { ContextSizer } from "../session/context-size.ts";
@@ -21,6 +24,8 @@ import type { FallbackMove } from "./fallback.ts";
 import { isHandleServed } from "./fallback.ts";
 import { type ReconciledProvider, reconcileChanged } from "./reconcile.ts";
 import {
+  CONNECTION_TYPES,
+  connectionPrefix,
   type ParsedProvider,
   PROVIDER_TYPES,
   ProviderError,
@@ -55,6 +60,11 @@ export interface ProviderRouteDeps {
   connect: (providerId: string, fields: { apiKey: string; baseUrl?: string }) => Promise<void>;
   /** `disconnect_provider` on the local target; throws with what upstream said. */
   disconnect: (providerId: string) => Promise<void>;
+  /** The ChatGPT plan's connection, made from the BFF's own login. */
+  chatGpt: Pick<ChatGptProviderSync, "isOn" | "enable" | "disable"> & {
+    /** Somebody signs in here, so a session proves a person asked (`chatGptWritable`). */
+    writable: boolean;
+  };
   /** letta-code's mod diagnostics report (`MOD_DIAGNOSTICS_PATH`), or null. */
   readDiagnostics: () => Promise<string | null>;
   /** The fallback handle (`providers/default-model.ts`). */
@@ -124,6 +134,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     resyncMods,
     connect,
     disconnect,
+    chatGpt,
     readDiagnostics,
     defaults,
     fallback,
@@ -244,10 +255,11 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     // catalog gained since is picked and one it dropped counts nowhere; null means
     // nothing was ever unticked.
     const connections = Object.fromEntries(
-      PROVIDER_TYPES.flatMap((type) => {
-        if (!type.connection || !providerSight.isConnected(type.connection)) return [];
-        const served = (providerSight.servedModels(type.connection) ?? []).map((m) => m.id);
-        const hidden = modelCaps.hiddenModels().get(type.connection);
+      CONNECTION_TYPES.flatMap((type) => {
+        const prefix = connectionPrefix(type);
+        if (!providerSight.isConnected(prefix)) return [];
+        const served = (providerSight.servedModels(prefix) ?? []).map((m) => m.id);
+        const hidden = modelCaps.hiddenModels().get(prefix);
         return [
           [
             type.connection,
@@ -281,13 +293,14 @@ export function registerProviderRoutes<Env extends RouteEnv>(
   // The models picked from a connection the app-server holds. What is stored is the
   // served models left out (`allowlist.ts`), so later additions show up. Only for
   // a connection type's live connection — a provider we render carries its own list.
+  // The body's `prefix` is the connection's id, which is what the browser lists by.
   app.put("/api/providers/connection-models", async (c) => {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    const prefix = typeof body?.prefix === "string" ? body.prefix : "";
-    if (!PROVIDER_TYPES.some((type) => type.connection === prefix)) {
-      return c.text(`${prefix || "That"} is not a connection the app-server holds`, 400);
-    }
-    if (!providerSight.isConnected(prefix)) return c.text(`${prefix} is not connected`, 409);
+    const id = typeof body?.prefix === "string" ? body.prefix : "";
+    const type = CONNECTION_TYPES.find((candidate) => candidate.connection === id);
+    if (!type) return c.text(`${id || "That"} is not a connection the app-server holds`, 400);
+    const prefix = connectionPrefix(type);
+    if (!providerSight.isConnected(prefix)) return c.text(`${type.label} is not connected`, 409);
     const models = Array.isArray(body?.models)
       ? body.models.filter((id): id is string => typeof id === "string" && id.trim() !== "")
       : [];
@@ -298,7 +311,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
       prefix,
       served.filter((id) => !picked.has(id)),
     );
-    return c.json({ prefix, models: served.filter((id) => picked.has(id)) });
+    return c.json({ prefix: id, models: served.filter((model) => picked.has(model)) });
   });
 
   app.post("/api/providers", async (c) => {
@@ -321,6 +334,17 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     if (stored?.name && stored.name !== parsed.name) {
       return c.text(
         `Another provider already answers to "${parsed.name}" — two providers cannot share the handle ${parsed.prefix}.`,
+        409,
+      );
+    }
+    // The plan's names, connected or not: signed out it holds no connection, and comes back to both.
+    const planName = CONNECTION_TYPES.find(
+      (type) =>
+        type.auth && (type.connection === parsed.prefix || type.handlePrefix === parsed.prefix),
+    );
+    if (!stored && planName && (planName.connection === parsed.prefix || (await chatGpt.isOn()))) {
+      return c.text(
+        `${parsed.prefix} belongs to the ${planName.label} — name the provider something else.`,
         409,
       );
     }
@@ -393,7 +417,8 @@ export function registerProviderRoutes<Env extends RouteEnv>(
 
   /**
    * A type the app-server's own connection serves (`ProviderType.connection`):
-   * the key and endpoint go to `connect_provider`, and no mod is rendered for it.
+   * the key and endpoint go to `connect_provider` — for a plan, the BFF's own login
+   * does (`connectPlan`) — and no mod is rendered for it.
    * Upstream's connect is create-or-update, so an existing connection is refused
    * rather than having its key silently replaced — its row's Edit does that.
    */
@@ -409,6 +434,10 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         `A provider of yours already uses the handle ${parsed.prefix}/ — remove it before connecting ${parsed.name}.`,
         409,
       );
+    }
+    if (parsed.auth) {
+      const refused = await connectPlan(c, parsed);
+      return refused ?? connected(c, parsed, false);
     }
     // `update` is the row's Edit: re-issuing connect_provider is upstream's own
     // edit (create-or-update), so only a fresh add is refused over a live one.
@@ -442,9 +471,32 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         );
       }
     }
+    return connected(c, parsed, update);
+  }
+
+  /** Hands the app-server the ChatGPT login. What stands in the way, or null once connected. */
+  async function connectPlan(c: Context, parsed: ParsedProvider): Promise<Response | null> {
+    if (!chatGpt.writable) return c.text(CHATGPT_READ_ONLY, 403);
+    if (await chatGpt.isOn()) return c.text(`${parsed.name} is already a provider here.`, 409);
+    if (providerSight.isConnected(parsed.prefix)) {
+      return c.text(
+        `The app-server already has a ${parsed.name} connection of its own. Disconnect it first.`,
+        409,
+      );
+    }
+    try {
+      await chatGpt.enable();
+      return null;
+    } catch (error) {
+      return c.text(errorMessage(error), error instanceof SignInNeededError ? 409 : 502);
+    }
+  }
+
+  /** The answer once a connection is live. */
+  async function connected(c: Context, parsed: ParsedProvider, update: boolean) {
     // A fresh connection starts from everything it serves; picks from an earlier
     // one would hide models the operator never chose against. An edit keeps them.
-    if (!update) modelCaps.clearHiddenModels(providerId);
+    if (!update) modelCaps.clearHiddenModels(parsed.prefix);
     await providerSight.refresh().catch(() => {});
     return c.json({
       provider: {
@@ -455,7 +507,7 @@ export function registerProviderRoutes<Env extends RouteEnv>(
         scope: parsed.scope,
         baseUrl: parsed.baseUrl,
         models: parsed.models,
-        connection: providerId,
+        connection: parsed.connection,
       },
       mod: "unchanged",
     });
@@ -465,6 +517,16 @@ export function registerProviderRoutes<Env extends RouteEnv>(
     if (!isReady()) return c.text("App-server is not connected", 503);
     const prefix = slugifyName(c.req.query("prefix"));
     if (!prefix) return c.text("prefix is required", 400);
+    const plan = CONNECTION_TYPES.find((type) => type.auth && type.connection === prefix);
+    // One of ours saved under that name before it was refused goes first, as itself.
+    if (plan && !modelCaps.endpoints()[prefix]) {
+      try {
+        await chatGpt.disable();
+      } catch (error) {
+        return c.text(errorMessage(error), 502);
+      }
+      return c.json({ removed: true, mod: "unchanged" });
+    }
     const removed = modelCaps.removeProvider(prefix);
     const mod = await resyncMods("Settings → providers", {
       refreshCatalog: false,

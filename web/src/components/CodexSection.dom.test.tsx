@@ -9,10 +9,13 @@
  * whole seam — the section reads and writes one route, so the PUT list is the record of what it sent.
  */
 import { afterEach, expect, test } from "bun:test";
-import type { CodexLogin, CodexSettings } from "../lib/codex.ts";
+import type { ChatGptLogin } from "../lib/chatgpt.ts";
+import type { CodexSettings } from "../lib/codex.ts";
 import { click, mount, pick, settle, type } from "../test/harness.tsx";
 import { CodexSection } from "./CodexSection.tsx";
 import { ToastLayer } from "./Toast.tsx";
+
+const usedBy = { mainModel: false, codexWorkers: false };
 
 interface Fixture {
   handle: Awaited<ReturnType<typeof mount>>;
@@ -48,19 +51,19 @@ async function setup(
     settings?: CodexSettings;
     suggestedBaseUrl?: string | null;
     /** What the sign-in routes answer: the last one repeats. */
-    login?: (CodexLogin | Response)[];
+    login?: (ChatGptLogin | Response)[];
   } = {},
 ): Promise<Fixture> {
   const settings = options.settings ?? stored();
   const puts: unknown[] = [];
   const logins: string[] = [];
   const answers = [
-    ...(options.login ?? [{ state: "signed_out", error: null, writable: true } as const]),
+    ...(options.login ?? [{ state: "signed_out", error: null, writable: true, usedBy } as const]),
   ];
 
   const previousFetch = globalThis.fetch;
   globalThis.fetch = (async (url: unknown, init?: { method?: string; body?: string }) => {
-    if (String(url).startsWith("/api/codex/chatgpt")) {
+    if (String(url).startsWith("/api/chatgpt")) {
       logins.push(`${init?.method ?? "GET"} ${String(url)}`);
       const answer = answers.length > 1 ? answers.shift() : answers[0];
       return answer instanceof Response ? answer : Response.json(answer);
@@ -191,6 +194,7 @@ const signedIn = {
   email: "you@example.com",
   plan: "plus",
   writable: true,
+  usedBy,
 } as const;
 const waiting = {
   state: "waiting",
@@ -198,6 +202,7 @@ const waiting = {
   code: "ABCD-1234",
   expiresAt: "2026-12-29T14:32:00Z",
   writable: true,
+  usedBy,
 } as const;
 const modeSelect = (f: Fixture) => f.field("Run on").querySelector("select") as HTMLSelectElement;
 
@@ -246,9 +251,9 @@ test("signing in shows the code, can be cancelled, and never waits for Save", as
   const f = await setup({
     settings: stored({ mode: "subscription" }),
     login: [
-      { state: "signed_out", error: null, writable: true },
+      { state: "signed_out", error: null, writable: true, usedBy },
       waiting,
-      { state: "signed_out", error: null, writable: true },
+      { state: "signed_out", error: null, writable: true, usedBy },
     ],
   });
   await click(f.handle.button("Sign in to ChatGPT") as HTMLButtonElement);
@@ -261,11 +266,25 @@ test("signing in shows the code, can be cancelled, and never waits for Save", as
   await settle();
   expect(f.handle.button("Sign in to ChatGPT")).not.toBeNull();
   expect(f.logins).toEqual([
-    "GET /api/codex/chatgpt",
-    "POST /api/codex/chatgpt/login",
-    "DELETE /api/codex/chatgpt/login",
+    "GET /api/chatgpt",
+    "POST /api/chatgpt/login",
+    "DELETE /api/chatgpt/login",
   ]);
   expect(f.puts).toEqual([]);
+  f.handle.unmount();
+});
+
+test("a sign-in the ChatGPT plan provider also runs on says it is shared, and what a sign-out stops", async () => {
+  const f = await setup({
+    settings: stored({ mode: "subscription" }),
+    login: [{ ...signedIn, usedBy: { mainModel: true, codexWorkers: true } }],
+  });
+  expect(f.handle.el.textContent).toContain("Plus plan · shared with Providers & models");
+  expect(f.handle.el.textContent).toContain("does give agents an access token they can read");
+  await click(f.handle.button("Sign out") as HTMLButtonElement);
+  const asked = f.handle.text("[role=dialog]");
+  expect(asked).toContain("Workers on the subscription stop");
+  expect(asked).toContain("Agents on the ChatGPT plan move to the default model");
   f.handle.unmount();
 });
 
@@ -293,7 +312,12 @@ test("a failed sign-in is a warning with its reason and a way to try again", asy
   const f = await setup({
     settings: stored({ mode: "subscription" }),
     login: [
-      { state: "signed_out", error: "The code expired before it was approved.", writable: true },
+      {
+        state: "signed_out",
+        error: "The code expired before it was approved.",
+        writable: true,
+        usedBy,
+      },
       waiting,
     ],
   });
@@ -302,7 +326,7 @@ test("a failed sign-in is a warning with its reason and a way to try again", asy
   expect(f.handle.all(".pane-status").length).toBe(0);
   await click(f.handle.button("Try again") as HTMLButtonElement);
   await settle();
-  expect(f.logins.at(-1)).toBe("POST /api/codex/chatgpt/login");
+  expect(f.logins.at(-1)).toBe("POST /api/chatgpt/login");
   f.handle.unmount();
 });
 
@@ -329,16 +353,16 @@ const confirmSignOut = (f: Fixture) =>
 test("signing out asks first, and Cancel ends nothing", async () => {
   const f = await setup({
     settings: stored({ mode: "subscription" }),
-    login: [signedIn, { state: "signed_out", error: null, writable: true }],
+    login: [signedIn, { state: "signed_out", error: null, writable: true, usedBy }],
   });
   await click(f.handle.button("Sign out") as HTMLButtonElement);
-  expect(f.logins).toEqual(["GET /api/codex/chatgpt"]);
+  expect(f.logins).toEqual(["GET /api/chatgpt"]);
   await click(f.handle.button("Cancel") as HTMLButtonElement);
-  expect(f.logins).toEqual(["GET /api/codex/chatgpt"]);
+  expect(f.logins).toEqual(["GET /api/chatgpt"]);
   await click(f.handle.button("Sign out") as HTMLButtonElement);
   await click(confirmSignOut(f));
   await settle();
-  expect(f.logins).toEqual(["GET /api/codex/chatgpt", "DELETE /api/codex/chatgpt"]);
+  expect(f.logins).toEqual(["GET /api/chatgpt", "DELETE /api/chatgpt"]);
   expect(f.handle.all("[role=dialog]").length).toBe(0);
   expect(f.handle.button("Sign in to ChatGPT")).not.toBeNull();
   f.handle.unmount();
@@ -350,7 +374,7 @@ test("a sign-out that fails says why and re-reads the sign-in", async () => {
     login: [
       signedIn,
       new Response("timed out", { status: 502 }),
-      { state: "signed_out", error: null, writable: true },
+      { state: "signed_out", error: null, writable: true, usedBy },
     ],
   });
   await click(f.handle.button("Sign out") as HTMLButtonElement);
@@ -364,7 +388,7 @@ test("a sign-out that fails says why and re-reads the sign-in", async () => {
 test("where nobody signs in, the ChatGPT sign-in is read-only and says why", async () => {
   const f = await setup({
     settings: stored({ mode: "subscription" }),
-    login: [{ state: "signed_out", error: null, writable: false }],
+    login: [{ state: "signed_out", error: null, writable: false, usedBy }],
   });
   expect(f.handle.text("p.warning")).toContain("SIGNIN=password");
   expect(f.handle.button("Sign in to ChatGPT")?.disabled).toBe(true);

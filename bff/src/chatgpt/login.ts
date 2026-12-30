@@ -1,5 +1,7 @@
 /**
- * The ChatGPT login Codex workers run on, held where no agent can read it.
+ * The one ChatGPT login, held where no agent can read it. Two things run on it:
+ * Codex workers in subscription mode (`codex/chatgpt/proxy.ts`), and the ChatGPT
+ * plan as a main-model provider (`provider-sync.ts`).
  *
  * Codex's own device login (`codex login --device-auth`), run by the BFF: the
  * user opens a link on any device and types a one-time code. Endpoints, client
@@ -8,8 +10,9 @@
  * when a Codex bump makes sign-in or renewal fail.
  *
  * The login lives on the `bff-auth` volume, never under `LETTA_STATE_DIR`, which
- * agent shells mount read-write as uid 0. Codex is handed a placeholder and
- * `proxy.ts` adds the real token on the way out.
+ * agent shells mount read-write as uid 0. Codex is handed a placeholder and its
+ * proxy adds the real token on the way out; the app-server is handed the access
+ * token and never the refresh token.
  *
  * **One owner.** A refresh token works once: the answer carries its replacement,
  * and presenting the old one again ends the login. So nothing else may hold this
@@ -27,9 +30,13 @@ export const CHATGPT_ISSUER = "https://auth.openai.com";
 export const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 /** How long OpenAI honours a one-time code. */
 export const DEVICE_CODE_TTL_MS = 15 * 60_000;
-/** Renew this long before the access token expires, as Codex does. */
+/** Renew this long before the access token expires, unless the caller needs longer. */
 const RENEW_BEFORE_MS = 5 * 60_000;
-/** After a failed renewal, how long a token that still works is used before asking again. */
+/**
+ * After a renewal, failed or not, how long a token that still works is used before
+ * asking again. Without it a token that is due the moment it is issued would be
+ * renewed in a loop: each renewal sets off the next through `onChange`.
+ */
 const RENEW_RETRY_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 /** Below the 10 s after which Bun drops a browser request that has had no answer. */
@@ -112,7 +119,8 @@ function claimsOf(jwt: string | null): Record<string, unknown> {
   }
 }
 
-function expiresAt(accessToken: string): number | null {
+/** When an access token stops working (epoch ms), or null when it does not say. */
+export function accessTokenExpiry(accessToken: string): number | null {
   const exp = claimsOf(accessToken).exp;
   return typeof exp === "number" ? exp * 1000 : null;
 }
@@ -137,6 +145,8 @@ export interface ChatGptLoginDeps {
   fetch?: Fetch;
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** The stored login just changed: signed in, renewed, refused or signed out. */
+  onChange?: () => void;
 }
 
 function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -158,6 +168,7 @@ export class ChatGptLogin {
   private readonly fetch: Fetch;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly onChange: () => void;
   private pending: PendingLogin | null = null;
   private lastError: string | null = null;
   private renewing: Promise<StoredLogin> | null = null;
@@ -173,6 +184,7 @@ export class ChatGptLogin {
     this.fetch = deps.fetch ?? ((input, init) => fetch(input, init));
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? abortableSleep;
+    this.onChange = deps.onChange ?? (() => {});
   }
 
   /** Run `task` after every store access already under way. */
@@ -184,6 +196,12 @@ export class ChatGptLogin {
 
   private stored(): Promise<StoredLogin | null> {
     return this.exclusive(() => this.io.read());
+  }
+
+  /** Once no renewal is under way: OpenAI has spent the old token, so its answer must reach the disk. */
+  async idle(): Promise<void> {
+    while (this.renewing) await this.renewing.catch(() => {});
+    await this.queue;
   }
 
   async status(): Promise<LoginStatus> {
@@ -199,7 +217,7 @@ export class ChatGptLogin {
       : { state: "signed_in", email, plan };
   }
 
-  /** Whether workers can run on it — what enabling subscription mode checks. */
+  /** Whether anything can run on it — what enabling subscription mode checks. */
   async ready(): Promise<boolean> {
     const login = await this.stored();
     return login !== null && !login.rejected;
@@ -253,7 +271,7 @@ export class ChatGptLogin {
       .catch((error) => {
         if (pending.cancel.signal.aborted) return;
         this.lastError = error instanceof Error ? error.message : String(error);
-        this.log(`ChatGPT sign-in for Codex workers failed: ${this.lastError}`);
+        this.log(`ChatGPT sign-in failed: ${this.lastError}`);
       })
       .finally(() => {
         if (this.pending === pending) this.pending = null;
@@ -327,7 +345,8 @@ export class ChatGptLogin {
         rejected: false,
       });
     });
-    this.log("Signed in to ChatGPT for Codex workers");
+    this.log("Signed in to ChatGPT");
+    this.onChange();
   }
 
   /** Forget the login here at once, and end it at OpenAI in the background. */
@@ -342,6 +361,7 @@ export class ChatGptLogin {
       return current;
     });
     if (login) void this.revoke(login, renewing);
+    this.onChange();
   }
 
   /** `renewing`: a renewal under way at sign-out, whose replacement is then the token to end. */
@@ -364,17 +384,18 @@ export class ChatGptLogin {
    * A login good for a request now. `refused` is an access token ChatGPT just
    * answered 401 to: if it is still the stored one it is renewed, and if another
    * worker already renewed it, that result is used. When OpenAI cannot renew for
-   * the moment, a token that still works is used as it is.
+   * the moment, a token that still works is used as it is. `renewBeforeMs` is how
+   * much life the caller needs it to have left.
    */
-  async credentials(refused?: string): Promise<StoredLogin> {
+  async credentials(refused?: string, renewBeforeMs = RENEW_BEFORE_MS): Promise<StoredLogin> {
     const login = await this.stored();
     if (!login) {
-      throw new SignInNeededError("Not signed in to ChatGPT. Sign in under Settings → Codex.");
+      throw new SignInNeededError(`Not signed in to ChatGPT. ${WHERE}`);
     }
     if (login.rejected) throw signInAgain();
-    const expiry = expiresAt(login.accessToken) ?? Number.POSITIVE_INFINITY;
+    const expiry = accessTokenExpiry(login.accessToken) ?? Number.POSITIVE_INFINITY;
     const works = login.accessToken !== refused && expiry > this.now();
-    const due = expiry - this.now() < RENEW_BEFORE_MS && this.now() >= this.renewAfter;
+    const due = expiry - this.now() < renewBeforeMs && this.now() >= this.renewAfter;
     // The queue makes this safe: a renewal stores its result only after the read
     // above, so it is still `renewing` here and its spent token is not reused.
     if (!this.renewing) {
@@ -405,7 +426,7 @@ export class ChatGptLogin {
       const permanent =
         response.status === 401 || code === "invalid_grant" || code?.startsWith("refresh_token_");
       if (!permanent) throw new Error(`Renewing the ChatGPT login: HTTP ${response.status}`);
-      this.log(`ChatGPT refused to renew the Codex workers' login (${code ?? response.status})`);
+      this.log(`ChatGPT refused to renew the login (${code ?? response.status})`);
       await this.replace(generation, { ...login, rejected: true });
       throw signInAgain();
     }
@@ -415,20 +436,26 @@ export class ChatGptLogin {
       accessToken: text(body.access_token) ?? login.accessToken,
       refreshToken: text(body.refresh_token) ?? login.refreshToken,
     };
-    await this.replace(generation, next);
+    this.renewAfter = this.now() + RENEW_RETRY_MS;
+    // One that is already over is worth storing for its refresh token, and no news.
+    const usable = (accessTokenExpiry(next.accessToken) ?? Number.POSITIVE_INFINITY) > this.now();
+    await this.replace(generation, next, usable);
     return next;
   }
 
   /** Store a renewal's outcome, unless a sign-in or sign-out has overtaken it. */
-  private replace(generation: number, login: StoredLogin): Promise<void> {
-    return this.exclusive(async () => {
-      if (generation === this.generation) await this.io.write(login);
+  private async replace(generation: number, login: StoredLogin, tell = true): Promise<void> {
+    const current = await this.exclusive(async () => {
+      if (generation !== this.generation) return false;
+      await this.io.write(login);
+      return true;
     });
+    if (current && tell) this.onChange();
   }
 }
 
+const WHERE = "Sign in under Settings → Codex workers or Settings → Providers & models.";
+
 function signInAgain(): SignInNeededError {
-  return new SignInNeededError(
-    "The ChatGPT sign-in is no longer valid. Sign in again under Settings → Codex.",
-  );
+  return new SignInNeededError(`The ChatGPT sign-in is no longer valid. ${WHERE}`);
 }

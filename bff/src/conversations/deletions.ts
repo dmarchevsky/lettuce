@@ -118,7 +118,7 @@ export class ConversationDeletions {
     } catch {
       // Nothing readable yet: nothing is deleted, which is the safe direction.
     }
-    let bootRetire: string[] = [];
+    const bootRetire: string[] = [];
     for (const id of this.records.keys()) {
       if (this.markerExists(id)) continue;
       if (this.receiptExists(id)) {

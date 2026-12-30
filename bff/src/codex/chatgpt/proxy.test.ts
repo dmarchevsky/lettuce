@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SignInNeededError, type StoredLogin } from "./login.ts";
+import { SignInNeededError, type StoredLogin } from "../../chatgpt/login.ts";
 import { CHATGPT_RESPONSES_URL, CODEX_PROXY_PREFIX, CodexProxy, WORKER_GRACE_MS } from "./proxy.ts";
 
 const LOGIN: StoredLogin = {

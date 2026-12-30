@@ -68,15 +68,21 @@ docs/upstream-notes.md#codex-spike-findings-2026-09-27-codex-01571-measured-in-t
 
 **Codex auth modes** (`mode` in `lettuce.json`; absent = `endpoint`, whose files are pinned byte for byte in
 `bff/src/codex/settings.test.ts`).
-- `subscription`: the BFF holds a Codex device login (`bff/src/codex/chatgpt/login.ts`) on `bff-auth`, never
+- `subscription`: the BFF holds a Codex device login (`bff/src/chatgpt/login.ts`) on `bff-auth`, never
   under `LETTA_STATE_DIR`. `config.toml` gets a second provider, `lettuce_chatgpt`, whose base URL is the BFF's
-  loopback proxy (`chatgpt/proxy.ts`) and whose token is a placeholder. The proxy forwards only
+  loopback proxy (`bff/src/codex/chatgpt/proxy.ts`) and whose token is a placeholder. The proxy forwards only
   `POST …/responses`, only from loopback, only while workers are enabled in this mode (else 400 with the reason); everything else is 404. It reads
-  that switch from `bff-auth` (`chatgpt/switch.ts`), written by the settings save: `lettuce.json` is writable by
+  that switch from `bff-auth` (`bff/src/chatgpt/switch.ts`), written by the settings save: `lettuce.json` is writable by
   every agent shell, so never gate the plan on it. Under `SIGNIN=none` a session proves nobody asked, so turning
-  the subscription on, signing in and signing out answer 403 (`codexPlanWritable`); endpoint saves are untouched.
+  the subscription on, signing in and signing out answer 403 (`chatGptWritable`); endpoint saves are untouched.
+- **The login has a second consumer**: the ChatGPT plan as a main-model provider
+  (`bff/src/chatgpt/provider-sync.ts`), which hands the app-server the access token and never the refresh
+  token. One sign-in serves both, at `/api/chatgpt` with no `codex` profile in front of it; signing out ends
+  both, and `usedBy` in the status says which are on. Why it renews at 8 days:
+  docs/upstream-notes.md#chatgpt-plan-provider.
 - **One owner per login**: a refresh token works once, and presenting it twice ends the login. Never copy the
-  file, or run a second BFF on a copy of `bff-auth`.
+  file, or run a second BFF on a copy of `bff-auth`. For the same reason `shutdown()` waits for a renewal
+  under way (`ChatGptLogin.idle`), and one renewal never sets off the next within 30 s.
 - **Keep the `lettuce` provider block while an endpoint is saved**: a thread remembers its provider, and Codex
   refuses to resume one whose provider is gone (so a subscription thread cannot resume in endpoint mode).
   Known limit: `model_context_window` is one setting for the whole file and is left out in subscription mode, so

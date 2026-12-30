@@ -64,11 +64,17 @@ import {
 import { SessionEpoch } from "./auth/session-epoch.ts";
 import { GoogleSignIn, registerGoogleSignInRoutes } from "./auth/signin-google.ts";
 import { registerChannelRoutes } from "./channels/routes.ts";
+import { ChatGptLogin, createLoginFileIo } from "./chatgpt/login.ts";
+import {
+  CHATGPT_CONNECTION,
+  CHATGPT_HANDLE_PREFIX,
+  ChatGptProviderSync,
+} from "./chatgpt/provider-sync.ts";
+import { type ChatGptUsageResponse, registerChatGptRoutes } from "./chatgpt/routes.ts";
+import { createProviderSwitch, createWorkerSwitch } from "./chatgpt/switch.ts";
 import { registerClaudeRoutes } from "./claude/routes.ts";
 import { type ClaudeFileIo, reapplyClaudeSettings } from "./claude/service.ts";
-import { ChatGptLogin, createLoginFileIo } from "./codex/chatgpt/login.ts";
 import { CodexProxy, codexProxyBaseUrl } from "./codex/chatgpt/proxy.ts";
-import { createProxySwitch } from "./codex/chatgpt/switch.ts";
 import { AGENT_POLICY_MOD_PATH, renderAgentPolicyMod } from "./codex/policy-mod.ts";
 import { registerCodexRoutes } from "./codex/routes.ts";
 import { type CodexFileIo, reapplyCodexSettings } from "./codex/service.ts";
@@ -76,7 +82,7 @@ import { ResponseCompressor } from "./compress.ts";
 import {
   agentAppsBootLine,
   type BffConfig,
-  codexPlanWritable,
+  chatGptWritable,
   enabledFeatureNames,
   googleWritesAllowed,
   loadConfig,
@@ -427,6 +433,89 @@ function healConversationOnSight(frame: WsProtocolMessage): void {
   void modelFallback.healConversation(agentId, conversationId, handle).catch(() => null);
 }
 
+// ── The ChatGPT sign-in ─────────────────────────────────────────────────────
+// One login for Codex workers and the ChatGPT plan provider, on the `bff-auth`
+// volume because agent shells can read everything under LETTA_STATE_DIR.
+
+const chatGptLogin = new ChatGptLogin({
+  io: createLoginFileIo(config.signinDir),
+  log,
+  onChange: () => chatGptSync.settle(),
+});
+const codexProxySwitch = createWorkerSwitch(config.signinDir);
+const chatGptSync = new ChatGptProviderSync({
+  login: chatGptLogin,
+  enabled: createProviderSwitch(config.signinDir),
+  isReady: () => upstream.isReady(),
+  async connect(oauthConfig) {
+    const response = await upstream.request<ConnectProviderResponseMessage>({
+      type: "connect_provider",
+      request_id: `bff-connect-${randomUUID()}`,
+      target: "local",
+      provider_id: CHATGPT_CONNECTION,
+      fields: {},
+      oauth_config: oauthConfig,
+    });
+    if (!response.success) throw new Error(response.error || "ChatGPT plan: connect failed");
+  },
+  disconnect: () => disconnectProvider(CHATGPT_CONNECTION),
+  async isConnected() {
+    try {
+      await providerSight.refresh();
+    } catch {
+      return true;
+    }
+    return providerSight.isConnected(CHATGPT_HANDLE_PREFIX);
+  },
+  tokenRefused: () =>
+    readPlanUsage(true).then(
+      (response) => response.error?.code === "unauthorized",
+      () => false,
+    ),
+  async onDisconnected() {
+    // The mirror has to know the models are gone first; nobody waits on the moves.
+    await providerSight.refresh().catch(() => {});
+    void modelFallback?.heal("ChatGPT plan disconnected").catch(() => {});
+  },
+  log,
+});
+// A token lives 10 days and is renewed with two left (`chatgpt/provider-sync.ts`).
+setInterval(() => chatGptSync.settle(chatGptSync.check()), 60 * 60 * 1000);
+
+/** The plan's limits, asked of ChatGPT by the app-server with the token it was given. */
+function readPlanUsage(fresh: boolean): Promise<ChatGptUsageResponse> {
+  return upstream.request<ChatGptUsageResponse>({
+    type: "chatgpt_usage_read",
+    request_id: `bff-chatgpt-usage-${randomUUID()}`,
+    target: "local",
+    ...(fresh ? { force_refresh: true } : {}),
+  });
+}
+
+/** How long a status answer waits to count agents: Bun drops a request at 10 s without one. */
+const AGENTS_LEFT_TIMEOUT_MS = 5_000;
+
+/** How many agents are still on the plan, once a sign-out under way has moved what it can. */
+async function planAgentsLeft(): Promise<number | null> {
+  if (!upstream.isReady() || !modelFallback) return null;
+  const fallback = modelFallback;
+  const count = chatGptSync
+    .reconcile()
+    .then(() => fallback.countOn(CHATGPT_HANDLE_PREFIX))
+    .catch(() => null);
+  return Promise.race([count, Bun.sleep(AGENTS_LEFT_TIMEOUT_MS).then(() => null)]);
+}
+
+async function disconnectProvider(providerId: string): Promise<void> {
+  const response = await upstream.request<DisconnectProviderResponseMessage>({
+    type: "disconnect_provider",
+    request_id: `bff-disconnect-${randomUUID()}`,
+    target: "local",
+    provider_id: providerId,
+  });
+  if (!response.success) throw new Error(response.error || `${providerId}: disconnect failed`);
+}
+
 // ── The one permanent upstream connection ────────────────────────────────────
 // Opened here at boot, before any browser exists, and never closed. This is
 // also what starts the app-server's process services (cron scheduler, Telegram
@@ -447,6 +536,7 @@ const upstream = new UpstreamConnection({
     log(`Upstream state: ${state}`);
     registry.broadcastUpstreamState(state, info);
     if (state === "connected") {
+      chatGptSync.reconnected();
       skillCatalog.reset();
       // Whatever a step-limit stop was waiting for is gone with the old socket:
       // its turn's finish was either consumed or lost, and a stop kept across
@@ -1959,24 +2049,41 @@ app.get("/api/skills/content", async (c) => {
 // Settings → Codex, and the run viewer. See `codex/` for what the files are and
 // why the BFF, not the browser, touches them.
 
-// Subscription mode's login and the proxy that spends it. The login is on the
-// `bff-auth` volume because agent shells can read everything under LETTA_STATE_DIR.
-const codexLogin = new ChatGptLogin({ io: createLoginFileIo(config.signinDir), log });
-const codexProxySwitch = createProxySwitch(config.signinDir);
-const codexProxy = new CodexProxy({
-  login: codexLogin,
-  allowed: async () => config.features.codex && (await codexProxySwitch.isOn()),
-  log,
-});
+const codexPlanAllowed = async () => config.features.codex && (await codexProxySwitch.isOn());
+const codexProxy = new CodexProxy({ login: chatGptLogin, allowed: codexPlanAllowed, log });
 
 registerCodexRoutes(app, {
   isReady: () => upstream.isReady(),
   codexEnabled: config.features.codex,
-  planWritable: codexPlanWritable(config),
+  planWritable: chatGptWritable(config),
   io: codexIo,
-  login: codexLogin,
+  login: chatGptLogin,
   proxyBaseUrl: codexProxyBaseUrl(config.port),
   proxySwitch: codexProxySwitch,
+});
+
+registerChatGptRoutes(app, {
+  login: chatGptLogin,
+  writable: chatGptWritable(config),
+  usedBy: async () => ({
+    mainModel: await chatGptSync.isOn(),
+    codexWorkers: await codexPlanAllowed(),
+  }),
+  agentsLeft: planAgentsLeft,
+  isReady: () => upstream.isReady(),
+  async readUsage() {
+    let response = await readPlanUsage(false);
+    if (response.error?.code === "unauthorized") {
+      await chatGptSync.replaceRefused();
+      response = await readPlanUsage(true);
+    }
+    if (!response.success || !response.usage) {
+      throw new Error(
+        response.error?.message || "ChatGPT did not say how much of the plan is used",
+      );
+    }
+    return response.usage;
+  },
 });
 
 // Settings → Telegram and Settings → Slack: a channel's account, routes and pairing,
@@ -2095,14 +2202,12 @@ registerProviderRoutes(app, {
     });
     if (!response.success) throw new Error(response.error || `${providerId}: connect failed`);
   },
-  async disconnect(providerId) {
-    const response = await upstream.request<DisconnectProviderResponseMessage>({
-      type: "disconnect_provider",
-      request_id: `bff-disconnect-${randomUUID()}`,
-      target: "local",
-      provider_id: providerId,
-    });
-    if (!response.success) throw new Error(response.error || `${providerId}: disconnect failed`);
+  disconnect: disconnectProvider,
+  chatGpt: {
+    writable: chatGptWritable(config),
+    isOn: () => chatGptSync.isOn(),
+    enable: () => chatGptSync.enable(),
+    disable: () => chatGptSync.disable(),
   },
   readDiagnostics: () => codexIo.read(MOD_DIAGNOSTICS_PATH),
 });
@@ -2910,6 +3015,9 @@ async function shutdown(signal: string): Promise<void> {
   });
   upstream.stop();
   await server.stop(true);
+  // A renewal spends the stored refresh token: leaving before its answer is on disk
+  // would end the login. Bounded by the request's own timeout.
+  await Promise.race([chatGptLogin.idle(), interrupted]);
   process.exit(0);
 }
 

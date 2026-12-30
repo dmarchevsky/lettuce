@@ -339,6 +339,34 @@ pieces are shaped as they are:
   provider saved under the prefix and a removal of it each drop the list.
 
 
+## ChatGPT plan provider
+
+Measured 2026-12-30 on a throwaway instance at letta-code 0.34.127 (pi-ai 1.12.0) with a Plus plan, and
+read in upstream at the same tag. It is why `bff/src/chatgpt/provider-sync.ts` pushes what it pushes.
+
+- **The door.** `connect_provider` with `target: "local"`, `provider_id: "openai-codex-oauth"`, empty `fields`
+  and an `oauth_config`. It is create-or-update. `refresh_token` is optional; `id_token` and `account_id` must
+  not be empty. A placeholder id token was accepted for connecting and for turns, so the real one stays here.
+- **Three names for one thing.** The connection id is `openai-codex-oauth`, the stored record is
+  `chatgpt-plus-pro`, and the models are handled as `openai-codex/<model>`. The type therefore carries a
+  `handlePrefix`; keying a lookup on the connection id finds no models.
+- **Two expiry rules.** A turn refreshes with under five minutes left (pi-ai); `chatgpt_usage_read` only once
+  the token has expired (`getLocalOAuthApiKey`). With 120 seconds left, usage still answered while every turn
+  failed. Without a refresh token that refresh is an error the user sees raw: "OAuth refresh failed for
+  openai-codex… Invalid 'refresh_token': empty string". The connection and its models stay listed, and the
+  next push repairs the same conversation.
+- **Lifetime.** An access token lives 10 days (863,993 s left just after sign-in). Renewing with two days left
+  is Codex's own 8-day cadence, by secondary sources and not checked in `codex-rs`.
+- **Sign-out does not end it.** ChatGPT still accepted the pushed token at once and 200 s after the sign-out.
+  Nothing longer was tested, and whether the revoke itself succeeded was not confirmed (a failure is logged,
+  and none was).
+- **After a disconnect the agent keeps its model** and fails with "Provider is not configured: openai-codex",
+  which is why `onDisconnected` runs the model fallback.
+- **`letta connect` can make the same connection.** The BFF never touches one while its own switch is off.
+- **A token can die before it expires** (a changed password, a sign-out everywhere), and the app-server keeps
+  listing the connection. `chatgpt_usage_read` answering `unauthorized` is ChatGPT's own 401, so the hourly
+  pass and the usage route both take it as "renew now". Read in upstream, not seen with a real login.
+
 ## BFF ws error crash story
 
 **A failed upstream handshake killed the process — under bun only.** Reproduced with the same

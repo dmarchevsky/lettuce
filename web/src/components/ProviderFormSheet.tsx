@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ChatGptLogin } from "../lib/chatgpt.ts";
 import { errorMessage } from "../lib/errors.ts";
 import { KEEP_STORED_HINT } from "../lib/field-hints.ts";
 import type { ModState } from "../lib/model-caps.ts";
@@ -10,6 +11,7 @@ import {
   probeToast,
   saveProvider,
 } from "../lib/provider-registry.ts";
+import { ChatGptSignIn } from "./ChatGptSignIn.tsx";
 import type { ConnectionTarget } from "./ConnectionPickerSheet.tsx";
 import { EndpointFields } from "./EndpointFields.tsx";
 import { Icon } from "./Icon.tsx";
@@ -74,6 +76,16 @@ function headerMap(rows: HeaderRow[]): Record<string, string> {
   return headers;
 }
 
+/** What adding the plan costs, said in the sheet that adds it (docs/CONFIGURATION.md, "ChatGPT plan"). */
+export function PlanTokenNote() {
+  return (
+    <p className="warning small">
+      Agents can read this sign-in's access token and use your plan with it. It works for up to 10
+      days, even after you sign out. The login that renews it stays on the server.
+    </p>
+  );
+}
+
 /**
  * Add or edit one provider: where it is, what it is called, and which of its
  * models to publish. What a model can do is not here — vision, reasoning and the
@@ -86,15 +98,19 @@ function headerMap(rows: HeaderRow[]): Record<string, string> {
  * A type with a `connection` (OpenRouter and the other routers naming models
  * `vendor/model`) is not a provider you name: Connect hands the endpoint and key
  * to the app-server's own connection, and `onConnected` opens the model picker.
+ * The ChatGPT plan is one of those with neither: Connect waits for its sign-in.
  */
 export function ProviderFormSheet({
   types,
   editing,
+  planAdded = false,
   onClose,
   onSaved,
   onConnected,
 }: {
   types: ProviderType[];
+  /** There is one ChatGPT plan, and it is here already. */
+  planAdded?: boolean;
   editing: Provider | null;
   onClose: () => void;
   onSaved: (mod: ModState) => void;
@@ -113,10 +129,14 @@ export function ProviderFormSheet({
   const [manualText, setManualText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [login, setLogin] = useState<ChatGptLogin | null>(null);
   const chosenType = types.find((type) => type.id === draft.type);
   // A stored provider of a connection type was named before the type became one,
   // so its Edit stays a named provider's form.
   const connection = editing ? undefined : chosenType?.connection;
+  /** The ChatGPT plan: a sign-in where every other type has an address and a key. */
+  const plan = !editing && chosenType?.auth === "chatgpt";
+  const planReady = login?.state === "signed_in" && login.writable;
   // A connection left blank uses the catalog's endpoint, and nothing is stored for it.
   const endpoint = draft.baseUrl.trim() || (connection ? (chosenType?.baseUrl ?? "") : "");
   const endpointNote =
@@ -274,12 +294,20 @@ export function ProviderFormSheet({
             </h3>
             <ul className="menu-list">
               {types
-                .filter((type) => type.scope === scope)
+                // A sign-in is not something an existing provider's address can turn into.
+                .filter((type) => type.scope === scope && !(editing && type.auth))
                 .map((type) => (
                   <MenuRow
                     key={type.id}
                     title={type.label}
-                    description={`${type.api}${type.baseUrl ? ` · ${type.baseUrl.replace(/^https?:\/\//, "")}` : ""}`}
+                    description={
+                      type.auth
+                        ? planAdded
+                          ? "already added — there is one per Lettuce"
+                          : "sign in with your ChatGPT subscription"
+                        : `${type.api}${type.baseUrl ? ` · ${type.baseUrl.replace(/^https?:\/\//, "")}` : ""}`
+                    }
+                    disabled={Boolean(type.auth) && planAdded}
                     selected={type.id === draft.type}
                     onClick={() => {
                       // The URL belongs to the type, so picking a type owns it —
@@ -304,9 +332,8 @@ export function ProviderFormSheet({
           </div>
         ))}
         <p className="muted small">
-          Bedrock, Vertex, Azure OpenAI, GitHub Copilot and the ChatGPT / Claude subscription plans
-          need vendor or OAuth sign-in, so they stay on the app-server host with{" "}
-          <code>letta connect</code>.
+          Bedrock, Vertex, Azure OpenAI, GitHub Copilot and the Claude subscription plan need vendor
+          or OAuth sign-in, so they stay on the app-server host with <code>letta connect</code>.
         </p>
       </Sheet>
     );
@@ -337,21 +364,28 @@ export function ProviderFormSheet({
       onClose={onClose}
       actions={
         <>
-          <button
-            type="button"
-            className="button ghost leading"
-            disabled={busy || !endpoint}
-            onClick={() => void checkEndpoint()}
-          >
-            {connection ? "Test" : "Fetch models"}
-          </button>
+          {plan ? null : (
+            <button
+              type="button"
+              className="button ghost leading"
+              disabled={busy || !endpoint}
+              onClick={() => void checkEndpoint()}
+            >
+              {connection ? "Test" : "Fetch models"}
+            </button>
+          )}
           <button type="button" className="button ghost" onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
             className="button"
-            disabled={busy || !endpoint || (connection ? !draft.apiKey.trim() : !draft.name.trim())}
+            disabled={
+              busy ||
+              (plan
+                ? !planReady
+                : !endpoint || (connection ? !draft.apiKey.trim() : !draft.name.trim()))
+            }
             onClick={() => void commit()}
           >
             {busy ? "Saving…" : connection ? "Connect" : editing ? "Save" : "Add provider"}
@@ -373,13 +407,29 @@ export function ProviderFormSheet({
         </button>
         {chosenType ? (
           <span className="small">
-            Speaks <code>{chosenType.api}</code>.
+            {plan ? (
+              "Runs agents on your ChatGPT subscription."
+            ) : (
+              <>
+                Speaks <code>{chosenType.api}</code>.
+              </>
+            )}
             {pickedTypes.length > 1 ? " Pick another to change it." : ""}
           </span>
         ) : null}
       </div>
 
-      {connection ? (
+      {plan ? (
+        <>
+          <p className="muted small">
+            Models are handled as <code>{chosenType?.handlePrefix}/&lt;model&gt;</code>. Codex
+            workers on the subscription use this same sign-in. After Connect you choose which models
+            to show.
+          </p>
+          <ChatGptSignIn place="provider" onLogin={setLogin} />
+          <PlanTokenNote />
+        </>
+      ) : connection ? (
         <>
           <p className="muted small">
             The app-server connects {chosenType?.label} itself, one connection per Lettuce, and

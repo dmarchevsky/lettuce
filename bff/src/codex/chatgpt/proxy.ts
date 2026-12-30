@@ -10,8 +10,8 @@
  * are switched on in subscription mode.
  */
 
+import { type ChatGptLogin, type Fetch, SignInNeededError } from "../../chatgpt/login.ts";
 import { isLoopback } from "../../internal-tools/http.ts";
-import { type ChatGptLogin, type Fetch, SignInNeededError } from "./login.ts";
 
 export const CODEX_PROXY_PREFIX = "/internal/codex/chatgpt";
 export const CHATGPT_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses";

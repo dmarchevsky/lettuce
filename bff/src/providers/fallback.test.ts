@@ -164,3 +164,19 @@ describe("isHandleServed", () => {
     expect(isHandleServed(sight, "no-slash")).toBe(false);
   });
 });
+
+describe("countOn: who is still on a provider's models", () => {
+  test("it counts by prefix, after the pass under way, and never guesses", async () => {
+    const h = harness({ default: "llm/beta", busy: ["agent-2"] });
+    h.serve({ plan: ["a"], llm: ["beta"] });
+    h.setAgents([
+      { id: "agent-1", model: "plan/a" },
+      { id: "agent-2", model: "plan/a" },
+      { id: "agent-3", model: "planner/a" },
+    ]);
+    h.serve({ llm: ["beta"] });
+    expect(await h.fallback.countOn("plan")).toBe(2);
+    h.setAgents(null as never);
+    expect(await h.fallback.countOn("plan")).toBeNull();
+  });
+});

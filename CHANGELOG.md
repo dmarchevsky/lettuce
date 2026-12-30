@@ -5,6 +5,11 @@ All notable user-facing changes to lettuce, newest first. Version tags and
 
 ## [Unreleased]
 
+## [v0.70.0-letta_0.34.127] - 2026-12-30
+
+### Added
+- **Run any agent on your ChatGPT plan.** Settings → Providers & models → Add provider → ChatGPT plan: sign in once with a one-time code, pick its models, and see the 5-hour and 7-day limits on its row. Codex workers on the subscription use the same sign-in. Agents can read the access token it runs on, which works for up to 10 days even after a sign-out; the login that renews it stays on the server.
+
 ## [v0.69.1-letta_0.34.127] - 2026-12-29
 
 ### Fixed

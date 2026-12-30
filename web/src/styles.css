@@ -4494,6 +4494,7 @@ p.warning code,
    combining note, Images' host answers) must not pay the inset twice: the wrapper
    already carries it, so the line stays flush with the fields beside it. */
 .pad-x > .section-copy,
+.sheet-body > .pane-status,
 .pad-x > .pane-status {
   margin-left: 0;
   margin-right: 0;

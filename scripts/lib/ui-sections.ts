@@ -33,6 +33,7 @@ export function sectionTitles(phoneWidth: number, desktopWidth: number): string[
     "About update row",
     "Image generation settings",
     "Providers & models",
+    "ChatGPT plan provider",
     "Memory link graph",
     "Form controls share one height",
     "Tasks pane bar holds verbs",

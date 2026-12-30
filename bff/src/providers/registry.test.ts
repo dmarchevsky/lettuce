@@ -100,6 +100,19 @@ describe("parseProviderBody", () => {
     expect(() => parseProviderBody({ type: "openrouter" })).toThrow(/needs an API key/);
   });
 
+  test("the ChatGPT plan takes no key and no address, and handles models under its own prefix", () => {
+    expect(
+      parseProviderBody({ type: "chatgpt-plan", apiKey: "k", baseUrl: "http://192.0.2.1/v1" }),
+    ).toMatchObject({
+      auth: "chatgpt",
+      connection: "openai-codex-oauth",
+      prefix: "openai-codex",
+      baseUrl: "",
+      apiKey: null,
+      models: [],
+    });
+  });
+
   test("a connection keeps a custom endpoint and sends none for the catalog's", () => {
     // A stored URL replaces every catalog model's own base, so the default is
     // never stored: OpenRouter's Claude models live on `…/api`, not `…/api/v1`.
@@ -142,7 +155,7 @@ describe("parseProviderBody", () => {
 
   test("every catalog whose ids carry a slash goes through the app-server's connection", () => {
     expect(
-      PROVIDER_TYPES.filter((type) => type.connection)
+      PROVIDER_TYPES.filter((type) => type.connection && !type.auth)
         .map((type) => type.id)
         .sort(),
     ).toEqual([

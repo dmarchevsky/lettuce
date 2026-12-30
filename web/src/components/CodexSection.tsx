@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ChatGptLogin } from "../lib/chatgpt.ts";
 import {
   type CodexAuthMode,
   type CodexSettings,
@@ -9,7 +10,7 @@ import {
   saveCodexSettings,
 } from "../lib/codex.ts";
 import { SAVED_NEXT_WORKER } from "../lib/save-result.ts";
-import { CodexSignIn } from "./CodexSignIn.tsx";
+import { ChatGptSignIn } from "./ChatGptSignIn.tsx";
 import { ToggleRow } from "./MenuRow.tsx";
 import { toast } from "./Toast.tsx";
 
@@ -121,6 +122,12 @@ export function CodexSection() {
   const [suggestedBaseUrl, setSuggestedBaseUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The ChatGPT plan provider runs on the same sign-in, and agents can read what it uses. */
+  const [planIsProvider, setPlanIsProvider] = useState(false);
+  const onLogin = useCallback(
+    (login: ChatGptLogin) => setPlanIsProvider(login.usedBy.mainModel),
+    [],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -222,6 +229,9 @@ export function CodexSection() {
           {onEndpoint
             ? "It runs on your ChatGPT plan, or on any endpoint that serves the OpenAI Responses API."
             : "It runs on your ChatGPT plan and counts against its usage limits, shared with your own ChatGPT and Codex use. The sign-in stays on the server, where agents cannot read it, but any agent shell can send requests through it while workers are allowed."}
+          {!onEndpoint && planIsProvider
+            ? " The ChatGPT plan under Providers & models does give agents an access token they can read."
+            : null}
         </p>
         <div className="pad-x">
           <label className="field">
@@ -234,7 +244,7 @@ export function CodexSection() {
               <option value="endpoint">OpenAI-compatible endpoint</option>
             </select>
           </label>
-          {onEndpoint ? null : <CodexSignIn />}
+          {onEndpoint ? null : <ChatGptSignIn place="codex" onLogin={onLogin} />}
         </div>
       </section>
 

@@ -14,9 +14,11 @@
  * provider catalog (`@earendil-works/pi-ai/dist/providers/data/*.json`), so the
  * type list is the catalog pi-ai can actually drive rather than a wish list.
  * Types needing vendor credentials or an interactive OAuth flow (Bedrock, Vertex,
- * Azure, Copilot, the ChatGPT/Claude plans) are absent: the mod takes
+ * Azure, Copilot, the Claude plan) are absent: the mod takes
  * `{api, baseUrl, apiKey, models}` and nothing else, so those stay with
- * `letta connect` on the app-server host.
+ * `letta connect` on the app-server host. The ChatGPT plan is offered because the
+ * BFF already holds that login (`chatgpt/login.ts`) and hands the app-server's own
+ * connection its access token (`chatgpt/provider-sync.ts`).
  *
  * The mod cannot register a model id holding "/" (`modModelIdProblem`), so the
  * types whose catalogs name models `vendor/model` — OpenRouter and the other
@@ -24,6 +26,7 @@
  * becomes `connect_provider`, one connection per type.
  */
 
+import { CHATGPT_CONNECTION, CHATGPT_HANDLE_PREFIX } from "../chatgpt/provider-sync.ts";
 import { modModelIdProblem, PROVIDER_ID_RE } from "./vision.ts";
 
 export type ProviderScope = "local" | "cloud";
@@ -41,11 +44,15 @@ export interface ProviderType {
   /**
    * The app-server's own local connection (`connect_provider` provider_id) that
    * serves this type instead of the providers mod. Set where the catalog's model
-   * ids hold "/", which the mod cannot register (`modModelIdProblem`). Upstream
-   * keys a connection on this id, so there is one per type and its handle
-   * prefix is the id: docs/upstream-notes.md#provider-mod-slash-ids.
+   * ids hold "/", which the mod cannot register (`modModelIdProblem`), and for a
+   * plan (`auth`). Upstream keys a connection on this id, so there is one per type:
+   * docs/upstream-notes.md#provider-mod-slash-ids.
    */
   connection?: string;
+  /** The connection's handle prefix, where that is not its id (`connectionPrefix`). */
+  handlePrefix?: string;
+  /** Runs on a sign-in the BFF holds, so it takes no URL and no key. */
+  auth?: "chatgpt";
   /** What a base URL other than `baseUrl` costs, shown under the field when one is typed. */
   endpointNote?: string;
 }
@@ -99,7 +106,7 @@ export const PROVIDER_TYPES: readonly ProviderType[] = [
   // instead. Which types those are moves with the pi-ai catalog the pinned
   // letta-code bundles and nothing checks it, so the rule is written and the list is
   // not: recounted at the 0.34.90 pin (pi-ai 1.8.0), the eight types below carrying
-  // a `connection` are exactly the offered ones whose catalog ids hold a "/", and
+  // a `connection` and no `auth` are exactly the offered ones whose catalog ids hold a "/", and
   // OpenRouter serves 412 chat models of its 528 — 403 at the previous pin, and
   // numbers like these have rotted every time one was written down, which is why
   // docs/CONFIGURATION.md declines to state them at all.
@@ -110,6 +117,17 @@ export const PROVIDER_TYPES: readonly ProviderType[] = [
     api: "openai-responses",
     baseUrl: "https://api.openai.com/v1",
     keyOptional: false,
+  },
+  {
+    id: "chatgpt-plan",
+    label: "ChatGPT plan",
+    scope: "cloud",
+    api: "openai-codex-responses",
+    baseUrl: "",
+    keyOptional: true,
+    connection: CHATGPT_CONNECTION,
+    handlePrefix: CHATGPT_HANDLE_PREFIX,
+    auth: "chatgpt",
   },
   {
     id: "anthropic",
@@ -270,6 +288,17 @@ export function providerType(id: unknown): ProviderType | undefined {
   return typeof id === "string" ? BY_ID.get(id) : undefined;
 }
 
+type ConnectionType = ProviderType & { connection: string };
+
+/** The types the app-server's own connection serves. */
+export const CONNECTION_TYPES = PROVIDER_TYPES.filter(
+  (type): type is ConnectionType => type.connection !== undefined,
+);
+
+export function connectionPrefix(type: ConnectionType): string {
+  return type.handlePrefix ?? type.connection;
+}
+
 export class ProviderError extends Error {}
 
 /**
@@ -291,6 +320,8 @@ export function slugifyName(name: unknown): string {
 export interface ParsedProvider {
   /** Set for a type the app-server's own connection serves (`ProviderType.connection`). */
   connection?: string;
+  /** Set for a type that runs on a sign-in instead of a key (`ProviderType.auth`). */
+  auth?: "chatgpt";
   prefix: string;
   name: string;
   type: string;
@@ -384,27 +415,31 @@ export function parseProviderBody(
 ): ParsedProvider {
   if (!body || typeof body !== "object") throw new ProviderError("Body must be an object");
   const record = body as Record<string, unknown>;
-  const connectionType = providerType(record.type);
-  if (connectionType?.connection && !stored) {
+  const connected = CONNECTION_TYPES.find((type) => type.id === record.type);
+  if (connected && !stored) {
+    const connection = {
+      connection: connected.connection,
+      prefix: connectionPrefix(connected),
+      name: connected.label,
+      type: connected.id,
+      api: connected.api,
+      scope: connected.scope,
+      models: [],
+    };
+    if (connected.auth) return { ...connection, auth: connected.auth, baseUrl: "", apiKey: null };
     // The app-server's own connection: its catalog is the model list and its id
     // is the handle prefix, so a name and a model pick are ignored here (the pick
     // is a separate allowlist). Only a custom endpoint is kept: a stored URL
     // replaces every catalog model's own base, and OpenRouter's catalog uses two
     // (its Claude models are on `…/api`, the rest on `…/api/v1`).
     const apiKey = typeof record.apiKey === "string" ? record.apiKey.trim() : "";
-    if (!apiKey) throw new ProviderError(`${connectionType.label} needs an API key`);
+    if (!apiKey) throw new ProviderError(`${connected.label} needs an API key`);
     const typedUrl = typeof record.baseUrl === "string" ? record.baseUrl.trim() : "";
     const baseUrl = typedUrl ? normalizeBaseUrl(typedUrl) : "";
     return {
-      connection: connectionType.connection,
-      prefix: connectionType.connection,
-      name: connectionType.label,
-      type: connectionType.id,
-      api: connectionType.api,
-      scope: connectionType.scope,
-      baseUrl: baseUrl === normalizeBaseUrl(connectionType.baseUrl) ? "" : baseUrl,
+      ...connection,
+      baseUrl: baseUrl === normalizeBaseUrl(connected.baseUrl) ? "" : baseUrl,
       apiKey,
-      models: [],
     };
   }
   const name = typeof record.name === "string" ? record.name.trim() : "";
@@ -414,6 +449,7 @@ export function parseProviderBody(
     throw new ProviderError(`"${name}" cannot become a model handle prefix`);
   }
   const type = providerType(record.type);
+  if (type?.auth) throw new ProviderError(`${type.label} is added on its own, not by an edit`);
   if (!type) throw new ProviderError("Choose a provider type");
   const apiKey =
     typeof record.apiKey === "string" && record.apiKey.trim() !== "" ? record.apiKey.trim() : null;
